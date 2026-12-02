@@ -6,7 +6,7 @@ const router = express.Router();
 const ACTOR_FIELDS = ['creator_id', 'author_id', 'reporter_id', 'voter_id', 'from_user_id', 'sender_id', 'user_id', 'performed_by'];
 
 // Collaboration APIs always operate on the currently authenticated profile.
-router.use(requireUserAuth, (req, res, next) => {
+router.use(requireUserAuth, async (req, res, next) => {
   const actorId = String(req.user.id);
   const body = req.body && typeof req.body === 'object' ? req.body : {};
   for (const field of ACTOR_FIELDS) {

@@ -4,6 +4,7 @@ import tls from 'tls';
 import { SUPABASE_ROOT_2021_CAS } from './certs/supabaseCa.js';
 
 const { Pool } = pg;
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function cleanString(str) {
   if (!str || typeof str !== 'string') return null;
@@ -87,6 +88,76 @@ pool.on('error', (err) => {
   console.error('[TeamSync DB] Unexpected pool error:', sanitizeDbErrorMessage(err));
 });
 
-export const query = (text, params) => pool.query(text, params);
+let activePool = pool;
 
-export default { pool, query, getDatabaseSslConfig, sanitizeDbErrorMessage };
+/**
+ * Allows isolated test suites to bind an isolated pool implementation without
+ * touching production database credentials or connections.
+ */
+export function setTestDatabasePool(customPool) {
+  activePool = customPool || pool;
+}
+
+export const query = (text, params) => activePool.query(text, params);
+
+/**
+ * Executes a database operation inside an explicit transaction with
+ * transaction-local Supabase JWT identity claims and the `authenticated` PostgreSQL role.
+ * Never alters session-level state on pooled connections.
+ */
+export async function withAuthenticatedDbContext(authUser, fn, authClaims = null) {
+  const authUid = authUser?.auth_user_id;
+  if (!authUid || !UUID_REGEX.test(String(authUid))) {
+    const err = new Error('A verified Supabase Auth identity is required for this operation.');
+    err.statusCode = 401;
+    throw err;
+  }
+
+  if (authClaims?.sub && authClaims.sub !== authUid) {
+    const err = new Error('Authenticated session identity mismatch.');
+    err.statusCode = 401;
+    throw err;
+  }
+
+  const claimsPayload = {
+    sub: authUid,
+    role: 'authenticated',
+    aud: 'authenticated',
+    ...(authUser.email ? { email: authUser.email } : {})
+  };
+
+  const client = await activePool.connect();
+  let inTransaction = false;
+
+  try {
+    await client.query('BEGIN');
+    inTransaction = true;
+
+    await client.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claimsPayload)]);
+    await client.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [authUid]);
+    await client.query("SELECT set_config('request.jwt.claim.role', 'authenticated', true)");
+    await client.query("SELECT set_config('role', 'authenticated', true)");
+
+    const result = await fn(client);
+
+    await client.query('COMMIT');
+    inTransaction = false;
+    return result;
+  } catch (err) {
+    if (inTransaction) {
+      await client.query('ROLLBACK').catch(() => {});
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+export default {
+  pool,
+  query,
+  withAuthenticatedDbContext,
+  setTestDatabasePool,
+  getDatabaseSslConfig,
+  sanitizeDbErrorMessage
+};

@@ -33,8 +33,8 @@ jobs:
       - name: Build frontend
         run: npm run build
 
-      - name: Run Project Management Hub regression tests
-        run: node --test tests/project-management-hub.test.js
+      - name: Run full regression test suite
+        run: npm test
 
       - name: Run security regression tests
         run: npm run test:security

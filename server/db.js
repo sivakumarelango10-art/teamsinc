@@ -33,9 +33,7 @@ const connectionString = rawConn || '';
 
 export const pool = new Pool({
   connectionString,
-  ssl: connectionString?.includes('supabase') || connectionString?.includes('pooler')
-    ? { rejectUnauthorized: false }
-    : false,
+  ssl: /supabase|pooler/i.test(connectionString) ? { rejectUnauthorized: true } : false,
   max: 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,

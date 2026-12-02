@@ -1,55 +1,8 @@
-// TeamSinc Gemini AI Multi-Role Engine
-// Connects separate API keys for Founder, Admin, and Founding Advisor
+import { supabase } from './supabase.js';
 
-const getEnv = (key) => {
-  try {
-    if (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env[key]) {
-      return import.meta.env[key];
-    }
-  } catch {}
-  try {
-    if (typeof process !== 'undefined' && process.env && process.env[key]) {
-      return process.env[key];
-    }
-  } catch {}
-  return '';
-};
-
-const GEMINI_API_KEYS = {
-  FOUNDER:
-    getEnv('VITE_GEMINI_API_KEY_FOUNDER') ||
-    getEnv('NEXT_PUBLIC_GEMINI_API_KEY_FOUNDER') ||
-    getEnv('GEMINI_API_KEY_FOUNDER') ||
-    '',
-  ADMIN:
-    getEnv('VITE_GEMINI_API_KEY_ADMIN') ||
-    getEnv('NEXT_PUBLIC_GEMINI_API_KEY_ADMIN') ||
-    getEnv('GEMINI_API_KEY_ADMIN') ||
-    '',
-  FOUNDING_ADVISOR:
-    getEnv('VITE_GEMINI_API_KEY_ADVISOR') ||
-    getEnv('NEXT_PUBLIC_GEMINI_API_KEY_ADVISOR') ||
-    getEnv('GEMINI_API_KEY_ADVISOR') ||
-    '',
-  MEMBER:
-    getEnv('VITE_GEMINI_API_KEY_ADMIN') ||
-    getEnv('VITE_GEMINI_API_KEY_FOUNDER') ||
-    ''
-};
-
-export const getGeminiApiKey = (role = 'MEMBER') => {
-  const cleanRole = (role || 'MEMBER').toUpperCase();
-  const directKey = GEMINI_API_KEYS[cleanRole];
-  if (directKey) return directKey;
-
-  // Fallback to any available key
-  return (
-    GEMINI_API_KEYS.FOUNDER ||
-    GEMINI_API_KEYS.ADMIN ||
-    GEMINI_API_KEYS.FOUNDING_ADVISOR ||
-    ''
-  );
-};
+const AI_API_BASE = typeof window !== 'undefined'
+  ? ''
+  : (typeof process !== 'undefined' && process.env?.TEAMSYNC_API_URL) || 'http://127.0.0.1:3001';
 
 // ─── Gemini AI Client-Side Rate Limiter & Sequential Queue ───────────────────
 // Enforces a strict sliding window (max 14 requests / minute, max 1,000,000 tokens / minute)
@@ -217,106 +170,32 @@ const _rawCallGeminiApi = async ({
   systemInstruction = '',
   role = 'MEMBER',
   temperature = 0.4,
-  responseJson = false,
-  timeoutMs = 9000
+  responseJson = false
 }) => {
-  const apiKey = getGeminiApiKey(role);
-  if (!apiKey) {
-    throw new Error(`Gemini API key is not configured for role: ${role}. Please check your .env file.`);
+  if (!supabase) throw new Error('Sign in to TeamSync to use the AI assistant.');
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  const accessToken = data?.session?.access_token;
+  if (!accessToken) throw new Error('Your TeamSync session has expired. Please sign in again.');
+
+  // API credentials stay on the server. The authenticated profile role selects its key there.
+  const response = await fetch(AI_API_BASE + '/api/v1/ai/generate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
+    body: JSON.stringify({ prompt, systemInstruction, temperature, responseJson })
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const requestError = new Error(payload.error || 'AI request failed (' + response.status + ').');
+    requestError.status = response.status;
+    requestError.retryAfter = response.headers.get('Retry-After');
+    throw requestError;
   }
-
-  // High-performance model cascade:
-  // 1. gemini-3.8-flash: State-of-the-art multimodal reasoning with high execution velocity
-  // 2. gemini-flash-lite-latest: High-speed production model (~800ms fallback)
-  // 3. gemini-3.5-flash-lite: Ultra-fast sub-second fallback
-  // 4. gemini-3.7-flash: Advanced hybrid reasoning model
-  // 5. gemini-3.6-flash: Robust high-reasoning fallback
-  const models = [
-    'gemini-3.8-flash',
-    'gemini-flash-lite-latest',
-    'gemini-3.5-flash-lite',
-    'gemini-3.7-flash',
-    'gemini-3.6-flash'
-  ];
-  let lastError = null;
-
-  for (const model of models) {
-    const controller = new AbortController();
-    const timerId = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-
-      const contents = [];
-      if (prompt) {
-        contents.push({
-          role: 'user',
-          parts: [{ text: prompt }]
-        });
-      }
-
-      const body = {
-        contents,
-        generationConfig: {
-          temperature,
-          maxOutputTokens: 2048,
-          responseMimeType: responseJson ? 'application/json' : 'text/plain'
-        }
-      };
-
-      if (systemInstruction) {
-        body.systemInstruction = {
-          parts: [{ text: systemInstruction }]
-        };
-      }
-
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(body),
-        signal: controller.signal
-      });
-
-      clearTimeout(timerId);
-
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => ({}));
-        const errMsg = errorData.error?.message || `HTTP ${response.status}: ${response.statusText}`;
-        const err = new Error(errMsg);
-        err.status = response.status;
-        err.retryAfter = response.headers.get('Retry-After');
-        throw err;
-      }
-
-      const data = await response.json();
-      const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-      // Record exact token usage reported by API or calculated fallback
-      const totalTokens = data.usageMetadata?.totalTokenCount ||
-        Math.ceil(((prompt?.length || 0) + (systemInstruction?.length || 0) + rawText.length) / 4);
-      geminiRateLimiter.recordTokenUsage(totalTokens);
-
-      return rawText;
-    } catch (err) {
-      clearTimeout(timerId);
-      lastError = err;
-
-      // If HTTP 429 or quota exceeded, rethrow immediately to trigger queue backoff
-      if (err.status === 429 || err.message?.includes('RESOURCE_EXHAUSTED')) {
-        throw err;
-      }
-
-      const isTimeout = err.name === 'AbortError';
-      console.warn(`[Gemini API] Failed with model ${model}:`, isTimeout ? `Request timed out after ${timeoutMs}ms` : err.message);
-      // Failover immediately to the next candidate model
-    }
-  }
-
-  throw lastError || new Error('Failed to generate response from Gemini API.');
+  const rawText = typeof payload.text === 'string' ? payload.text : '';
+  if (!rawText) throw new Error('The AI service returned an empty response.');
+  geminiRateLimiter.recordTokenUsage(Number(payload.usageMetadata?.totalTokenCount) || Math.ceil(((prompt?.length || 0) + (systemInstruction?.length || 0) + rawText.length) / 4));
+  return rawText;
 };
-
 export const callGeminiApi = (params) => {
   // Estimate tokens (~4 chars per token + 500 completion reserve) to evaluate against TPM quota
   const promptLen = (params?.prompt?.length || 0) + (params?.systemInstruction?.length || 0);
@@ -596,61 +475,27 @@ Return STRICT JSON format:
 
   // ─── 6. Comprehensive API Health Diagnostic ───────────────────────────────
   async checkHealth() {
-    const roles = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'];
-    const results = {
+    if (!supabase) throw new Error('Sign in to check AI service health.');
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const accessToken = data?.session?.access_token;
+    if (!accessToken) throw new Error('Your TeamSync session has expired. Please sign in again.');
+    const response = await fetch(AI_API_BASE + '/api/v1/ai/health', {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || 'Unable to check AI service health.');
+    const keys = Object.fromEntries(Object.entries(payload.configuredRoles || {}).map(([role, configured]) => [
+      role, { configured: Boolean(configured), status: configured ? 'AVAILABLE' : 'MISSING' }
+    ]));
+    return {
       timestamp: new Date().toISOString(),
-      keys: {},
+      keys,
       models: {},
-      overall: 'HEALTHY'
+      overall: Object.values(keys).some((entry) => entry.configured) ? 'HEALTHY' : 'DEGRADED',
+      rateLimiter: geminiRateLimiter.getStatus()
     };
-
-    // Verify key configurations
-    for (const role of roles) {
-      const key = getGeminiApiKey(role);
-      const isConfigured = Boolean(key && !key.includes('placeholder'));
-      results.keys[role] = {
-        configured: isConfigured,
-        maskedKey: isConfigured ? `${key.substring(0, 8)}...${key.substring(key.length - 4)}` : 'MISSING'
-      };
-      if (!isConfigured) results.overall = 'DEGRADED';
-    }
-
-    // Benchmark top active models
-    const testKey = getGeminiApiKey('ADMIN') || getGeminiApiKey('FOUNDER');
-    if (testKey) {
-      const candidateModels = ['gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite'];
-      for (const model of candidateModels) {
-        const start = Date.now();
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 6000);
-        try {
-          const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${testKey}`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ contents: [{ parts: [{ text: 'PING' }] }] }),
-            signal: controller.signal
-          });
-          clearTimeout(timer);
-          const elapsed = Date.now() - start;
-          results.models[model] = {
-            ok: res.ok,
-            status: res.status,
-            latencyMs: elapsed
-          };
-        } catch (err) {
-          clearTimeout(timer);
-          results.models[model] = {
-            ok: false,
-            error: err.name === 'AbortError' ? 'Timeout (>4000ms)' : err.message
-          };
-        }
-      }
-    }
-
-    results.rateLimiter = geminiRateLimiter.getStatus();
-    return results;
   },
-
   // ─── 7. Rate Limiter Telemetry ────────────────────────────────────────────
   getRateLimiterStatus() {
     return geminiRateLimiter.getStatus();

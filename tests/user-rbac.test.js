@@ -17,6 +17,22 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
   let memberProfile;
   let founderProfile;
   let createdTestUserId = null;
+  let originalFetch;
+  const authTestUsers = new Map();
+  const previousSupabaseUrl = process.env.SUPABASE_URL;
+  const previousSupabaseAnonKey = process.env.SUPABASE_ANON_KEY;
+
+  function testAccessToken(profile) {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = Buffer.from(JSON.stringify({ sub: profile.auth_user_id, email: profile.email, iat: now, exp: now + 3600, aal: 'aal1' })).toString('base64url');
+    const token = 'test.' + payload + '.signature';
+    authTestUsers.set(token, { id: profile.auth_user_id, email: profile.email });
+    return token;
+  }
+
+  function authHeaders(profile) {
+    return { Authorization: 'Bearer ' + testAccessToken(profile) };
+  }
 
   before(async () => {
     // 1. Start HTTP server on ephemeral port
@@ -27,7 +43,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
 
     // 2. Fetch profiles from database to verify real records
     const res = await query(
-      `SELECT id, full_name, email, role, is_active FROM public.profiles 
+      `SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles 
        WHERE LOWER(email) IN ($1, $2, $3)`,
       [ADMIN_EMAIL, MEMBER_EMAIL, FOUNDER_EMAIL]
     );
@@ -44,9 +60,29 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
     assert.strictEqual(memberProfile.role, 'MEMBER', 'Member profile must have MEMBER role');
     assert.ok(founderProfile, 'Founder profile must exist in database');
     assert.strictEqual(founderProfile.role, 'FOUNDER', 'Founder profile must have FOUNDER role');
+    for (const profile of [adminProfile, memberProfile, founderProfile]) {
+      assert.ok(profile.auth_user_id, profile.email + ' must be linked to a Supabase Auth user');
+    }
+    process.env.SUPABASE_URL = 'https://teamsync-test.supabase.co';
+    process.env.SUPABASE_ANON_KEY = 'test-anon-key';
+    originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input, init = {}) => {
+      const url = typeof input === 'string' ? input : input?.url;
+      if (url === process.env.SUPABASE_URL + '/auth/v1/user') {
+        const authorization = init.headers?.Authorization || init.headers?.authorization;
+        const token = typeof authorization === 'string' ? authorization.replace(/^Bearer\s+/i, '') : '';
+        const user = authTestUsers.get(token);
+        if (!user) return new Response(JSON.stringify({ message: 'Invalid test token' }), { status: 401 });
+        return new Response(JSON.stringify({ id: user.id, email: user.email }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+      }
+      return originalFetch(input, init);
+    };
   });
 
   after(async () => {
+    if (originalFetch) globalThis.fetch = originalFetch;
+    if (previousSupabaseUrl === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = previousSupabaseUrl;
+    if (previousSupabaseAnonKey === undefined) delete process.env.SUPABASE_ANON_KEY; else process.env.SUPABASE_ANON_KEY = previousSupabaseAnonKey;
     // Cleanup any created test user
     if (createdTestUserId) {
       try {
@@ -133,7 +169,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const res = await fetch(`${baseUrl}/api/v1/users`, {
         method: 'GET',
         headers: {
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         }
       });
 
@@ -159,7 +195,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const res = await fetch(`${baseUrl}/api/v1/users/${adminProfile.id}`, {
         method: 'GET',
         headers: {
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         }
       });
 
@@ -174,7 +210,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const res = await fetch(`${baseUrl}/api/v1/users?q=${encodeURIComponent('Prajith')}`, {
         method: 'GET',
         headers: {
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         }
       });
 
@@ -194,7 +230,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         },
         body: JSON.stringify({
           full_name: 'Unauthorized Member Created User',
@@ -214,7 +250,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         },
         body: JSON.stringify({
           full_name: 'Hacked Name'
@@ -232,7 +268,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         },
         body: JSON.stringify({
           role: 'ADMIN'
@@ -250,7 +286,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         },
         body: JSON.stringify({
           is_active: false
@@ -267,7 +303,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const res = await fetch(`${baseUrl}/api/v1/users/${adminProfile.id}`, {
         method: 'DELETE',
         headers: {
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         }
       });
 
@@ -283,7 +319,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': memberProfile.email,
+          ...authHeaders(memberProfile),
           'x-teamsync-role': 'ADMIN' // Client-side spoof attempt!
         },
         body: JSON.stringify({
@@ -310,7 +346,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({
           full_name: 'Authorized Test User',
@@ -337,7 +373,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({
           full_name: 'Updated Test User Name'
@@ -357,7 +393,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({
           role: 'FOUNDING_ADVISOR'
@@ -377,7 +413,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({
           is_active: false
@@ -396,7 +432,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const res = await fetch(`${baseUrl}/api/v1/users/${createdTestUserId}`, {
         method: 'DELETE',
         headers: {
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         }
       });
 
@@ -417,7 +453,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({ role: 'MEMBER' })
       });
@@ -428,7 +464,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         },
         body: JSON.stringify({ is_active: false })
       });
@@ -438,7 +474,7 @@ describe('TeamSync User Management Role-Based Access Control (RBAC) Tests', () =
       const deleteRes = await fetch(`${baseUrl}/api/v1/users/${founderProfile.id}`, {
         method: 'DELETE',
         headers: {
-          'x-teamsync-user-email': adminProfile.email
+          ...authHeaders(adminProfile)
         }
       });
       assert.strictEqual(deleteRes.status, 403);

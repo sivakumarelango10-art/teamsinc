@@ -7,8 +7,7 @@ const API_BASE = '/api/v1/attendance';
  */
 async function getAuthHeaders() {
   const headers = {
-    'Content-Type': 'application/json',
-    'x-teamsync-source': 'WORKSPACE'
+    'Content-Type': 'application/json'
   };
 
   if (supabase) {
@@ -16,12 +15,6 @@ async function getAuthHeaders() {
       const { data } = await supabase.auth.getSession();
       if (data?.session?.access_token) {
         headers['Authorization'] = `Bearer ${data.session.access_token}`;
-      }
-      if (data?.session?.user?.id) {
-        headers['x-teamsync-user-id'] = data.session.user.id;
-      }
-      if (data?.session?.user?.email) {
-        headers['x-teamsync-user-email'] = data.session.user.email;
       }
     } catch {
       // Ignore session acquisition errors

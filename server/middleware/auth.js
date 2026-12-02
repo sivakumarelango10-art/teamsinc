@@ -1,390 +1,144 @@
 import crypto from 'node:crypto';
-import fs from 'fs';
+import fs from 'node:fs';
 
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const FOUNDER_EMAIL = 'sivakumarelango10@gmail.com';
+function getServerEnv(key) {
+  if (process.env[key]) return process.env[key];
+  try {
+    const line = fs.readFileSync('.env', 'utf8').split(/\r?\n/).find((entry) => entry.trim().startsWith(key + '='));
+    if (!line) return '';
+    return line.trim().slice(key.length + 1).replace(/^"/, '').replace(/"$/, '');
+  } catch { return ''; }
+}
 
-// Read API key from env or .env file (no hardcoded fallback — missing key is a misconfiguration)
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export function getConfiguredApiKey() {
-  let key = process.env.TEAMSYNC_API_KEY ? process.env.TEAMSYNC_API_KEY.trim().replace(/^["']|["']$/g, '') : null;
-  if (!key && fs.existsSync('.env')) {
-    const content = fs.readFileSync('.env', 'utf-8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if (trimmed.startsWith('TEAMSYNC_API_KEY=')) {
-        key = trimmed.replace(/^TEAMSYNC_API_KEY=/, '').replace(/^["']|["']$/g, '');
-        break;
-      }
-    }
-  }
-  if (!key) {
-    console.error('[TeamSync] CRITICAL: TEAMSYNC_API_KEY environment variable is not set. All API requests will be rejected.');
-  }
-  return key || null;
+  const value = getServerEnv('TEAMSYNC_API_KEY');
+  return typeof value === 'string' ? value.trim().replace(/^["']|["']$/g, '') || null : null;
 }
 
-/**
- * Server-to-server API Key authentication middleware.
- * Expects 'x-api-key' header or 'Authorization: Bearer <key>'.
- * Uses crypto.timingSafeEqual to eliminate side-channel timing attacks.
- */
-export function requireApiKey(req, res, next) {
-  const configuredKey = getConfiguredApiKey();
-
-  const authHeader = req.headers['authorization'];
-  const xApiKey = req.headers['x-api-key'];
-
-  let providedKey = null;
-
-  if (xApiKey && typeof xApiKey === 'string') {
-    providedKey = xApiKey.trim();
-  } else if (authHeader && typeof authHeader === 'string') {
-    if (authHeader.startsWith('Bearer ')) {
-      providedKey = authHeader.substring(7).trim();
-    } else {
-      providedKey = authHeader.trim();
-    }
-  }
-
-  // Allow internal TeamSync workspace requests
-  const workspaceSource = req.headers['x-teamsync-source'];
-  if (workspaceSource === 'WORKSPACE') {
-    req.authenticatedClient = {
-      source: 'TEAMSYNC_WORKSPACE',
-      authMethod: 'INTERNAL_SESSION',
-      role: req.headers['x-teamsync-role'] || 'MEMBER',
-      userId: req.headers['x-teamsync-user-id'] || null
-    };
-    return next();
-  }
-
-  if (!providedKey) {
-    return res.status(401).json({
-      success: false,
-      error: 'Unauthorized: Missing API key. Provide either x-api-key or Authorization: Bearer <key>.'
-    });
-  }
-
-  // Misconfiguration guard: if no API key is configured, reject all requests
-  if (!configuredKey) {
-    return res.status(503).json({
-      success: false,
-      error: 'Service Misconfiguration: TEAMSYNC_API_KEY is not set on the server. Contact the administrator.'
-    });
-  }
-
-  // Safe constant-time string comparison
-  const providedBuf = Buffer.from(providedKey, 'utf8');
-  const configuredBuf = Buffer.from(configuredKey, 'utf8');
-
-  if (providedBuf.length !== configuredBuf.length || !crypto.timingSafeEqual(providedBuf, configuredBuf)) {
-    return res.status(401).json({
-      success: false,
-      error: 'Unauthorized: Invalid API key.'
-    });
-  }
-
-  req.authenticatedClient = {
-    source: 'API_CLIENT',
-    authMethod: 'API_KEY',
-    role: 'ADMIN'
-  };
-
-  next();
+function authError(statusCode, message) {
+  const error = new Error(message);
+  error.statusCode = statusCode;
+  return error;
 }
 
-/**
- * Derives and authenticates the requesting user from a trusted server-side source.
- * CRITICAL SECURITY GUARANTEE: Never trusts client-supplied role headers.
- * Looks up the actual user record and role from PostgreSQL public.profiles.
- */
-export async function resolveAuthenticatedUser(req) {
-  const configuredKey = getConfiguredApiKey();
-  const authHeader = req.headers['authorization'];
-  const xApiKey = req.headers['x-api-key'];
+function getBearerToken(req) {
+  const header = req.headers.authorization;
+  if (typeof header !== 'string') return null;
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim());
+  return match?.[1]?.trim() || null;
+}
 
-  // 1. API Key Authentication (System Administrator)
-  let providedKey = null;
-  if (xApiKey && typeof xApiKey === 'string') {
-    providedKey = xApiKey.trim();
-  } else if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7).trim();
-    if (configuredKey && token === configuredKey) {
-      providedKey = token;
-    }
+async function verifySupabaseSession(req) {
+  const token = getBearerToken(req);
+  if (!token || token.length > 8192) throw authError(401, 'A valid Supabase bearer session is required.');
+
+  const supabaseUrl = (getServerEnv('SUPABASE_URL') || getServerEnv('VITE_SUPABASE_URL')).trim().replace(/\/$/, '');
+  const anonKey = (getServerEnv('SUPABASE_ANON_KEY') || getServerEnv('VITE_SUPABASE_ANON_KEY')).trim();
+  if (!supabaseUrl || !anonKey) throw authError(503, 'Authentication is not configured on the server.');
+
+  let authResponse;
+  try {
+    authResponse = await fetch(supabaseUrl + '/auth/v1/user', {
+      method: 'GET',
+      headers: { apikey: anonKey, Authorization: 'Bearer ' + token },
+      signal: AbortSignal.timeout(8000)
+    });
+  } catch (error) {
+    throw authError(503, error?.name === 'TimeoutError' || error?.name === 'AbortError'
+      ? 'Authentication provider timed out. Please retry.'
+      : 'Authentication provider is temporarily unavailable.');
   }
+  if (!authResponse.ok) throw authError(401, 'Your Supabase session is invalid or expired. Please sign in again.');
 
-  if (providedKey && configuredKey) {
-    const providedBuf = Buffer.from(providedKey, 'utf8');
-    const configuredBuf = Buffer.from(configuredKey, 'utf8');
-    if (providedBuf.length === configuredBuf.length && crypto.timingSafeEqual(providedBuf, configuredBuf)) {
-      return {
-        id: '00000000-0000-0000-0000-000000000001',
-        email: FOUNDER_EMAIL,
-        role: 'FOUNDER',
-        full_name: 'System Root Administrator',
-        is_active: true,
-        authMethod: 'API_KEY'
-      };
-    }
-  }
+  const authUser = await authResponse.json();
+  if (!authUser?.id || !UUID_REGEX.test(authUser.id)) throw authError(401, 'Supabase did not return a valid authenticated user.');
 
-  // 2. JWT Bearer Token (Supabase Session Token)
-  if (authHeader && typeof authHeader === 'string' && authHeader.startsWith('Bearer ')) {
-    const token = authHeader.substring(7).trim();
+  let claims;
+  try {
     const parts = token.split('.');
-    if (parts.length === 3) {
-      try {
-        const payload = JSON.parse(Buffer.from(parts[1], 'base64').toString('utf8'));
-        const userEmail = payload.email ? payload.email.trim().toLowerCase() : null;
-        const authUid = payload.sub && UUID_REGEX.test(payload.sub) ? payload.sub : null;
-
-        if (userEmail || authUid) {
-          const { query } = await import('../db.js');
-          const res = await query(
-            `SELECT id, auth_user_id, full_name, email, role, is_active 
-             FROM public.profiles 
-             WHERE ($1::uuid IS NOT NULL AND auth_user_id = $1::uuid)
-                OR ($2::text IS NOT NULL AND LOWER(email) = LOWER($2::text))
-             LIMIT 1`,
-            [authUid, userEmail]
-          );
-          if (res.rows.length > 0) {
-            const user = res.rows[0];
-            return {
-              id: user.id,
-              auth_user_id: user.auth_user_id,
-              email: user.email,
-              role: user.role, // Derived from PostgreSQL
-              full_name: user.full_name,
-              is_active: user.is_active,
-              authMethod: 'JWT'
-            };
-          }
-        }
-      } catch {
-        // Fall through to other auth mechanisms if JWT decode fails
-      }
-    }
+    claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
+  } catch { claims = null; }
+  const now = Math.floor(Date.now() / 1000);
+  if (!claims || claims.sub !== authUser.id || !Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= now ||
+      (Number.isFinite(Number(claims.iat)) && Number(claims.iat) > now + 60)) {
+    throw authError(401, 'The authenticated session claims are invalid.');
   }
 
-  // 3. Authenticated Session Headers (User ID or Email)
-  // Derive the user's role from the database, NEVER trusting x-teamsync-role
-  const sessionEmail = req.headers['x-teamsync-user-email'] || req.headers['x-user-email'] || req.headers['x-session-email'];
-  const sessionUserId = req.headers['x-teamsync-user-id'] || req.headers['x-user-id'] || req.headers['x-session-user-id'];
+  const { query } = await import('../db.js');
+  const profileResult = await query(
+    'SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1',
+    [authUser.id]
+  );
+  const profile = profileResult.rows[0];
+  if (!profile) throw authError(403, 'Your authenticated account is not linked to a TeamSync profile.');
+  if (!profile.is_active) throw authError(403, 'Your TeamSync account is inactive.');
 
-  if (sessionEmail || sessionUserId) {
-    const cleanEmail = typeof sessionEmail === 'string' ? sessionEmail.trim().toLowerCase() : null;
-    const cleanUid = typeof sessionUserId === 'string' && UUID_REGEX.test(sessionUserId.trim()) ? sessionUserId.trim() : null;
-
-    try {
-      const { query } = await import('../db.js');
-      const res = await query(
-        `SELECT id, auth_user_id, full_name, email, role, is_active 
-         FROM public.profiles 
-         WHERE ($1::uuid IS NOT NULL AND (id = $1::uuid OR auth_user_id = $1::uuid))
-            OR ($2::text IS NOT NULL AND LOWER(email) = LOWER($2::text))
-         LIMIT 1`,
-        [cleanUid, cleanEmail]
-      );
-      if (res.rows.length > 0) {
-        const user = res.rows[0];
-        return {
-          id: user.id,
-          auth_user_id: user.auth_user_id,
-          email: user.email,
-          role: user.role, // Server-derived, NOT from client headers
-          full_name: user.full_name,
-          is_active: user.is_active,
-          authMethod: 'SESSION_HEADER'
-        };
-      }
-    } catch {
-      // DB error
-    }
-  }
-
-  return null;
+  return {
+    user: { id: profile.id, auth_user_id: profile.auth_user_id, full_name: profile.full_name, email: profile.email, role: profile.role, is_active: profile.is_active, authMethod: 'VERIFIED_SUPABASE_JWT' },
+    claims,
+    token
+  };
 }
 
-/**
- * Authentication middleware that verifies session and attaches trusted server-derived user.
- */
+// Never derive identity from caller-supplied ID, email, source, or role headers.
+export async function resolveAuthenticatedUser(req) {
+  try { return (await verifySupabaseSession(req)).user; } catch { return null; }
+}
+
 export async function requireUserAuth(req, res, next) {
   try {
-    const user = await resolveAuthenticatedUser(req);
-    if (!user) {
-      return res.status(401).json({
-        success: false,
-        error: 'Unauthorized: Valid authenticated session required.'
-      });
-    }
-
-    if (!user.is_active) {
-      return res.status(403).json({
-        success: false,
-        error: 'Forbidden: Your account has been deactivated.'
-      });
-    }
-
-    req.user = user;
-    next();
-  } catch (err) {
-    next(err);
-  }
-}
-
-/**
- * Role-Based Access Control middleware for user-management mutations.
- * Returns HTTP 403 Forbidden for authenticated Members attempting prohibited administrative actions.
- */
-export function requireAdminOrFounder(req, res, next) {
-  if (!req.user) {
-    return res.status(401).json({
-      success: false,
-      error: 'Unauthorized: Authentication required.'
-    });
-  }
-
-  const role = req.user.role;
-  const isAuthorized = role === 'ADMIN' || role === 'FOUNDER' || req.user.email?.toLowerCase() === FOUNDER_EMAIL;
-
-  if (!isAuthorized) {
-    return res.status(403).json({
-      success: false,
-      error: 'Forbidden: Members have read-only access to user management.'
-    });
-  }
-
-  next();
-}
-
-export default requireApiKey;
-
-/**
- * Strict Supabase-authenticated user middleware for sensitive attendance actions.
- * Unlike legacy workspace headers, this path requires a valid Supabase access token
- * confirmed by Supabase Auth and maps it to a server-owned profile.
- */
-export async function requireVerifiedSupabaseUserAuth(req, res, next) {
-  try {
-    const authorization = req.headers.authorization;
-    if (!authorization || !authorization.startsWith('Bearer ')) {
-      return res.status(401).json({ success: false, error: 'A valid Supabase session is required.' });
-    }
-
-    const token = authorization.slice(7).trim();
-    if (!token) {
-      return res.status(401).json({ success: false, error: 'A valid Supabase session is required.' });
-    }
-
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').replace(/\/$/, '');
-    const anonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY;
-    if (!supabaseUrl || !anonKey) {
-      return res.status(503).json({ success: false, error: 'Secure attendance authentication is not configured on the server.' });
-    }
-
-    const authResponse = await fetch(`${supabaseUrl}/auth/v1/user`, {
-      method: 'GET',
-      headers: {
-        apikey: anonKey,
-        Authorization: `Bearer ${token}`
-      }
-    });
-
-    if (!authResponse.ok) {
-      return res.status(401).json({ success: false, error: 'Your Supabase session is invalid or expired. Please sign in again.' });
-    }
-
-    const authUser = await authResponse.json();
-    if (!authUser?.id) {
-      return res.status(401).json({ success: false, error: 'Supabase did not return an authenticated user.' });
-    }
-
-    const parts = token.split('.');
-    let claims = null;
-    try {
-      claims = parts.length === 3
-        ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'))
-        : null;
-    } catch {
-      claims = null;
-    }
-    if (!claims || claims.sub !== authUser.id) {
-      return res.status(401).json({ success: false, error: 'The authenticated session claims are invalid.' });
-    }
-
-    const { query } = await import('../db.js');
-    const profileResult = await query(
-      `SELECT id, auth_user_id, full_name, email, role, is_active
-       FROM public.profiles
-       WHERE auth_user_id = $1
-       LIMIT 1;`,
-      [authUser.id]
-    );
-
-    const profile = profileResult.rows[0];
-    if (!profile) {
-      return res.status(403).json({ success: false, error: 'Your authenticated account is not linked to a TeamSync profile.' });
-    }
-    if (!profile.is_active) {
-      return res.status(403).json({ success: false, error: 'Your TeamSync account is inactive.' });
-    }
-
-    req.user = {
-      id: profile.id,
-      auth_user_id: profile.auth_user_id,
-      full_name: profile.full_name,
-      email: profile.email,
-      role: profile.role,
-      is_active: profile.is_active,
-      authMethod: 'VERIFIED_SUPABASE_JWT'
-    };
-    req.authClaims = claims;
-    req.supabaseAccessToken = token;
+    const session = await verifySupabaseSession(req);
+    req.user = session.user;
+    req.authClaims = session.claims;
+    req.supabaseAccessToken = session.token;
     return next();
-  } catch (err) {
-    return next(err);
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });
   }
 }
 
-/**
- * Founder-only step-up check. The Supabase access token must be AAL2 and contain
- * a recent WebAuthn MFA or TOTP AMR entry. A camera permission prompt or uploaded
- * photograph is never accepted as Founder identity verification.
- */
-export function requireRecentFounderMfa(req, res, next) {
-  if (!req.user || req.user.role !== 'FOUNDER') {
-    return res.status(403).json({ success: false, error: 'Only the Founder can start a live attendance session.' });
+export const requireVerifiedSupabaseUserAuth = requireUserAuth;
+
+// Server-to-server routes require the actual configured API key. WORKSPACE headers are not trusted.
+export function requireApiKey(req, res, next) {
+  const expectedKey = getConfiguredApiKey();
+  if (!expectedKey) return res.status(503).json({ success: false, error: 'Server API authentication is not configured.' });
+  const authorization = req.headers.authorization;
+  const providedKey = typeof req.headers['x-api-key'] === 'string' ? req.headers['x-api-key'].trim() :
+    (typeof authorization === 'string' && /^Bearer\s+/i.test(authorization) ? authorization.replace(/^Bearer\s+/i, '').trim() : null);
+  if (!providedKey) return res.status(401).json({ success: false, error: 'A valid API key is required.' });
+  const provided = Buffer.from(providedKey, 'utf8');
+  const expected = Buffer.from(expectedKey, 'utf8');
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return res.status(401).json({ success: false, error: 'Invalid API key.' });
   }
-
-  const claims = req.authClaims || {};
-  const nowSeconds = Math.floor(Date.now() / 1000);
-  const maxAgeSeconds = 5 * 60;
-  const amr = Array.isArray(claims.amr) ? claims.amr : [];
-  const recentFactor = amr
-    .filter((entry) => {
-      const method = String(entry?.method || '').toLowerCase();
-      const timestamp = Number(entry?.timestamp);
-      return ['mfa/webauthn', 'webauthn', 'mfa/totp', 'totp'].includes(method)
-        && Number.isFinite(timestamp)
-        && timestamp <= nowSeconds
-        && nowSeconds - timestamp <= maxAgeSeconds;
-    })
-    .sort((left, right) => Number(right.timestamp) - Number(left.timestamp))[0];
-
-  if (claims.aal !== 'aal2' || !recentFactor) {
-    return res.status(403).json({
-      success: false,
-      code: 'FOUNDER_MFA_REQUIRED',
-      error: 'Verify with your device authenticator (WebAuthn/passkey) or enrolled TOTP app within the last five minutes before starting attendance.'
-    });
-  }
-
-  req.attendanceVerifiedAt = new Date(Number(recentFactor.timestamp) * 1000).toISOString();
-  req.attendanceVerificationMethod = ['mfa/webauthn', 'webauthn'].includes(String(recentFactor.method).toLowerCase())
-    ? 'SUPABASE_WEBAUTHN_MFA'
-    : 'SUPABASE_TOTP_MFA';
+  req.authenticatedClient = { source: 'API_CLIENT', authMethod: 'API_KEY', role: 'SYSTEM' };
   return next();
 }
 
+export function requireAdminOrFounder(req, res, next) {
+  if (!req.user) return res.status(401).json({ success: false, error: 'Authentication required.' });
+  if (!['ADMIN', 'FOUNDER'].includes(req.user.role)) return res.status(403).json({ success: false, error: 'Only Administrators and the Founder can perform this action.' });
+  return next();
+}
+
+// A Founder must have recent AAL2 WebAuthn or TOTP. Camera access is not identity proof.
+export function requireRecentFounderMfa(req, res, next) {
+  if (!req.user || req.user.role !== 'FOUNDER') return res.status(403).json({ success: false, error: 'Only the Founder can start a live attendance session.' });
+  const claims = req.authClaims || {};
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  const amr = Array.isArray(claims.amr) ? claims.amr : [];
+  const factor = amr.filter((entry) => {
+    const method = String(entry?.method || '').toLowerCase();
+    const timestamp = Number(entry?.timestamp);
+    return ['mfa/webauthn', 'webauthn', 'mfa/totp', 'totp'].includes(method) && Number.isFinite(timestamp) && timestamp <= nowSeconds && nowSeconds - timestamp <= 300;
+  }).sort((a, b) => Number(b.timestamp) - Number(a.timestamp))[0];
+  if (claims.aal !== 'aal2' || !factor) return res.status(403).json({ success: false, code: 'FOUNDER_MFA_REQUIRED', error: 'Verify with your device authenticator (WebAuthn/passkey) or enrolled TOTP app within the last five minutes before starting attendance.' });
+  req.attendanceVerifiedAt = new Date(Number(factor.timestamp) * 1000).toISOString();
+  req.attendanceVerificationMethod = ['mfa/webauthn', 'webauthn'].includes(String(factor.method).toLowerCase()) ? 'SUPABASE_WEBAUTHN_MFA' : 'SUPABASE_TOTP_MFA';
+  return next();
+}
+
+export default requireApiKey;

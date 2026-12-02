@@ -3,7 +3,6 @@ import { requireUserAuth } from '../middleware/auth.js';
 import meetingService from '../services/meetingService.js';
 
 const router = express.Router();
-const FOUNDER_EMAIL = 'sivakumarelango10@gmail.com';
 
 /**
  * Authorization guard: Restricts meeting creation, modification, cancellation, and deletion
@@ -18,7 +17,7 @@ function requireFounderOrAdmin(req, res, next) {
   }
 
   const role = req.user.role;
-  const isAuthorized = role === 'FOUNDER' || role === 'ADMIN' || req.user.email?.toLowerCase() === FOUNDER_EMAIL;
+  const isAuthorized = role === 'FOUNDER' || role === 'ADMIN';
 
   if (!isAuthorized) {
     return res.status(403).json({

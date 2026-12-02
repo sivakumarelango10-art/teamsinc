@@ -4,6 +4,18 @@ const API_BASE = typeof window !== 'undefined' && window.location.origin
   ? '' 
   : 'http://127.0.0.1:3000';
 
+async function authenticatedFetch(url, options = {}) {
+  const headers = new Headers(options.headers || {});
+  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (supabase) {
+    const { data, error } = await supabase.auth.getSession();
+    if (error) throw error;
+    const accessToken = data?.session?.access_token;
+    if (accessToken) headers.set('Authorization', 'Bearer ' + accessToken);
+  }
+  return fetch(url, { ...options, headers });
+}
+
 const STORAGE_KEYS = {
   POLLS: 'teamsync_collab_polls',
   POLL_VOTES: 'teamsync_collab_poll_votes',
@@ -39,7 +51,7 @@ export const collaborationApi = {
   async createPoll(payload) {
     // 1. Try server endpoint
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/polls`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/polls`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -112,7 +124,7 @@ export const collaborationApi = {
 
   async getPoll(pollId, currentUserId = null) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/polls/${pollId}?userId=${currentUserId || ''}`);
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/polls/${pollId}?userId=${currentUserId || ''}`);
       if (res.ok) {
         const json = await res.json();
         return json.poll;
@@ -176,7 +188,7 @@ export const collaborationApi = {
 
   async votePoll({ poll_id, option_ids, voter_id, voter_name, voter_email }) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/polls/${poll_id}/vote`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/polls/${poll_id}/vote`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ option_ids, voter_id, voter_name, voter_email })
@@ -227,7 +239,7 @@ export const collaborationApi = {
 
   async closePoll(pollId, userId, userRole = 'MEMBER') {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/polls/${pollId}/close`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/polls/${pollId}/close`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ user_id: userId, user_role: userRole })
@@ -256,7 +268,7 @@ export const collaborationApi = {
    */
   async createNote(payload) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/notes`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/notes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -334,7 +346,7 @@ export const collaborationApi = {
       if (filter.visibility) q.set('visibility', filter.visibility);
       if (filter.search) q.set('search', filter.search);
 
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/notes?${q.toString()}`);
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/notes?${q.toString()}`);
       if (res.ok) {
         const json = await res.json();
         return json.notes || [];
@@ -381,7 +393,7 @@ export const collaborationApi = {
 
   async toggleTodoItem(itemId, is_completed) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/todos/${itemId}/toggle`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/todos/${itemId}/toggle`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ is_completed })
@@ -415,7 +427,7 @@ export const collaborationApi = {
    */
   async submitProgressReport(payload) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/reports`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/reports`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -480,7 +492,7 @@ export const collaborationApi = {
 
   async getTaskReports(taskId) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/tasks/${taskId}/reports`);
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/tasks/${taskId}/reports`);
       if (res.ok) {
         const json = await res.json();
         return json.reports || [];
@@ -510,7 +522,7 @@ export const collaborationApi = {
    */
   async createTransferRequest(payload) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/transfers`, {
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/transfers`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload)
@@ -538,7 +550,7 @@ export const collaborationApi = {
   },
 
   async acceptTransfer(transferId, currentUserId) {
-    const res = await fetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/accept`, {
+    const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/accept`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUserId })
@@ -551,7 +563,7 @@ export const collaborationApi = {
   },
 
   async rejectTransfer(transferId, currentUserId, rejectionReason = '') {
-    const res = await fetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/reject`, {
+    const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/reject`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUserId, rejection_reason: rejectionReason })
@@ -564,7 +576,7 @@ export const collaborationApi = {
   },
 
   async cancelTransfer(transferId, currentUserId) {
-    const res = await fetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/cancel`, {
+    const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/transfers/${transferId}/cancel`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ user_id: currentUserId })
@@ -578,7 +590,7 @@ export const collaborationApi = {
 
   async getTaskTransfers(taskId) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/tasks/${taskId}/transfers`);
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/tasks/${taskId}/transfers`);
       if (res.ok) {
         return await res.json();
       }
@@ -597,7 +609,7 @@ export const collaborationApi = {
    */
   async getNotifications(userId) {
     try {
-      const res = await fetch(`${API_BASE}/api/v1/collaboration/notifications?userId=${userId}`);
+      const res = await authenticatedFetch(`${API_BASE}/api/v1/collaboration/notifications?userId=${userId}`);
       if (res.ok) {
         const json = await res.json();
         return json.notifications || [];
@@ -609,7 +621,7 @@ export const collaborationApi = {
 
   async markNotificationRead(notifId) {
     try {
-      await fetch(`${API_BASE}/api/v1/collaboration/notifications/${notifId}/read`, {
+      await authenticatedFetch(`${API_BASE}/api/v1/collaboration/notifications/${notifId}/read`, {
         method: 'PATCH'
       });
     } catch {}

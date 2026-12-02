@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "api": "node server/index.js",
-    "test": "node --test --test-concurrency=1 --test-timeout=60000 tests/*.test.js"
+    "test": "node --test --test-concurrency=1 --test-timeout=60000 tests/*.test.js",
+    "test:security": "node --test tests/security-middleware.test.js",
+    "security:audit": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.5",

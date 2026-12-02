@@ -1,0 +1,178 @@
+# TeamSync
+
+TeamSync is a role-aware collaboration workspace for coordinating people, meetings, tasks, communication, and operational work.
+
+**Production workspace:** https://teamsync-fawn.vercel.app  
+**Repository:** https://github.com/sivakumarelango10-art/teamsinc
+
+## What is included
+
+- **Role-based workspace:** Founder, Admin, Founding Advisor, and Member experiences.
+- **Tasks and planning:** Task assignment, status tracking, daily plans, progress reports, and task handovers.
+- **Issue and bug management:** Report bugs, attach context, triage issues, and route work to departments.
+- **Meetings and attendance:** Meeting scheduling, RSVP notifications, attendance history, and five-minute live photo-attendance sessions.
+- **Collaboration:** Team channels, direct messages, polls, shared notes, checklists, notifications, and task-transfer workflows.
+- **AI Copilot:** Natural-language issue triage and action proposals with human confirmation before supported workspace mutations.
+- **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
+- **Progressive Web App:** Service worker and installable workspace shell.
+
+## Technology
+
+| Layer | Technology |
+| --- | --- |
+| Frontend | React 18, Vite 6, React Router, Tailwind CSS |
+| API | Node.js 22+, Express 5 |
+| Data | Supabase PostgreSQL, Supabase Auth, Supabase Storage, Row Level Security |
+| Realtime | Supabase Realtime |
+| AI | Google Gemini through the authenticated server API |
+| Documents | PDFKit and docx |
+| Hosting | Vercel |
+
+## Requirements
+
+- Node.js 22 or newer (use an LTS release).
+- npm.
+- A Supabase project for authentication and database-backed features.
+- Gemini API credentials for AI features.
+- A PostgreSQL connection string for the Express API and database-backed integration tests.
+
+## Local setup
+
+1. Clone the repository and install dependencies:
+
+   ```bash
+   git clone https://github.com/sivakumarelango10-art/teamsinc.git
+   cd teamsinc
+   npm ci
+   ```
+
+2. Create the local environment file:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   On Windows PowerShell:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+3. Configure the required values in `.env`. Keep private credentials out of source control and never expose them through a `VITE_` variable.
+
+4. Start the frontend:
+
+   ```bash
+   npm run dev
+   ```
+
+   The Vite development server listens on port 5173. The Vite configuration also mounts the Express API middleware for local development.
+
+5. In a separate terminal, start the standalone API when needed:
+
+   ```bash
+   npm run api
+   ```
+
+   The standalone API uses `PORT` or `API_PORT`, defaulting to port 3001.
+
+## Environment variables
+
+The `.env.example` file is the canonical template.
+
+### Browser-safe values
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_SUPABASE_URL` | Supabase project URL used by the browser client |
+| `VITE_SUPABASE_ANON_KEY` | Supabase publishable/anon key; rely on RLS for data access |
+| `VITE_USE_MOCK_DATA` | Set to `true` only for local mock/demo mode |
+| `VITE_VAPID_PUBLIC_KEY` | Public VAPID key for push subscription |
+
+### Server-only values
+
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL` | Supabase URL used by server-side Auth verification |
+| `SUPABASE_ANON_KEY` | Supabase public anon/publishable key used for server-side Auth verification |
+| `DATABASE_URL` | PostgreSQL pooler connection string |
+| `DIRECT_URL` | Direct PostgreSQL connection string for migrations/tools |
+| `TEAMSYNC_API_KEY` | API key for trusted server-to-server ticket integrations |
+| `TEAMSYNC_API_URL` | Base URL used by local/server-to-server integrations |
+| `TEAMSYNC_ALLOWED_ORIGINS` | Comma-separated exact browser origins to permit, including Vercel preview/custom domains |
+| `GEMINI_API_KEY_FOUNDER` | Gemini key for Founder AI requests |
+| `GEMINI_API_KEY_ADMIN` | Gemini key for Admin and fallback AI requests |
+| `GEMINI_API_KEY_ADVISOR` | Gemini key for Founding Advisor AI requests |
+| `GEMINI_API_KEY_MEMBER` | Optional dedicated Gemini key for Member requests |
+| `GEMINI_API_KEY` | Optional global Gemini fallback |
+
+**Security requirements**
+
+- Never prefix Gemini API keys, database credentials, `TEAMSYNC_API_KEY`, or other secrets with `VITE_`. Vite embeds `VITE_` values in browser assets.
+- Supabase service-role keys must never be placed in browser configuration or committed to this repository.
+- Supabase Auth verifies bearer sessions on protected server APIs. The server derives the workspace role from the linked `profiles` row; user ID, email, and role headers are not trusted.
+- Rotate any Gemini credentials that were previously configured as `VITE_GEMINI_API_KEY_*`, because those values may have been exposed in previously built client bundles.
+- Configure `TEAMSYNC_ALLOWED_ORIGINS` with the exact production, preview, and custom-domain origins that should access the API. Do not use wildcard or substring matching.
+
+## Database setup
+
+SQL migrations are stored in `supabase/migrations/`. Apply them to the intended Supabase project in numeric order, using your normal migration workflow. Review each migration before applying it to a production database and take a database backup first.
+
+The live weekly photo-attendance feature requires migration `006_live_weekly_photo_attendance.sql`. Follow-up security migrations `007_harden_collaboration_rls.sql`, `008_harden_meetings_and_tickets_rls.sql`, and `009_harden_auth_identity_and_roles.sql` replace permissive policies, tighten meeting/ticket access, and bind role checks to active Supabase Auth identities. Review these policies against your workspace workflows, then apply migrations 007–009 in order in a maintenance window after backing up the database. Existing schema history is preserved. Rollout notes, attendance authentication requirements, and storage configuration are documented in [docs/weekly-live-attendance.md](docs/weekly-live-attendance.md).
+
+The repository also contains `supabase/schema.sql` as a schema reference. Keep the migrations and the deployed database schema in sync.
+
+## AI Copilot API
+
+The browser sends prompts to the authenticated same-origin endpoint:
+
+- `POST /api/v1/ai/generate`
+- `GET /api/v1/ai/health`
+
+The server verifies the Supabase session, selects the provider key using the role loaded from the database, applies a per-user request limit, and proxies requests to Gemini. Provider credentials are never returned by the health endpoint. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
+
+AI-generated actions should remain subject to explicit user confirmation and the underlying database permissions. A language model response is not an authorization decision.
+
+## Commands
+
+| Command | Description |
+| --- | --- |
+| `npm ci` | Install the exact lockfile dependencies |
+| `npm run dev` | Start the Vite development server |
+| `npm run build` | Create the production frontend build |
+| `npm run preview` | Preview the production build locally |
+| `npm run api` | Start the standalone Express API |
+| `npm test` | Run the complete Node test suite |
+| `npm run test:security` | Run API authentication and CORS regression tests |
+| `npm run security:audit` | Audit production npm dependencies for high/critical vulnerabilities |
+
+Some integration tests require a configured test database with the workspace fixture profiles. Run destructive or mutation-oriented integration tests against a dedicated test project, not production.
+
+## Deployment
+
+The repository includes `vercel.json` and `api/index.js` for Vercel routing. When the Git repository is linked to Vercel, pushes to the configured production branch can trigger a deployment automatically.
+
+Configure browser-safe `VITE_*` variables and server-only values separately in the Vercel project settings. Add the exact deployed origin to `TEAMSYNC_ALLOWED_ORIGINS` when using a preview or custom domain. Verify the Vercel deployment, API health endpoint, Supabase Auth, and database connectivity after each production change.
+
+## Repository layout
+
+```text
+api/                  Vercel API entry point
+docs/                 Feature and operational documentation
+prisma/               Prisma schema reference
+public/               Static assets and service worker
+scripts/              Database and maintenance scripts
+server/               Express app, middleware, routes, and services
+src/                  React application, APIs, components, pages, and utilities
+supabase/functions/   Supabase Edge Functions
+supabase/migrations/  Ordered SQL migrations
+tests/                Unit, regression, and integration tests
+```
+
+## Contributing and security
+
+- Keep changes small, tested, and scoped to the owning layer.
+- Add regression tests for authorization boundaries and bug fixes.
+- Keep schema changes in a new migration; do not edit an already-applied migration.
+- Never log access tokens, API keys, passwords, or private attendance photos.
+- Report suspected vulnerabilities privately to the repository maintainers rather than publishing exploit details.

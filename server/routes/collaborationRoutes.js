@@ -1,7 +1,47 @@
 import express from 'express';
 import { pool, query } from '../db.js';
+import { requireUserAuth } from '../middleware/auth.js';
 
 const router = express.Router();
+const ACTOR_FIELDS = ['creator_id', 'author_id', 'reporter_id', 'voter_id', 'from_user_id', 'sender_id', 'user_id', 'performed_by'];
+
+// Collaboration APIs always operate on the currently authenticated profile.
+router.use(requireUserAuth, (req, res, next) => {
+  const actorId = String(req.user.id);
+  const body = req.body && typeof req.body === 'object' ? req.body : {};
+  for (const field of ACTOR_FIELDS) {
+    if (body[field] !== undefined && body[field] !== null && String(body[field]) !== actorId) {
+      return res.status(403).json({ success: false, error: 'The requested actor does not match the authenticated user.' });
+    }
+  }
+  for (const field of ACTOR_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(body, field)) body[field] = actorId;
+  }
+  if (req.method === 'POST' && req.path === '/polls') body.creator_id = actorId;
+  if (req.method === 'POST' && req.path === '/notes') body.author_id = actorId;
+  if (req.method === 'POST' && req.path === '/reports') body.reporter_id = actorId;
+  if (req.method === 'POST' && req.path === '/transfers') body.from_user_id = actorId;
+  if (Object.prototype.hasOwnProperty.call(body, 'user_role')) body.user_role = req.user.role;
+  const requestedUserId = req.query.userId;
+  if (requestedUserId && String(requestedUserId) !== actorId) return res.status(403).json({ success: false, error: 'You cannot access another user collaboration data.' });
+  const channel = String(body.channel || '').toLowerCase();
+  if (channel === 'leadership' && !['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role)) {
+    return res.status(403).json({ success: false, error: 'You do not have access to the leadership channel.' });
+  }
+  if (channel === 'general' && req.user.role === 'FOUNDING_ADVISOR') {
+    return res.status(403).json({ success: false, error: 'Founding Advisors do not have access to the general channel.' });
+  }
+  if (body.conversation_id) {
+    try {
+      const membership = await query(
+        'SELECT 1 FROM public.direct_conversations WHERE id = $1 AND ($2 = participant_one_id OR $2 = participant_two_id) LIMIT 1',
+        [body.conversation_id, actorId]
+      );
+      if (!membership.rows.length) return res.status(403).json({ success: false, error: 'You are not a participant in this direct conversation.' });
+    } catch (error) { return next(error); }
+  }
+  return next();
+});
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -27,16 +67,22 @@ router.post('/polls', async (req, res, next) => {
       post_to_chat = true
     } = req.body;
 
-    if (!question || !question.trim()) {
-      return res.status(400).json({ success: false, error: 'Poll question is required.' });
+    if (typeof question !== 'string' || !question.trim() || question.length > 300) {
+      return res.status(400).json({ success: false, error: 'Poll question is required and must not exceed 300 characters.' });
+    }
+    if (typeof description !== 'string' || description.length > 2000) {
+      return res.status(400).json({ success: false, error: 'Poll description must not exceed 2,000 characters.' });
+    }
+    if (closes_at && !Number.isFinite(new Date(closes_at).getTime())) {
+      return res.status(400).json({ success: false, error: 'Poll closing time must be a valid date.' });
     }
 
     const cleanOptions = (options || [])
       .map(o => (typeof o === 'string' ? o.trim() : o?.text?.trim()))
       .filter(Boolean);
 
-    if (cleanOptions.length < 2) {
-      return res.status(400).json({ success: false, error: 'A poll requires at least 2 options.' });
+    if (cleanOptions.length < 2 || cleanOptions.length > 20 || cleanOptions.some((option) => option.length > 250)) {
+      return res.status(400).json({ success: false, error: 'A poll requires 2–20 options, each no longer than 250 characters.' });
     }
 
     await client.query('BEGIN');
@@ -145,7 +191,7 @@ router.post('/polls', async (req, res, next) => {
 router.get('/polls/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const currentUserId = req.query.userId || req.headers['x-user-id'];
+    const currentUserId = req.user.id;
 
     const pollRes = await query(`
       SELECT p.*,
@@ -162,6 +208,19 @@ router.get('/polls/:id', async (req, res, next) => {
     }
 
     const poll = pollRes.rows[0];
+    const channel = String(poll.channel || '').toLowerCase();
+    let isConversationParticipant = false;
+    if (poll.conversation_id) {
+      const membership = await query(
+        'SELECT 1 FROM public.direct_conversations WHERE id = $1 AND ($2 = participant_one_id OR $2 = participant_two_id) LIMIT 1',
+        [poll.conversation_id, req.user.id]
+      );
+      isConversationParticipant = membership.rows.length > 0;
+    }
+    const canViewPoll = poll.creator_id === req.user.id || isConversationParticipant ||
+      (channel === 'leadership' && ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role)) ||
+      (channel === 'general' && req.user.role !== 'FOUNDING_ADVISOR');
+    if (!canViewPoll) return res.status(404).json({ success: false, error: 'Poll not found' });
 
     // Check if expired
     const isExpired = poll.closes_at && new Date(poll.closes_at) <= new Date();
@@ -237,7 +296,9 @@ router.post('/polls/:id/vote', async (req, res, next) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { option_ids, voter_id, voter_name, voter_email } = req.body;
+    const { option_ids, voter_id } = req.body;
+    const voter_name = req.user.full_name || 'Team Member';
+    const voter_email = req.user.email || '';
 
     if (!voter_id) {
       return res.status(400).json({ success: false, error: 'Voter ID is required' });
@@ -246,6 +307,10 @@ router.post('/polls/:id/vote', async (req, res, next) => {
     const selectedOptionIds = Array.isArray(option_ids) ? option_ids : [option_ids].filter(Boolean);
     if (!selectedOptionIds.length) {
       return res.status(400).json({ success: false, error: 'At least one option must be selected' });
+    }
+    const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (selectedOptionIds.some((optionId) => typeof optionId !== 'string' || !uuidPattern.test(optionId)) || new Set(selectedOptionIds).size !== selectedOptionIds.length) {
+      return res.status(400).json({ success: false, error: 'Poll option selection contains an invalid or duplicate option.' });
     }
 
     await client.query('BEGIN');
@@ -260,6 +325,16 @@ router.post('/polls/:id/vote', async (req, res, next) => {
     }
 
     const poll = pollRes.rows[0];
+
+    // Validate that every selected option belongs to this poll.
+    const validOptions = await client.query(
+      'SELECT id FROM public.poll_options WHERE poll_id = $1 AND id = ANY($2::uuid[])',
+      [id, selectedOptionIds]
+    );
+    if (validOptions.rows.length !== selectedOptionIds.length) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({ success: false, error: 'One or more selected options do not belong to this poll.' });
+    }
 
     // Check closed status
     if (poll.is_closed || (poll.closes_at && new Date(poll.closes_at) <= new Date())) {
@@ -311,7 +386,8 @@ router.post('/polls/:id/vote', async (req, res, next) => {
 router.post('/polls/:id/close', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { user_id, user_role } = req.body;
+    const user_id = req.user.id;
+    const user_role = req.user.role;
 
     const pollRes = await query(`SELECT * FROM public.polls WHERE id = $1;`, [id]);
     if (!pollRes.rows.length) {
@@ -365,8 +441,11 @@ router.post('/notes', async (req, res, next) => {
     if (!author_id) {
       return res.status(400).json({ success: false, error: 'Author ID is required.' });
     }
-    if (!title || !title.trim()) {
-      return res.status(400).json({ success: false, error: 'Note title is required.' });
+    if (typeof title !== 'string' || !title.trim() || title.length > 240) {
+      return res.status(400).json({ success: false, error: 'Note title is required and must not exceed 240 characters.' });
+    }
+    if (typeof content !== 'string' || content.length > 20000 || !Array.isArray(todo_items) || todo_items.length > 100) {
+      return res.status(400).json({ success: false, error: 'Note content or checklist exceeds the supported size.' });
     }
 
     await client.query('BEGIN');
@@ -485,7 +564,7 @@ router.post('/notes', async (req, res, next) => {
 // 6. Get Notes (Filtered by User, Task, Category, Visibility)
 router.get('/notes', async (req, res, next) => {
   try {
-    const { userId, taskId, category, visibility, search } = req.query;
+    const { taskId, category, visibility, search } = req.query;
 
     let queryStr = `
       SELECT n.*,
@@ -502,13 +581,10 @@ router.get('/notes', async (req, res, next) => {
       LEFT JOIN public.tasks t ON n.task_id = t.id
       WHERE n.is_archived = false
     `;
-    const params = [];
+    const params = [req.user.id];
 
-    // Privacy rule: User only sees notes they authored OR notes that are marked SHARED
-    if (userId) {
-      params.push(userId);
-      queryStr += ` AND (n.author_id = $${params.length} OR n.visibility = 'SHARED')`;
-    }
+    // Never allow a caller to omit the owner filter and read every personal note.
+    queryStr += ` AND (n.author_id = $1 OR n.visibility = 'SHARED')`;
 
     if (taskId) {
       params.push(taskId);
@@ -544,6 +620,21 @@ router.patch('/todos/:id/toggle', async (req, res, next) => {
   try {
     const { id } = req.params;
     const { is_completed } = req.body;
+
+    const itemRes = await query(
+      `SELECT ti.id, ti.assignee_id, n.author_id, n.visibility, t.assigned_to, t.assigned_by
+       FROM public.todo_items ti
+       LEFT JOIN public.notes n ON n.id = ti.note_id
+       LEFT JOIN public.tasks t ON t.id = ti.task_id
+       WHERE ti.id = $1 LIMIT 1`,
+      [id]
+    );
+    if (!itemRes.rows.length) return res.status(404).json({ success: false, error: 'To-do item not found' });
+    const item = itemRes.rows[0];
+    const privileged = ['FOUNDER', 'ADMIN'].includes(req.user.role);
+    const canUpdate = privileged || item.assignee_id === req.user.id || item.author_id === req.user.id ||
+      item.visibility === 'SHARED' || item.assigned_to === req.user.id || item.assigned_by === req.user.id;
+    if (!canUpdate) return res.status(403).json({ success: false, error: 'You do not have permission to update this to-do item.' });
 
     const updated = await query(`
       UPDATE public.todo_items
@@ -593,7 +684,8 @@ router.post('/reports', async (req, res, next) => {
     if (!task_id) return res.status(400).json({ success: false, error: 'Task ID is required.' });
     if (!reporter_id) return res.status(400).json({ success: false, error: 'Reporter ID is required.' });
     if (!summary || !summary.trim()) return res.status(400).json({ success: false, error: 'Progress summary is required.' });
-    if (!status) return res.status(400).json({ success: false, error: 'Task status is required.' });
+    if (!['TODO', 'IN_PROGRESS', 'ON_HOLD', 'BLOCKED', 'UNDER_REVIEW', 'COMPLETED', 'CANCELLED'].includes(status)) return res.status(400).json({ success: false, error: 'Invalid task status.' });
+    if (typeof summary !== 'string' || summary.trim().length > 4000) return res.status(400).json({ success: false, error: 'Progress summary must not exceed 4,000 characters.' });
 
     await client.query('BEGIN');
 
@@ -604,6 +696,11 @@ router.post('/reports', async (req, res, next) => {
       return res.status(404).json({ success: false, error: 'Task not found' });
     }
     const currentTask = taskRes.rows[0];
+    const canReport = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role) || currentTask.assigned_to === req.user.id;
+    if (!canReport) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ success: false, error: 'Only the task assignee or workspace leadership can submit a progress report.' });
+    }
 
     // 2. Insert Progress Report into history
     const clampedProgress = Math.max(0, Math.min(100, Number(progress_percentage) || 0));
@@ -708,6 +805,10 @@ router.post('/reports', async (req, res, next) => {
 router.get('/tasks/:taskId/reports', async (req, res, next) => {
   try {
     const { taskId } = req.params;
+    const taskRes = await query('SELECT assigned_to, assigned_by FROM public.tasks WHERE id = $1 LIMIT 1', [taskId]);
+    const task = taskRes.rows[0];
+    const hasTaskAccess = task && (['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role) || task.assigned_to === req.user.id || task.assigned_by === req.user.id);
+    if (!hasTaskAccess) return res.status(task ? 403 : 404).json({ success: false, error: task ? 'You do not have access to this task.' : 'Task not found.' });
     const reportsRes = await query(`
       SELECT r.*,
         pr.full_name as reporter_name,
@@ -1144,6 +1245,10 @@ router.post('/transfers/:id/cancel', async (req, res, next) => {
 router.get('/tasks/:taskId/transfers', async (req, res, next) => {
   try {
     const { taskId } = req.params;
+    const taskRes = await query('SELECT assigned_to, assigned_by FROM public.tasks WHERE id = $1 LIMIT 1', [taskId]);
+    const task = taskRes.rows[0];
+    const hasTaskAccess = task && (['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role) || task.assigned_to === req.user.id || task.assigned_by === req.user.id);
+    if (!hasTaskAccess) return res.status(task ? 403 : 404).json({ success: false, error: task ? 'You do not have access to this task.' : 'Task not found.' });
 
     // Active pending transfer if any
     const activeRes = await query(`
@@ -1214,8 +1319,8 @@ router.patch('/notifications/:id/read', async (req, res, next) => {
     await query(`
       UPDATE public.collaboration_notifications
       SET is_read = true
-      WHERE id = $1;
-    `, [id]);
+      WHERE id = $1 AND recipient_id = $2;
+    `, [id, req.user.id]);
     return res.status(200).json({ success: true });
   } catch (err) {
     next(err);

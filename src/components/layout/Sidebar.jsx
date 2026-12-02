@@ -35,7 +35,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/founder/bugs', label: 'Bug Reports', icon: Bug },
         { to: '/founder/users', label: 'User Management', icon: Users },
         { to: '/founder/departments', label: 'Departments', icon: Building2 },
-        { to: '/projects', label: 'Projects', icon: FolderKanban }
+        { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/admin/tasks', label: 'All Tasks', icon: CheckSquare },
         { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
         { to: '/founder/reports', label: 'Reports & Analytics', icon: BarChart3 },
@@ -49,7 +49,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/admin/bugs', label: 'Bug Reports', icon: Bug },
         { to: '/admin/users', label: 'User Management', icon: Users },
         { to: '/admin/tasks', label: 'Task Management', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban }
+        { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/admin/assign-task', label: 'Assign New Task', icon: PlusCircle },
         { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
         { to: '/profile', label: 'My Profile', icon: User }
@@ -61,7 +61,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/chat', label: 'Chats', icon: MessageSquare },
         { to: '/founding-advisor/users', label: 'User Management', icon: Users },
         { to: '/founding-advisor/tasks', label: 'Tasks', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban }
+        { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/profile', label: 'My Profile', icon: User }
       ];
     } else {
@@ -71,7 +71,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/chat', label: 'Chats', icon: MessageSquare },
         { to: '/member/users', label: 'User Management', icon: Users },
         { to: '/member/tasks', label: 'My Tasks', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban }
+        { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/member/daily-plan', label: 'My Daily Plan', icon: Calendar },
         { to: '/member/bugs', label: 'My Reported Bugs', icon: Bug },
         { to: '/profile', label: 'My Profile', icon: User }

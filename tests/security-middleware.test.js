@@ -1,7 +1,9 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { app } from '../server/app.js';
+import { getDatabaseSslConfig, sanitizeDbErrorMessage } from '../server/db.js';
 
 describe('TeamSync API security middleware', () => {
   let server;
@@ -61,5 +63,24 @@ describe('TeamSync API security middleware', () => {
       body: JSON.stringify({ creator_id: '00000000-0000-4000-8000-000000000001', question: 'Spoofed poll', options: ['A', 'B'] })
     });
     assert.equal(response.status, 401);
+  });
+
+  it('enforces strict TLS verification with trusted Supabase root CAs', () => {
+    const ssl = getDatabaseSslConfig('postgresql://user:pass@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres');
+    assert.equal(typeof ssl, 'object');
+    assert.equal(ssl.rejectUnauthorized, true);
+    assert.ok(Array.isArray(ssl.ca) && ssl.ca.length >= 2);
+  });
+
+  it('redacts PostgreSQL URIs from sanitized database error messages', () => {
+    const msg = sanitizeDbErrorMessage(new Error('connect failed for postgresql://postgres.ref:supersecret@db.host:5432/postgres'));
+    assert.equal(msg.includes('supersecret'), false);
+    assert.ok(msg.includes('postgresql://[REDACTED]'));
+  });
+
+  it('keeps scripts/sync_avatars_db.js free of hardcoded credentials or disabled TLS', () => {
+    const script = readFileSync(new URL('../scripts/sync_avatars_db.js', import.meta.url), 'utf8');
+    assert.equal(/postgresql:\/\/[^\s'"]+/.test(script), false);
+    assert.equal(/rejectUnauthorized\s*:\s*false/.test(script), false);
   });
 });

@@ -1,9 +1,18 @@
 import pg from 'pg';
+import { getDatabaseSslConfig, sanitizeDbErrorMessage } from '../server/db.js';
+
 const { Client } = pg;
 
+const connectionString = (process.env.DIRECT_URL || process.env.DATABASE_URL || '').trim();
+
+if (!connectionString) {
+  console.error('ERROR: DIRECT_URL or DATABASE_URL environment variable is required to run sync_avatars_db.');
+  process.exit(1);
+}
+
 const client = new Client({
-  connectionString: 'postgresql://postgres.tuhkdblelsgjmcxiwyid:Y18mDguasYjVj5ue@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres',
-  ssl: { rejectUnauthorized: false }
+  connectionString,
+  ssl: getDatabaseSslConfig(connectionString)
 });
 
 async function run() {
@@ -85,7 +94,8 @@ async function run() {
   await client.end();
 }
 
-run().catch(err => {
-  console.error('Migration failed:', err);
+run().catch(async (err) => {
+  console.error('Migration failed:', sanitizeDbErrorMessage(err));
+  await client.end().catch(() => {});
   process.exit(1);
 });

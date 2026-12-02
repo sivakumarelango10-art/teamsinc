@@ -80,18 +80,20 @@ app.use('/api', (req, res) => {
 });
 
 // 6. Global Error Handler
-app.use((err, req, res, next) => {
+app.use(async (err, req, res, next) => {
   const statusCode = err.statusCode || 500;
   const isProd = process.env.NODE_ENV === 'production';
+  const { sanitizeDbErrorMessage } = await import('./db.js');
+  const safeMessage = sanitizeDbErrorMessage(err);
 
-  // Safe logging: never log sensitive headers or passwords
-  console.error(`[API Error] ${req.method} ${req.path} - ${statusCode}:`, err.message);
+  // Safe logging: never log sensitive headers, connection strings, or passwords
+  console.error(`[API Error] ${req.method} ${req.path} - ${statusCode}:`, safeMessage);
 
   res.status(statusCode).json({
     success: false,
     error: statusCode === 500 && isProd
       ? 'An unexpected server error occurred.'
-      : err.message || 'Internal Server Error'
+      : safeMessage || 'Internal Server Error'
   });
 });
 

@@ -191,7 +191,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END;
-$;
+$$;
 
 DROP TRIGGER IF EXISTS trg_enforce_task_update_permissions ON public.tasks;
 CREATE TRIGGER trg_enforce_task_update_permissions

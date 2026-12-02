@@ -9,6 +9,7 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 
 - **Role-based workspace:** Founder, Admin, Founding Advisor, and Member experiences.
 - **Tasks and planning:** Task assignment, status tracking, daily plans, progress reports, and task handovers.
+- **Project Management Hub:** Project portfolio, ownership, department grouping, team membership, milestones, linked tasks, progress tracking, and overdue risk indicators.
 - **Issue and bug management:** Report bugs, attach context, triage issues, and route work to departments.
 - **Meetings and attendance:** Meeting scheduling, RSVP notifications, attendance history, and five-minute live photo-attendance sessions.
 - **Collaboration:** Team channels, direct messages, polls, shared notes, checklists, notifications, and task-transfer workflows.
@@ -119,6 +120,8 @@ The `.env.example` file is the canonical template.
 SQL migrations are stored in `supabase/migrations/`. Apply them to the intended Supabase project in numeric order, using your normal migration workflow. Review each migration before applying it to a production database and take a database backup first.
 
 The live weekly photo-attendance feature requires migration `006_live_weekly_photo_attendance.sql`. Follow-up security migrations `007_harden_collaboration_rls.sql`, `008_harden_meetings_and_tickets_rls.sql`, and `009_harden_auth_identity_and_roles.sql` replace permissive policies, tighten meeting/ticket access, and bind role checks to active Supabase Auth identities. Review these policies against your workspace workflows, then apply migrations 007–009 in order in a maintenance window after backing up the database. Existing schema history is preserved. Rollout notes, attendance authentication requirements, and storage configuration are documented in [docs/weekly-live-attendance.md](docs/weekly-live-attendance.md).
+
+The Project Management Hub requires `010_project_management_hub.sql` after migrations 001–009. It creates project, membership, and milestone tables and adds an optional `project_id` to existing tasks. Existing tasks remain unassigned to a project. Review and apply migration 010 only after backing up the database. See [docs/project-management-hub.md](docs/project-management-hub.md) for feature permissions and rollout details.
 
 The repository also contains `supabase/schema.sql` as a schema reference. Keep the migrations and the deployed database schema in sync.
 

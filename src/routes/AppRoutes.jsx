@@ -41,6 +41,7 @@ const MyReportedBugs = lazyWithRetry(() => import('../pages/bugs/MyReportedBugs'
 const MeetingHub = lazyWithRetry(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
 const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile');
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
+const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
 export const AppRoutes = () => {
   const { user, profile, loading } = useAuth();
@@ -154,6 +155,18 @@ export const AppRoutes = () => {
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="*" element={<NotFound />} />
       </Route>
+
+      {/* Project Management Hub (all authenticated roles; leadership manages projects) */}
+      <Route
+        path="/projects"
+        element={
+          <ProtectedRoute allowedRoles={['FOUNDER', 'ADMIN', 'MEMBER', 'FOUNDING_ADVISOR']}>
+            <DashboardLayout title="Project Management Hub">
+              <ProjectHub />
+            </DashboardLayout>
+          </ProtectedRoute>
+        }
+      />
 
       {/* Unified WhatsApp-Style Chats Route (All Authenticated Roles) */}
       <Route

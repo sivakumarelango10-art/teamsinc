@@ -3,7 +3,7 @@ export const SITE = 'https://team.sincommunity.in';
 
 /** The organisation TeamSinc belongs to. `link` is what people open. `url` is only for search data: the address its website names as its main one. */
 export const SINC = {
-  name: 'SINC', fullName: 'Society for Innovation, Network & Collaboration', link: 'https://sincommunity.in', url: 'https://web.sincommunity.in/', logo: 'https://web.sincommunity.in/images/brand/sinc-logo.jpeg',
+  name: 'SINC', fullName: 'Society for Innovation, Network & Collaboration', link: 'https://sincommunity.in', url: 'https://www.sincommunity.in/', logo: 'https://www.sincommunity.in/images/brand/sinc-logo.jpeg',
   profiles: ['https://www.instagram.com/sincommunity.in/', 'https://www.linkedin.com/company/sincommunity']
 };
 

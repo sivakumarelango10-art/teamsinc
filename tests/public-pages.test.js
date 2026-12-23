@@ -164,7 +164,7 @@ describe('Public pages', () => {
       const html = pages[file];
       const graph = JSON.parse(one(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))['@graph'];
       const [organisation, website] = ['Organization', 'WebSite'].map((type) => graph.find((entry) => entry['@type'] === type));
-      assert.deepEqual([organisation.name, organisation.url], ['SINC', 'https://web.sincommunity.in/'], path);
+      assert.deepEqual([organisation.name, organisation.url], ['SINC', 'https://www.sincommunity.in/'], path);
       assert.equal(website.publisher['@id'], organisation['@id']);
       assert.ok(website.name === 'TeamSinc' && website.alternateName.includes('SINC Workspace'));
       assert.match(html, /<a [^>]*href="https:\/\/sincommunity\.in"/, path);

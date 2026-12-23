@@ -24,6 +24,7 @@ Apply after migrations 001 to 013, in this order. Each one runs in a transaction
 2. `015_harden_messaging_storage_and_profiles.sql`: limits direct messages, call history, profiles and stored files to the right people.
 3. `016_harden_meetings_and_tickets_rls_fixed.sql`: a corrected copy of 008, which contains invalid SQL and cannot be applied.
 4. `017_fix_task_transfers_and_meeting_types.sql`: lets the API reassign a task when a transfer is accepted.
+5. `018_private_chat_attachments.sql`: makes the attachments bucket private, so files open only through signed links.
 
 Until 014 is applied, the chat page says that groups need a database update; channels and direct messages keep working.
 

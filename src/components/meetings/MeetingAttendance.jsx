@@ -43,7 +43,7 @@ export const MeetingAttendance = ({ meetingId }) => {
   const isOpen = session?.status === 'OPEN';
   const { label: timeLeft } = useCountdown(isOpen ? session.secondsLeft : 0, session?.id, load);
 
-  const photos = useMemo(() => (data?.people || []).filter((p) => p.photoUrl).map((p) => ({ id: p.id, url: p.photoUrl, media_type: 'image', name: p.full_name })), [data]);
+  const photos = useMemo(() => (data?.people || []).filter((p) => p.photoUrl).map((p) => ({ id: p.id, url: p.photoUrl, name: p.full_name })), [data]);
   const shown = useMemo(() => {
     const text = search.trim().toLowerCase();
     return (data?.people || []).filter((p) => (filter === 'ALL' || p.status === filter) && (!text || `${p.full_name} ${p.email}`.toLowerCase().includes(text)));

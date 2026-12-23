@@ -2,16 +2,16 @@ import { supabase } from './supabase.js';
 import { deleteRow } from './deleteRow.js';
 import { planProjectCopy, TASK_STATUSES } from '../utils/projectMetrics.js';
 
-const PROJECT_SELECT = '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), department:departments(id, name)';
+const PROJECT_SELECT = '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), departments:project_departments(department:departments(id, name))';
 const TASK_SELECT = '*, assignee:profiles!tasks_assigned_to_fkey(id, full_name, email, avatar_url), department:departments(id, name)';
-const MEMBER_SELECT = 'id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url)';
+const MEMBER_SELECT = 'id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url, is_active)';
 
-const PROJECT_FIELDS = ['name', 'description', 'status', 'priority', 'start_date', 'due_date', 'department_id'];
+const PROJECT_FIELDS = ['name', 'description', 'status', 'priority', 'start_date', 'due_date'];
 const TASK_FIELDS = ['title', 'description', 'assigned_to', 'priority', 'status', 'deadline'];
 const MILESTONE_FIELDS = ['title', 'description', 'status', 'due_date', 'sort_order'];
-const NULL_WHEN_EMPTY = ['start_date', 'due_date', 'department_id'];
+const NULL_WHEN_EMPTY = ['start_date', 'due_date'];
 
-/** The allowed fields of `values`. Empty dates and ids are stored as null, texts are trimmed. */
+/** The allowed fields of `values`. Empty dates are stored as null, texts are trimmed. */
 const pick = (values, fields) => Object.fromEntries(fields.filter((field) => values[field] !== undefined).map((field) => [
   field,
   NULL_WHEN_EMPTY.includes(field) ? values[field] || null : typeof values[field] === 'string' ? values[field].trim() : values[field]
@@ -32,21 +32,23 @@ function requireDateOrder({ start_date: start, due_date: due }) {
   if (start && due && due < start) throw new Error('The due date cannot be earlier than the start date.');
 }
 
-export const projectsApi = {
-  getProjects: () => run(supabase.from('projects').select(PROJECT_SELECT).order('created_at', { ascending: false })),
+const toProject = (row) => ({ ...row, departments: row.departments.map((link) => link.department).filter(Boolean) });
 
-  async createProject(input) {
-    const project = { ...pick({ name: '', ...input }, PROJECT_FIELDS), owner_id: input.owner_id };
+export const projectsApi = {
+  getProjects: async () => (await run(supabase.from('projects').select(PROJECT_SELECT).order('created_at', { ascending: false }))).map(toProject),
+
+  /**
+   * Creates a project, or changes the one with this id, together with its departments and team.
+   * `member_ids` join the team; nobody is taken out. Either everything is saved or nothing.
+   */
+  async saveProject(id, { department_ids: departmentIds, member_ids: memberIds = [], ...input }) {
+    const project = pick({ name: '', ...input }, PROJECT_FIELDS);
     requireName(project.name, 'Project name');
     requireDateOrder(project);
-    return run(supabase.from('projects').insert(project).select(PROJECT_SELECT).single());
-  },
-
-  async updateProject(id, updates) {
-    const changes = pick(updates, PROJECT_FIELDS);
-    requireName(changes.name, 'Project name');
-    requireDateOrder(changes);
-    return run(supabase.from('projects').update(changes).eq('id', id).select(PROJECT_SELECT).single());
+    const savedId = await run(supabase.rpc('save_project', {
+      p_project_id: id, p_project: project, p_department_ids: departmentIds, p_member_ids: memberIds
+    }));
+    return toProject(await run(supabase.from('projects').select(PROJECT_SELECT).eq('id', savedId).single()));
   },
 
   deleteProject: (id) => deleteRow('projects', id),
@@ -57,10 +59,13 @@ export const projectsApi = {
       this.getProjectTasks(project.id), this.getProjectMembers(project.id), this.getProjectMilestones(project.id)
     ]);
     const plan = planProjectCopy({ project, tasks, milestones, ownerId });
-    const copy = await this.createProject(plan.project);
+    const copy = await this.saveProject(null, {
+      ...plan.project,
+      department_ids: project.departments.map((department) => department.id),
+      member_ids: members.filter((member) => member.profile?.is_active).map((member) => member.user_id)
+    });
     const inCopy = (rows) => rows.map((row) => ({ ...row, project_id: copy.id }));
     try {
-      await this.addProjectMembers(copy.id, members.map((member) => member.user_id).filter((id) => id !== ownerId));
       if (plan.milestones.length) await run(supabase.from('project_milestones').insert(inCopy(plan.milestones)));
       if (plan.tasks.length) await run(supabase.from('tasks').insert(inCopy(plan.tasks)));
     } catch (error) {

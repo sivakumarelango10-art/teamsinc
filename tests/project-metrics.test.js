@@ -100,8 +100,8 @@ describe('Duplicating a project', () => {
       now: NOW
     });
     assert.deepEqual(
-      [copy.project.name, copy.project.status, copy.project.start_date, copy.project.due_date, copy.project.owner_id],
-      ['Launch (copy)', 'PLANNING', '2026-06-15', '2026-07-15', 'u1']
+      [copy.project.name, copy.project.status, copy.project.start_date, copy.project.due_date],
+      ['Launch (copy)', 'PLANNING', '2026-06-15', '2026-07-15']
     );
     assert.deepEqual(copy.tasks.map((t) => [t.title, t.status, t.deadline, t.assigned_to, t.assigned_by]), [['Done work', 'TODO', '2026-06-25', 'u2', 'u1']]);
     assert.deepEqual(copy.milestones.map((m) => [m.status, m.due_date, m.created_by]), [['PENDING', '2026-07-05', 'u1']]);

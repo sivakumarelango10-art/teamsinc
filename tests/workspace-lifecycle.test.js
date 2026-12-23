@@ -186,32 +186,84 @@ for (const liveLike of [false, true]) {
 
     it('shows profile fields and files according to the owner’s choices', async () => {
       const resume = `${ann.id}/resume/cv.pdf`;
-      const photo = `${ann.id}/media/a.jpg`;
       await addFile(ann, 'profile-media', resume);
-      await addFile(ann, 'profile-media', photo);
-      await t.as(ann, `INSERT INTO public.profile_details (profile_id, phone, github, resume_path, resume_name)
-        VALUES ($1, '+91 98765 43210', 'ann', $2, 'cv.pdf')`, [ann.id, resume]);
-      await t.as(ann, "INSERT INTO public.profile_media (profile_id, path, media_type) VALUES ($1, $2, 'image')", [ann.id, photo]);
+      await t.as(ann, `INSERT INTO public.profile_details (profile_id, phone, github, resume_path, resume_name, college, study_year, skills, experience)
+        VALUES ($1, '+919876543210', 'ann', $2, 'cv.pdf', 'IIT Madras', 3, '{SQL,React}', $3)`,
+      [ann.id, resume, JSON.stringify([{ kind: 'INTERNSHIP', title: 'Developer', organization: 'Acme' }])]);
       const profile = async (user) => (await t.as(user, 'SELECT public.get_profile($1) AS p', [ann.id])).rows[0].p;
 
       const forBen = await profile(ben);
-      assert.deepEqual([forBen.phone, forBen.resume, forBen.github, forBen.media.length, forBen.visibility], [null, null, 'ann', 1, null]);
-      assert.equal((await profile(admin)).phone, '+91 98765 43210');
-      assert.equal((await profile(ann)).visibility.phone, 'LEADERSHIP');
-      assert.deepEqual([await visibleFiles(ben, resume), await visibleFiles(admin, resume), await visibleFiles(ben, photo)], [0, 1, 1]);
+      assert.deepEqual([forBen.phone, forBen.resume, forBen.github, forBen.background, forBen.visibility], [null, null, 'ann', null, null]);
+      const forAdmin = await profile(admin);
+      assert.deepEqual([forAdmin.phone, forAdmin.background.college, forAdmin.background.skills, forAdmin.background.experience[0].organization],
+        ['+919876543210', 'IIT Madras', ['SQL', 'React'], 'Acme']);
+      assert.deepEqual((await profile(ann)).visibility, { phone: 'LEADERSHIP', links: 'EVERYONE', resume: 'LEADERSHIP', background: 'LEADERSHIP' });
+      assert.deepEqual([await visibleFiles(ben, resume), await visibleFiles(admin, resume)], [0, 1]);
 
-      await t.as(ann, "UPDATE public.profile_details SET resume_visibility = 'EVERYONE', links_visibility = 'ONLY_ME', media_visibility = 'ONLY_ME' WHERE profile_id = $1", [ann.id]);
+      await t.as(ann, "UPDATE public.profile_details SET resume_visibility = 'EVERYONE', links_visibility = 'ONLY_ME', background_visibility = 'EVERYONE' WHERE profile_id = $1", [ann.id]);
       const after = await profile(ben);
-      assert.deepEqual([after.resume.name, after.github, after.media.length], ['cv.pdf', null, 0]);
-      assert.deepEqual([await visibleFiles(ben, resume), await visibleFiles(founder, photo)], [1, 0]);
+      assert.deepEqual([after.resume.name, after.github, after.background.study_year], ['cv.pdf', null, 3]);
+      assert.equal(await visibleFiles(ben, resume), 1);
+      await t.as(ann, "UPDATE public.profile_details SET background_visibility = 'ONLY_ME' WHERE profile_id = $1", [ann.id]);
+      assert.equal((await profile(founder)).background, null);
 
       assert.equal((await t.as(ben, 'SELECT * FROM public.profile_details')).rows.length, 0);
       assert.equal((await t.as(ben, "UPDATE public.profile_details SET bio = 'x' RETURNING 1")).rows.length, 0);
       await assert.rejects(t.as(null, 'SELECT public.get_profile($1)', [ann.id]), DENIED);
       await assert.rejects(t.as(ben, "INSERT INTO public.profile_details (profile_id) VALUES ($1)", [cat.id]), DENIED);
-      await assert.rejects(t.as(ben, 'INSERT INTO public.profile_details (profile_id, resume_path) VALUES ($1, $2)', [ben.id, resume]), /check constraint/);
-      await assert.rejects(t.as(ben, "INSERT INTO public.profile_details (profile_id, github) VALUES ($1, 'javascript:alert(1)')", [ben.id]), /check constraint/);
-      await assert.rejects(t.as(ben, "INSERT INTO storage.objects (bucket_id, name) VALUES ('profile-media', $1)", [`${ann.id}/media/b.jpg`]), DENIED);
+      await assert.rejects(t.as(ben, "INSERT INTO storage.objects (bucket_id, name) VALUES ('profile-media', $1)", [`${ann.id}/resume/b.pdf`]), DENIED);
+    });
+
+    it('refuses profile values that could mislead or break another person’s page', async () => {
+      for (const [column, value] of [
+        ['resume_path', `${ann.id}/resume/cv.pdf`], ['github', 'javascript:alert(1)'], ['phone', '98765 43210'], ['phone', '+91 98765 43210'],
+        ['study_year', 0], ['graduation_year', 20], ['experience', '{}'], ['experience', '["text"]'], ['projects', '[{"title": {"a": 1}}]'],
+        ['skills', Array(61).fill('x')], ['skills', [null]]
+      ]) {
+        await assert.rejects(t.as(ben, `INSERT INTO public.profile_details (profile_id, ${column}) VALUES ($1, $2)`, [ben.id, value]), /check constraint/, `${column} ${value}`);
+      }
+    });
+
+    it('keeps personal photos and videos out, and resumes to 10 MB documents', async () => {
+      assert.equal((await t.query("SELECT to_regclass('public.profile_media') AS found")).rows[0].found, null);
+      const { rows: [bucket] } = await t.query("SELECT * FROM storage.buckets WHERE id = 'profile-media'");
+      assert.equal(bucket.public, false);
+      assert.equal(Number(bucket.file_size_limit), 10 * 1024 * 1024);
+      assert.ok(bucket.allowed_mime_types.every((type) => type.startsWith('application/')));
+    });
+
+    it('saves a project with several departments and its team, or not at all', async () => {
+      const departments = [];
+      for (const name of ['Robotics', 'Outreach', 'Finance']) {
+        departments.push((await t.query('INSERT INTO public.departments (name) VALUES ($1) RETURNING id', [name])).rows[0].id);
+      }
+      const save = (user, id, name, departmentIds, memberIds = []) => t.as(user, 'SELECT public.save_project($1, $2, $3, $4) AS id',
+        [id, { name, status: 'ACTIVE', priority: 'HIGH', start_date: '2026-12-23', due_date: null }, departmentIds, memberIds]).then((r) => r.rows[0].id);
+      const projectsOf = async (user) => (await t.as(user, "SELECT name FROM public.projects WHERE name LIKE 'P%' ORDER BY name")).rows.map((r) => r.name);
+
+      const one = await save(admin, null, 'P1', departments.slice(0, 2), [ann.id, ben.id, admin.id, ann.id]);
+      const two = await save(admin, null, 'P2', [], [ann.id]);
+      assert.deepEqual([await projectsOf(ann), await projectsOf(ben), await projectsOf(cat)], [['P1', 'P2'], ['P1'], []]);
+      assert.deepEqual([await count('public.project_departments WHERE project_id = $1', [one]), await count('public.project_members WHERE project_id = $1', [one])], [2, 2]);
+      assert.equal((await t.as(cat, 'SELECT 1 FROM public.project_departments')).rows.length, 0);
+
+      await save(founder, one, 'P1 renamed', departments.slice(1), [cat.id]);
+      const { rows } = await t.as(ann, 'SELECT department_id FROM public.project_departments WHERE project_id = $1', [one]);
+      assert.deepEqual(rows.map((r) => r.department_id).sort(), departments.slice(1).sort());
+      assert.equal(await count('public.project_members WHERE project_id = $1', [one]), 3);
+      assert.equal((await t.query('SELECT owner_id FROM public.projects WHERE id = $1', [one])).rows[0].owner_id, admin.id);
+
+      await assert.rejects(save(ann, null, 'P3', [], [ann.id]), DENIED);
+      await assert.rejects(save(ann, two, 'Taken over', []), DENIED);
+      await assert.rejects(t.as(ann, 'INSERT INTO public.project_departments VALUES ($1, $2)', [two, departments[0]]), DENIED);
+      await assert.rejects(save(admin, null, 'P4', [crypto.randomUUID()], [ann.id]), /foreign key/);
+      await t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [cat.id]);
+      await assert.rejects(save(admin, null, 'P5', [], [cat.id]), /active account/);
+      await t.as(founder, 'UPDATE public.profiles SET is_active = true WHERE id = $1', [cat.id]);
+      assert.equal(await count("public.projects WHERE name IN ('P3', 'P4', 'P5')"), 0);
+      await t.query('DELETE FROM public.departments WHERE id = ANY ($1)', [departments]);
+      assert.equal(await count('public.projects WHERE id = $1', [one]), 1);
+      await t.query('DELETE FROM public.projects WHERE id = ANY ($1)', [[one, two]]);
     });
 
     it('queues the file of a deleted message for the person who deleted it, and nobody else', async () => {
@@ -261,20 +313,17 @@ for (const liveLike of [false, true]) {
       await t.query("DELETE FROM storage.objects WHERE name = 'uploads/1_private.png'");
     });
 
-    it('queues replaced profile pictures, removed media and old resumes', async () => {
+    it('queues replaced profile pictures, and old resumes', async () => {
       const avatar = `avatars/${cat.auth_user_id}/avatar_1.webp`;
-      const [photo, cv] = [`${cat.id}/media/p.jpg`, `${cat.id}/resume/old.pdf`];
+      const cv = `${cat.id}/resume/old.pdf`;
       await addFile(cat, 'avatars', avatar);
-      await addFile(cat, 'profile-media', photo);
       await addFile(cat, 'profile-media', cv);
       await t.as(cat, 'UPDATE public.profiles SET avatar_url = $2 WHERE id = $1', [cat.id, linkTo('avatars', avatar, 'public')]);
       await t.as(cat, "UPDATE public.profiles SET avatar_url = '' WHERE id = $1", [cat.id]);
-      await t.as(cat, "INSERT INTO public.profile_media (profile_id, path, media_type) VALUES ($1, $2, 'image')", [cat.id, photo]);
-      await t.as(cat, 'DELETE FROM public.profile_media WHERE path = $1', [photo]);
       await t.as(cat, 'INSERT INTO public.profile_details (profile_id, resume_path) VALUES ($1, $2)', [cat.id, cv]);
       await t.as(cat, 'UPDATE public.profile_details SET resume_path = NULL WHERE profile_id = $1', [cat.id]);
-      assert.deepEqual((await pending(cat)).sort(), [avatar, photo, cv].sort());
-      await t.query('DELETE FROM storage.objects WHERE name = ANY ($1)', [[avatar, photo, cv]]);
+      assert.deepEqual((await pending(cat)).sort(), [avatar, cv].sort());
+      await t.query('DELETE FROM storage.objects WHERE name = ANY ($1)', [[avatar, cv]]);
     });
 
     it('deletes a poll together with its chat card', async () => {

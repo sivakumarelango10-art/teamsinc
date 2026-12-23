@@ -1,20 +1,23 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
-import { Building2, Camera, ExternalLink, FileText, ImagePlus, Loader2, Mail, MessageSquare, Pencil, Phone, Play, Trash2 } from 'lucide-react';
+import { Building2, Camera, ExternalLink, FileText, Loader2, Mail, MessageSquare, Pencil, Phone, Sparkles, Trash2 } from 'lucide-react';
 import { departmentsApi } from '../../api/departmentsApi';
 import { validatePicture } from '../../api/pictureApi';
-import { MEDIA_ACCEPT, profileApi, RESUME_ACCEPT } from '../../api/profileApi';
+import { profileApi, RESUME_ACCEPT } from '../../api/profileApi';
 import Avatar from '../../components/common/Avatar';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { EditProfileModal } from '../../components/profile/EditProfileModal';
 import ImageCropperModal from '../../components/profile/ImageCropperModal';
 import { MediaViewer } from '../../components/profile/MediaViewer';
+import { ProfileBackground } from '../../components/profile/ProfileBackground';
+import { ResumeReviewModal } from '../../components/profile/ResumeReviewModal';
 import { usePresence } from '../../context/PresenceContext';
 import { useAuth } from '../../hooks/useAuth';
 import { describeError, showError, showNotice } from '../../utils/notices';
 import { NETWORKS, profileLink } from '../../utils/profileFields';
+import { formatPhone } from '../../utils/phone';
 import { ROLE_LABELS } from '../../utils/roles';
 
 const BUTTON = 'inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50';
@@ -29,15 +32,15 @@ const Row = ({ icon: Icon, label, children }) => (
 );
 
 /** A button that opens the file picker. */
-const FileButton = ({ accept, multiple, onFiles, className, children, ...rest }) => {
+const FileButton = ({ accept, onFile, className, children, ...rest }) => {
   const inputRef = useRef(null);
   return (
     <>
       <button type="button" onClick={() => inputRef.current.click()} className={className} {...rest}>{children}</button>
-      <input ref={inputRef} type="file" accept={accept} multiple={multiple} hidden onChange={(event) => {
-        const files = [...event.target.files];
+      <input ref={inputRef} type="file" accept={accept} hidden onChange={(event) => {
+        const [file] = event.target.files;
         event.target.value = ''; // so the same file can be chosen again
-        if (files.length) onFiles(files);
+        if (file) onFile(file);
       }} />
     </>
   );
@@ -56,7 +59,8 @@ const Profile = () => {
   const [busy, setBusy] = useState(''); // what is being saved
   const [isEditing, setIsEditing] = useState(false);
   const [cropSource, setCropSource] = useState(null);
-  const [viewer, setViewer] = useState(null); // { items, index }
+  const [isPictureOpen, setIsPictureOpen] = useState(false);
+  const [found, setFound] = useState(null); // what was read in the resume, to be reviewed
   const [confirm, setConfirm] = useState(null); // { title, message, run }
   const shownIdRef = useRef(profileId);
   shownIdRef.current = profileId;
@@ -71,7 +75,7 @@ const Profile = () => {
 
   useEffect(() => {
     setStatus('loading');
-    setViewer(null);
+    setIsPictureOpen(false);
     load().catch((err) => setStatus(describeError(err, 'The profile could not be loaded.')));
   }, [load]);
 
@@ -103,7 +107,7 @@ const Profile = () => {
     }
   };
 
-  const choosePicture = ([file]) => {
+  const choosePicture = (file) => {
     const problem = validatePicture(file);
     if (problem) showNotice(problem, 'error');
     else setCropSource(URL.createObjectURL(file));
@@ -112,19 +116,23 @@ const Profile = () => {
     const isSaved = await run('picture', async () => profileApi.updateProfile(me.id, { avatar_url: await profileApi.uploadAvatar(file) }), { failed: 'The picture could not be saved.' });
     if (isSaved) setCropSource(null);
   };
-  const addMedia = (files) => run('media', async () => {
-    for (const file of files) await profileApi.addMedia(me.id, file);
-  }, { failed: 'Not everything could be uploaded.' }).then((isSaved) => { if (!isSaved) load().catch(() => {}); });
+  const readResume = async () => {
+    setBusy('reading');
+    try {
+      setFound(await profileApi.readResume());
+    } catch (err) {
+      showError(err, 'The resume could not be read.');
+    } finally {
+      setBusy('');
+    }
+  };
+  const saveResume = async (file) => {
+    const isSaved = await run('resume', () => profileApi.saveResume(me.id, file), { done: 'Resume saved.', failed: 'The resume could not be saved.' });
+    if (isSaved) await readResume();
+  };
   const confirmed = async () => {
     await confirm.run();
     setConfirm(null);
-  };
-  const askToDelete = (item) => {
-    setViewer(null);
-    setConfirm({
-      title: `Delete this ${item.media_type === 'video' ? 'video' : 'photo'}?`, message: 'It is removed from your profile and from storage.',
-      run: () => run('delete', () => profileApi.deleteMedia(item.id), { failed: 'It could not be deleted.' })
-    });
   };
 
   const isOnline = isUserOnline(person.email);
@@ -138,14 +146,14 @@ const Profile = () => {
           <button
             type="button"
             disabled={!person.avatar_url}
-            onClick={() => setViewer({ items: [{ id: 'avatar', url: person.avatar_url, media_type: 'image' }], index: 0 })}
+            onClick={() => setIsPictureOpen(true)}
             aria-label={`View ${person.full_name}'s picture`}
             className="block rounded-full"
           >
             <Avatar key={person.avatar_url} src={person.avatar_url} name={person.full_name} size="w-28 h-28 sm:w-40 sm:h-40 text-4xl" rounded="rounded-full" />
           </button>
           {isOwn && (
-            <FileButton accept="image/png,image/jpeg,image/webp" onFiles={choosePicture} aria-label="Change picture" className="absolute bottom-0 right-0 rounded-full border-2 border-black bg-white p-2.5 text-black transition hover:bg-neutral-200 sm:bottom-1 sm:right-1">
+            <FileButton accept="image/png,image/jpeg,image/webp" onFile={choosePicture} aria-label="Change picture" className="absolute bottom-0 right-0 rounded-full border-2 border-black bg-white p-2.5 text-black transition hover:bg-neutral-200 sm:bottom-1 sm:right-1">
               <Camera className="h-4 w-4" />
             </FileButton>
           )}
@@ -175,7 +183,7 @@ const Profile = () => {
 
       <dl className="mt-8 divide-y divide-neutral-900 border-y border-neutral-800">
         <Row icon={Mail} label="Email"><a href={`mailto:${person.email}`} className="break-all hover:underline">{person.email}</a></Row>
-        {person.phone && <Row icon={Phone} label="Phone"><a href={`tel:${person.phone.replace(/[^+\d]/g, '')}`} className="hover:underline">{person.phone}</a></Row>}
+        {person.phone && <Row icon={Phone} label="Phone"><a href={`tel:${person.phone}`} className="hover:underline">{formatPhone(person.phone)}</a></Row>}
         <Row icon={Building2} label="Departments">{departments.map((d) => d.name).join(', ') || <span className="text-neutral-500">None yet</span>}</Row>
         {links.length > 0 && (
           <Row icon={ExternalLink} label="Links">
@@ -188,8 +196,13 @@ const Profile = () => {
           <Row icon={FileText} label="Resume">
             {person.resume && <a href={person.resume.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate underline underline-offset-4 hover:text-neutral-300">{person.resume.name}</a>}
             {isOwn && (
-              <span className="flex gap-2">
-                <FileButton accept={RESUME_ACCEPT} disabled={Boolean(busy)} className={BUTTON} onFiles={([file]) => run('resume', () => profileApi.saveResume(me.id, file), { done: 'Resume saved.', failed: 'The resume could not be saved.' })}>
+              <span className="flex flex-wrap gap-2">
+                {person.resume && (
+                  <button type="button" disabled={Boolean(busy)} onClick={readResume} className={BUTTON}>
+                    {busy === 'reading' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Fill profile from resume
+                  </button>
+                )}
+                <FileButton accept={RESUME_ACCEPT} disabled={Boolean(busy)} className={BUTTON} onFile={saveResume}>
                   {busy === 'resume' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{person.resume ? 'Replace' : 'Upload PDF or Word'}
                 </FileButton>
                 {person.resume && (
@@ -200,50 +213,25 @@ const Profile = () => {
                 )}
               </span>
             )}
+            {isOwn && (
+              <p role="status" className="w-full text-xs text-neutral-500">
+                {busy === 'reading'
+                  ? 'Reading your resume. This can take up to a minute.'
+                  : 'Google Gemini or Groq reads your resume to fill in your profile. You check everything before it is saved.'}
+              </p>
+            )}
           </Row>
         )}
       </dl>
 
-      <section className="mt-8" aria-labelledby="media-title">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 id="media-title" className="text-base font-bold text-white">Photos and videos</h2>
-          {isOwn && (
-            <FileButton accept={MEDIA_ACCEPT} multiple disabled={Boolean(busy)} onFiles={addMedia} className={BUTTON}>
-              {busy === 'media' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />} Add
-            </FileButton>
-          )}
-        </div>
-        {person.media.length === 0
-          ? <p className="border-t border-neutral-900 py-10 text-center text-sm text-neutral-500">{isOwn ? 'Add photos or videos up to 25 MB each.' : 'Nothing shared yet.'}</p>
-          : (
-            <ul className="-mx-3 grid grid-cols-3 gap-0.5 sm:mx-0 sm:gap-1">
-              {person.media.map((item, index) => (
-                <li key={item.id} className="relative aspect-square bg-neutral-900">
-                  <button type="button" onClick={() => setViewer({ items: person.media, index })} aria-label={`Open ${item.media_type === 'video' ? 'video' : 'photo'} ${index + 1}`} className="block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white">
-                    {item.media_type === 'video'
-                      ? <><video src={`${item.url}#t=0.1`} preload="metadata" muted playsInline className="h-full w-full object-cover" /><Play className="absolute right-2 top-2 h-4 w-4 fill-white text-white" /></>
-                      : <img src={item.url} alt="" loading="lazy" className="h-full w-full object-cover" />}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-      </section>
+      <ProfileBackground background={person.background} isOwn={isOwn} />
 
       <p className="mt-8 text-xs text-neutral-500">In the team since {format(parseISO(person.created_at), 'MMMM yyyy')}</p>
 
       {isEditing && <EditProfileModal person={person} onClose={() => setIsEditing(false)} onSaved={load} />}
       <ImageCropperModal isOpen={Boolean(cropSource)} imageSrc={cropSource} onCancel={() => setCropSource(null)} onSave={savePicture} saving={busy === 'picture'} />
-      {viewer && (
-        <MediaViewer
-          items={viewer.items}
-          index={viewer.index}
-          label={`Shared by ${person.full_name}`}
-          onIndexChange={(index) => setViewer((prev) => ({ ...prev, index }))}
-          onClose={() => setViewer(null)}
-          onDelete={isOwn && viewer.items === person.media ? askToDelete : undefined}
-        />
-      )}
+      {isPictureOpen && <MediaViewer items={[{ id: 'avatar', url: person.avatar_url }]} index={0} label={`Picture of ${person.full_name}`} onClose={() => setIsPictureOpen(false)} />}
+      {isOwn && found && <ResumeReviewModal person={person} found={found} onClose={() => setFound(null)} onSaved={load} />}
       <ConfirmModal isOpen={Boolean(confirm)} title={confirm?.title} message={confirm?.message} confirmText={confirm?.confirmText} onConfirm={confirmed} onCancel={() => setConfirm(null)} loading={busy === 'delete'} />
     </div>
   );

@@ -125,7 +125,7 @@ const PROJECT_SORTS = {
 export function selectProjects(portfolio, { search = '', status = 'ALL', priority = 'ALL', health = 'ALL', mineFor = null, sort = 'newest' } = {}) {
   const q = search.trim().toLowerCase();
   return portfolio
-    .filter((p) => (!q || `${p.name} ${p.description || ''} ${p.department?.name || ''} ${p.owner?.full_name || ''}`.toLowerCase().includes(q))
+    .filter((p) => (!q || `${p.name} ${p.description || ''} ${(p.departments || []).map((d) => d.name).join(' ')} ${p.owner?.full_name || ''}`.toLowerCase().includes(q))
       && (status === 'ALL' || p.status === status)
       && (priority === 'ALL' || p.priority === priority)
       && (health === 'ALL' || p.health.key === health)
@@ -212,8 +212,7 @@ export function planProjectCopy({ project, tasks, milestones, ownerId, now = new
       name: `${project.name.slice(0, 113)} (copy)`,
       status: 'PLANNING',
       start_date: project.start_date ? start : null,
-      due_date: move(project.due_date),
-      owner_id: ownerId
+      due_date: move(project.due_date)
     },
     milestones: milestones.map((m) => ({
       title: m.title, description: m.description || '', status: 'PENDING', due_date: move(m.due_date), sort_order: m.sort_order || 0, created_by: ownerId

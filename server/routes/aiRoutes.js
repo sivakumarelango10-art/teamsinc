@@ -1,6 +1,7 @@
 import express from 'express';
 import { getServerEnv } from '../env.js';
 import { requireUserAuth } from '../middleware/auth.js';
+import { downloadResume, readResume } from '../services/resumeService.js';
 
 const router = express.Router();
 
@@ -8,6 +9,8 @@ const REQUEST_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 20;
 const requestWindows = new Map();
 const MODELS = ['gemini-3.8-flash', 'gemini-flash-lite-latest', 'gemini-3.5-flash-lite', 'gemini-3.7-flash', 'gemini-3.6-flash'];
+
+const usableKey = (key) => (key && !/(placeholder|your[-_].*key)/i.test(key) ? key : null);
 
 function getApiKeyForRole(role) {
   const globalKey = getServerEnv('GEMINI_API_KEY');
@@ -17,8 +20,7 @@ function getApiKeyForRole(role) {
     FOUNDING_ADVISOR: getServerEnv('GEMINI_API_KEY_ADVISOR') || getServerEnv('GEMINI_API_KEY_ADMIN') || globalKey,
     MEMBER: getServerEnv('GEMINI_API_KEY_MEMBER') || getServerEnv('GEMINI_API_KEY_ADMIN') || globalKey
   };
-  const key = byRole[role] || null;
-  return key && !/(placeholder|your[-_].*key)/i.test(key) ? key : null;
+  return usableKey(byRole[role]);
 }
 
 function rateLimit(req, res, next) {
@@ -102,6 +104,16 @@ router.post('/generate', rateLimit, async (req, res) => {
 
   console.error('[AI] All configured model attempts failed:', lastError?.name || 'ProviderError');
   return res.status(502).json({ success: false, error: 'The AI service is temporarily unavailable. Please try again.' });
+});
+
+/** Reads the signed-in person's own resume. Nothing is saved: the person reviews the result first. */
+router.post('/resume', rateLimit, async (req, res) => {
+  const keys = { gemini: getApiKeyForRole(req.user.role), groq: usableKey(getServerEnv('GROQ_API_KEY')) };
+  if (!keys.gemini && !keys.groq) {
+    return res.status(503).json({ success: false, error: 'Reading resumes is not set up yet. An administrator has to add a Gemini or Groq key on the server.' });
+  }
+  const file = await downloadResume(req.user.id, req.supabaseAccessToken);
+  return res.status(200).json({ success: true, ...(await readResume(file, keys)) });
 });
 
 export default router;

@@ -28,7 +28,7 @@ test('project access is enforced with authenticated RLS policies', () => {
 
 test('project API exposes CRUD for projects, project tasks, members and milestones', () => {
   for (const method of [
-    'getProjects', 'createProject', 'updateProject', 'deleteProject',
+    'getProjects', 'saveProject', 'deleteProject',
     'getProjectTasks', 'createProjectTask', 'updateProjectTaskStatus',
     'getProjectMembers', 'addProjectMembers', 'removeProjectMember',
     'getProjectMilestones', 'createProjectMilestone', 'updateProjectMilestone',

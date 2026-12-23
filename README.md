@@ -12,7 +12,7 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Project Management Hub:** Project portfolio, ownership, department grouping, team membership, milestones, linked tasks, progress tracking, and overdue risk indicators.
 - **Issue and bug management:** Report bugs, attach context, triage issues, and route work to departments.
 - **Chat:** Channels, private groups with their own roles and settings, one-to-one chats, @mentions, voice messages, files and polls.
-- **Profiles:** Photo, bio, links, phone, resume and personal media, each shown to the people the owner chooses.
+- **Profiles:** Photo, bio, links, international phone number, education, skills, experience and resume, with the owner choosing who sees them. A resume can fill in the profile after review.
 - **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
 - **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
 - **AI Copilot:** Natural-language issue triage and action proposals with human confirmation before supported workspace mutations.
@@ -107,10 +107,11 @@ The `.env.example` file is the canonical template.
 | `GEMINI_API_KEY_ADVISOR` | Gemini key for Founding Advisor AI requests |
 | `GEMINI_API_KEY_MEMBER` | Optional dedicated Gemini key for Member requests |
 | `GEMINI_API_KEY` | Optional global Gemini fallback |
+| `GROQ_API_KEY` | Groq key. Reads resumes when Gemini fails or has no key |
 
 **Security requirements**
 
-- Never prefix Gemini API keys, database credentials, `TEAMSYNC_API_KEY`, or other secrets with `VITE_`. Vite embeds `VITE_` values in browser assets.
+- Never prefix Gemini or Groq API keys, database credentials, `TEAMSYNC_API_KEY`, or other secrets with `VITE_`. Vite embeds `VITE_` values in browser assets.
 - Supabase service-role keys must never be placed in browser configuration or committed to this repository.
 - Supabase Auth verifies bearer sessions on protected server APIs. The server derives the workspace role from the linked `profiles` row; user ID, email, and role headers are not trusted.
 - Rotate any Gemini credentials that were previously configured as `VITE_GEMINI_API_KEY_*`, because those values may have been exposed in previously built client bundles.
@@ -130,6 +131,8 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 022 | Extended profiles and their privacy settings | |
 | 024 | Removes files when their records are deleted | |
 | 025, 026 | Closes direct access that the app does not need | |
+| 027 | Several departments per project, saved together with the team | [docs/project-management-hub.md](docs/project-management-hub.md) |
+| 028 | Education and experience on profiles, phone numbers in E.164, no more personal photos and videos | |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 
@@ -140,6 +143,8 @@ The repository also contains `supabase/schema.sql` as a schema reference. Keep t
 The browser sends prompts to the authenticated same-origin endpoint `POST /api/v1/ai/generate`.
 
 The server verifies the Supabase session, selects the provider key using the role loaded from the database, applies a per-user request limit, and proxies requests to Gemini. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
+
+`POST /api/v1/ai/resume` reads the resume of the signed-in person with Gemini, or with Groq when Gemini fails. The file is sent to that provider. The server checks every value of the answer and saves nothing: the person corrects and approves the result first. Only PDF and `.docx` files can be read; scanned PDFs need Gemini.
 
 AI-generated actions should remain subject to explicit user confirmation and the underlying database permissions. A language model response is not an authorization decision.
 

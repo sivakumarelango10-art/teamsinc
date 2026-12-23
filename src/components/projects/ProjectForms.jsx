@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { DepartmentPicker, ProjectTeamFields } from './ProjectTeamFields';
+import { EMPTY_TEAM, teamToSave } from '../../utils/projectTeam';
 import { TASK_STATUSES, toDayString } from '../../utils/projectMetrics';
 import { inputClass, labelClass, MILESTONE_STATUSES, Options, primaryButton, PRIORITIES, PROJECT_STATUSES, quietButton } from './ui';
 
@@ -28,8 +30,8 @@ function useForm(initial, validate, onSubmit) {
 function FormShell({ state, saving, submitLabel, onCancel, children }) {
   return (
     <form onSubmit={state.submit} noValidate className="space-y-4">
-      {state.error && <p role="alert" className="rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-300">{state.error}</p>}
       {children}
+      {state.error && <p role="alert" className="rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-300">{state.error}</p>}
       <div className="flex justify-end gap-2 border-t border-neutral-800 pt-4">
         <button type="button" onClick={onCancel} className={quietButton}>Cancel</button>
         <button type="submit" disabled={saving} className={primaryButton}>{saving ? 'Saving...' : submitLabel}</button>
@@ -38,11 +40,13 @@ function FormShell({ state, saving, submitLabel, onCancel, children }) {
   );
 }
 
-export function ProjectForm({ initial, departments, saving, onCancel, onSubmit }) {
+export function ProjectForm({ initial, departments, people, saving, onCancel, onSubmit }) {
+  // A new project gets its team here. Later the team is managed in the project's Team tab.
+  const [team, setTeam] = useState(EMPTY_TEAM);
+  const [departmentIds, setDepartmentIds] = useState(() => (initial?.departments || []).map((d) => d.id));
   const state = useForm({
     name: initial?.name || '',
     description: initial?.description || '',
-    department_id: initial?.department_id || '',
     status: initial?.status || 'PLANNING',
     priority: initial?.priority || 'MEDIUM',
     start_date: initial ? initial.start_date || '' : toDayString(new Date()),
@@ -50,8 +54,10 @@ export function ProjectForm({ initial, departments, saving, onCancel, onSubmit }
   }, (form) => {
     if (form.name.trim().length < 2) return 'Enter a project name with at least 2 characters.';
     if (form.start_date && form.due_date && form.due_date < form.start_date) return 'The due date cannot be earlier than the start date.';
+    if (!initial && team.mode === 'departments' && !team.departmentIds.length) return 'Choose at least one department, or switch to "Select by members".';
+    if (!initial && team.mode === 'members' && !team.memberIds.length) return 'Choose at least one member.';
     return '';
-  }, (form) => onSubmit({ ...form, name: form.name.trim(), department_id: form.department_id || null, start_date: form.start_date || null, due_date: form.due_date || null }));
+  }, (form) => onSubmit({ ...form, ...(initial ? { department_ids: departmentIds } : teamToSave(team)), name: form.name.trim(), start_date: form.start_date || null, due_date: form.due_date || null }));
   const { bind, form } = state;
 
   return (
@@ -59,12 +65,14 @@ export function ProjectForm({ initial, departments, saving, onCancel, onSubmit }
       <Field label="Project name *"><input data-autofocus className={inputClass} maxLength={120} placeholder="e.g. Website redesign" required {...bind('name')} /></Field>
       <Field label="Description"><textarea className={inputClass} rows={3} maxLength={2000} placeholder="What is this project intended to deliver?" {...bind('description')} /></Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label="Department"><select className={inputClass} {...bind('department_id')}><option value="">No department</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
         <Field label="Status"><select className={inputClass} {...bind('status')}><Options items={PROJECT_STATUSES} /></select></Field>
         <Field label="Priority"><select className={inputClass} {...bind('priority')}><Options items={PRIORITIES} /></select></Field>
         <Field label="Start date"><input className={inputClass} type="date" {...bind('start_date')} /></Field>
-        <Field label="Target completion date" className="sm:col-span-2"><input className={inputClass} type="date" min={form.start_date || undefined} {...bind('due_date')} /></Field>
+        <Field label="Target completion date"><input className={inputClass} type="date" min={form.start_date || undefined} {...bind('due_date')} /></Field>
       </div>
+      {initial
+        ? <DepartmentPicker departments={departments} selectedIds={departmentIds} onChange={setDepartmentIds} disabled={saving} />
+        : <ProjectTeamFields departments={departments} people={people} team={team} onChange={setTeam} disabled={saving} />}
     </FormShell>
   );
 }

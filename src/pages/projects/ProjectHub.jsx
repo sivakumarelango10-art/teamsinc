@@ -33,6 +33,8 @@ const DEFAULT_FILTERS = { search: '', status: 'ALL', priority: 'ALL', health: 'A
 const HEALTH_TONES = { ON_TRACK: 'active', AT_RISK: 'warning', OFF_TRACK: 'danger', CLOSED: 'done' };
 const EMPTY_DETAILS = { projectId: null, tasks: [], members: [], milestones: [] };
 
+const departmentNames = (project) => project.departments.map((d) => d.name).join(', ');
+
 const ProjectCard = React.memo(function ProjectCard({ project, onOpen }) {
   const { summary, health } = project;
   return (
@@ -51,7 +53,7 @@ const ProjectCard = React.memo(function ProjectCard({ project, onOpen }) {
         <ProgressBar value={summary.progress} label={project.name + ' progress'} />
       </div>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-3 text-[11px] text-neutral-500">
-        <span className="inline-flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5" />{project.department?.name || 'Workspace-wide'}</span>
+        <span className="inline-flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5" />{departmentNames(project) || 'Workspace-wide'}</span>
         <span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />Due {formatDate(project.due_date)}</span>
       </div>
     </button>
@@ -71,7 +73,7 @@ export default function ProjectHub() {
 
   const [projects, setProjects] = useState([]);
   const [taskSummaries, setTaskSummaries] = useState([]);
-  const [departments, setDepartments] = useState([]);
+  const [departments, setDepartments] = useState([]); // each with its active members
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -113,7 +115,9 @@ export default function ProjectHub() {
   // Only the management forms need these, so they neither delay the page nor reload with it.
   useEffect(() => {
     if (!canManage) return;
-    departmentsApi.getDepartments().then((rows) => setDepartments(rows || [])).catch(report);
+    Promise.all([departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()])
+      .then(([rows, members]) => setDepartments(rows.map((d) => ({ ...d, members: (members[d.id] || []).filter((m) => m.is_active) }))))
+      .catch(report);
     usersApi.getUsers(true).then((rows) => setUsers((rows || []).filter((u) => u.is_active !== false))).catch(report);
   }, [canManage, report]);
 
@@ -202,8 +206,8 @@ export default function ProjectHub() {
   const saveProject = async (values) => {
     const id = dialog.item?.id;
     const saved = await save(
-      () => (id ? projectsApi.updateProject(id, values) : projectsApi.createProject({ ...values, owner_id: profile.id })),
-      id ? 'Project details updated.' : 'Project created. You can now add tasks, milestones and members.',
+      () => projectsApi.saveProject(id || null, values),
+      id ? 'Project details updated.' : 'Project created. You can now add tasks and milestones.',
       loadProjects
     );
     if (!id) openProject(saved.id);
@@ -213,7 +217,7 @@ export default function ProjectHub() {
     return save(
       () => (id
         ? projectsApi.updateProjectTask(id, values)
-        : projectsApi.createProjectTask(activeProject.id, { ...values, department_id: activeProject.department_id || null, assigned_by: profile.id })),
+        : projectsApi.createProjectTask(activeProject.id, { ...values, department_id: activeProject.departments.length === 1 ? activeProject.departments[0].id : null, assigned_by: profile.id })),
       id ? 'Task updated.' : 'Project task created.',
       reloadTasks
     );
@@ -268,12 +272,14 @@ export default function ProjectHub() {
   };
 
   const exportProjects = () => downloadCsv(`projects-${toDayString(new Date())}.csv`,
-    ['Project', 'Status', 'Priority', 'Health', 'Progress %', 'Tasks', 'Overdue tasks', 'Owner', 'Department', 'Start', 'Due'],
-    visibleProjects.map((p) => [p.name, p.status, p.priority, p.health.label, p.summary.progress, p.summary.total, p.summary.overdue, p.owner?.full_name, p.department?.name, p.start_date, p.due_date]));
+    ['Project', 'Status', 'Priority', 'Health', 'Progress %', 'Tasks', 'Overdue tasks', 'Owner', 'Departments', 'Start', 'Due'],
+    visibleProjects.map((p) => [p.name, p.status, p.priority, p.health.label, p.summary.progress, p.summary.total, p.summary.overdue, p.owner?.full_name, departmentNames(p), p.start_date, p.due_date]));
   const exportTasks = (rows) => downloadCsv(`${activeProject.name.replace(/[^\w-]+/g, '-')}-tasks.csv`,
     ['Task', 'Status', 'Priority', 'Assignee', 'Due', 'Details'],
     rows.map((t) => [t.title, t.status, t.priority, t.assignee?.full_name, t.deadline, t.description]));
 
+  // The person who creates a project owns it and needs no place in the team.
+  const otherUsers = useMemo(() => users.filter((u) => u.id !== profile?.id), [users, profile?.id]);
   const availableMembers = useMemo(() => {
     const present = new Set([activeProject?.owner_id, ...members.map((m) => m.user_id)]);
     return users.filter((u) => !present.has(u.id));
@@ -366,6 +372,7 @@ export default function ProjectHub() {
                 {health?.reasons.length > 0 && <p className="mt-3 flex items-start gap-2 text-xs text-amber-200"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{health.reasons.join('. ')}.</p>}
               </div>
               <dl className="grid min-w-[220px] grid-cols-2 gap-3 text-xs">
+                <div className="col-span-2"><dt className="text-neutral-500">Departments</dt><dd className="mt-1 font-semibold text-white">{departmentNames(activeProject) || 'Workspace-wide'}</dd></div>
                 <div><dt className="text-neutral-500">Start date</dt><dd className="mt-1 font-semibold text-white">{formatDate(activeProject.start_date)}</dd></div>
                 <div><dt className="text-neutral-500">Target date</dt><dd className={'mt-1 font-semibold ' + (isPastDue(activeProject.due_date) && health?.key !== 'CLOSED' ? 'text-red-300' : 'text-white')}>{formatDate(activeProject.due_date)}</dd></div>
               </dl>
@@ -461,7 +468,7 @@ export default function ProjectHub() {
         </>
       )}
 
-      {dialog?.type === 'project' && <Modal title={dialog.item ? 'Edit project' : 'Create a project'} description="Define the scope and target dates." onClose={() => setDialog(null)}><ProjectForm initial={dialog.item} departments={departments} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveProject} /></Modal>}
+      {dialog?.type === 'project' && <Modal title={dialog.item ? 'Edit project' : 'Create a project'} description="Define the scope, the target dates and who works on it." onClose={() => setDialog(null)}><ProjectForm initial={dialog.item} departments={departments} people={otherUsers} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveProject} /></Modal>}
       {activeProject && dialog?.type === 'task' && <Modal title={dialog.item ? 'Edit task' : 'Add project task'} description={dialog.item ? undefined : 'Create a deliverable linked to ' + activeProject.name + '.'} onClose={() => setDialog(null)}><TaskForm initial={dialog.item} people={users} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveTask} /></Modal>}
       {activeProject && dialog?.type === 'milestone' && <Modal title={dialog.item ? 'Edit milestone' : 'Add milestone'} onClose={() => setDialog(null)}><MilestoneForm initial={dialog.item} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveMilestone} /></Modal>}
       {activeProject && dialog?.type === 'members' && (

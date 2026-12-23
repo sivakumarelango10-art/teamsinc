@@ -1,8 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
-import http from 'node:http';
-import { app } from '../server/app.js';
 import { query } from '../server/db.js';
+import { useTestDatabase } from './helpers/testDatabase.js';
+import { authHeaders, startTestApi } from './helpers/testApi.js';
 import {
   validateMeetingUrl,
   computeMeetingStatus,
@@ -11,7 +11,7 @@ import {
 } from '../server/services/meetingService.js';
 
 describe('Founder Meeting Hub Test Suite', () => {
-  let server;
+  let api;
   let baseUrl;
   let founderProfile;
   let memberProfile;
@@ -19,17 +19,15 @@ describe('Founder Meeting Hub Test Suite', () => {
   const createdSeriesIds = [];
 
   before(async () => {
-    // 1. Start HTTP test server on an ephemeral port
-    server = http.createServer(app);
-    await new Promise((resolve) => {
-      server.listen(0, '127.0.0.1', resolve);
-    });
-    const port = server.address().port;
-    baseUrl = `http://127.0.0.1:${port}`;
+    await useTestDatabase();
 
-    // 2. Resolve real Founder and Member profiles from the database
+    // 1. Start HTTP test server on an ephemeral port
+    api = await startTestApi();
+    baseUrl = api.baseUrl;
+
+    // 2. Resolve the synthetic Founder and Member profiles
     const founderRes = await query(`
-      SELECT id, email, full_name, role 
+      SELECT id, auth_user_id, email, full_name, role 
       FROM public.profiles 
       WHERE role = 'FOUNDER' OR email = 'sivakumarelango10@gmail.com'
       LIMIT 1;
@@ -37,7 +35,7 @@ describe('Founder Meeting Hub Test Suite', () => {
     founderProfile = founderRes.rows[0];
 
     const memberRes = await query(`
-      SELECT id, email, full_name, role 
+      SELECT id, auth_user_id, email, full_name, role 
       FROM public.profiles 
       WHERE role = 'MEMBER'
       LIMIT 1;
@@ -69,9 +67,7 @@ describe('Founder Meeting Hub Test Suite', () => {
     } catch (_) {}
 
     // Clean up test server
-    if (server) {
-      await new Promise((resolve) => server.close(resolve));
-    }
+    await api.close();
   });
 
   // ================= 1. SECURITY & VALIDATION =================
@@ -203,9 +199,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': memberProfile.id,
-          'x-teamsync-user-email': memberProfile.email
+          ...authHeaders(memberProfile)
         },
         body: JSON.stringify({
           title: 'Unauthorized Member Meeting',
@@ -229,9 +223,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         },
         body: JSON.stringify({
           title: 'Founder Engineering Review',
@@ -268,9 +260,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         },
         body: JSON.stringify({
           seriesTitle: 'Sprint 42 Multi-Session Review',
@@ -310,9 +300,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         },
         body: JSON.stringify({
           seriesTitle: 'Weekly SINC Standup',
@@ -345,9 +333,7 @@ describe('Founder Meeting Hub Test Suite', () => {
     it('should return accurate live counts calculated from real database records', async () => {
       const res = await fetch(`${baseUrl}/api/v1/meetings/stats`, {
         headers: {
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         }
       });
 
@@ -390,9 +376,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         },
         body: JSON.stringify({
           title: 'Rescheduled Lifecycle Target',
@@ -414,9 +398,7 @@ describe('Founder Meeting Hub Test Suite', () => {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         },
         body: JSON.stringify({
           reason: 'Emergency team sync rescheduled to next month.'
@@ -434,9 +416,7 @@ describe('Founder Meeting Hub Test Suite', () => {
       const res = await fetch(`${baseUrl}/api/v1/meetings/${targetMeetingId}`, {
         method: 'DELETE',
         headers: {
-          'x-teamsync-source': 'WORKSPACE',
-          'x-teamsync-user-id': founderProfile.id,
-          'x-teamsync-user-email': founderProfile.email
+          ...authHeaders(founderProfile)
         }
       });
 

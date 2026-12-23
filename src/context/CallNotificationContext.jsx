@@ -1,7 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Phone, Video, PhoneOff, ArrowRight } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { callApi, generateCallId, isValidUuid } from '../api/callApi';
+import { callApi, generateCallId, isPrivateCallRoom, isValidUuid } from '../api/callApi';
 import { supabase } from '../api/supabase';
 import notificationService from '../utils/notificationService';
 
@@ -15,6 +15,8 @@ export const CallNotificationProvider = ({ children }) => {
   const [incomingCall, setIncomingCall] = useState(null); // When someone else is calling
   const [ongoingCall, setOngoingCall] = useState(null); // General active call in room
   const dismissedCallIdsRef = useRef(new Set());
+  const endedCallIdsRef = useRef(new Set());
+  const handleSignalRef = useRef(null);
   const incomingCallRef = useRef(null);
   const activeCallSessionRef = useRef(null);
   const ringTimeoutRef = useRef(null);
@@ -77,7 +79,7 @@ export const CallNotificationProvider = ({ children }) => {
       callBc = new BroadcastChannel('teamsync_global_call_status');
       callBc.onmessage = (event) => {
         if (event.data?.type === 'CALL_STATUS') {
-          handleIncomingCallSignal(event.data.call);
+          handleSignalRef.current(event.data.call);
         } else if (event.data?.type === 'CALL_ENDED') {
           const endedCallId = event.data?.callId;
           const endedRoomId = event.data?.roomId;
@@ -98,10 +100,11 @@ export const CallNotificationProvider = ({ children }) => {
           config: { broadcast: { self: false } }
         })
         .on('broadcast', { event: 'incoming_call' }, ({ payload }) => {
-          if (payload) handleIncomingCallSignal(payload);
+          if (payload) handleSignalRef.current(payload);
         })
         .on('broadcast', { event: 'call_ended' }, ({ payload }) => {
           const endedCallId = payload?.callId;
+          endedCallIdsRef.current.add(endedCallId);
           const endedRoomId = payload?.roomId;
           setOngoingCall(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
           setActiveCallSession(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
@@ -114,9 +117,10 @@ export const CallNotificationProvider = ({ children }) => {
           { event: '*', schema: 'public', table: 'call_history' },
           (payload) => {
             if (payload.new?.status === 'ongoing') {
-              handleIncomingCallSignal(payload.new);
+              handleSignalRef.current(payload.new);
             } else if (payload.new?.status === 'ended') {
               const endedId = payload.new.id;
+              endedCallIdsRef.current.add(endedId);
               const endedRoom = payload.new.room_id;
               setOngoingCall(prev => (prev?.id === endedId || prev?.room_id === endedRoom ? null : prev));
               if (incomingCallRef.current?.id === endedId || incomingCallRef.current?.room_id === endedRoom) {
@@ -157,8 +161,17 @@ export const CallNotificationProvider = ({ children }) => {
     };
   }, [currentUser?.email]);
 
-  const handleIncomingCallSignal = (call) => {
-    if (!call || call.status !== 'ongoing') return;
+  const handleIncomingCallSignal = async (signal) => {
+    if (!signal || signal.status !== 'ongoing') return;
+    let call = signal;
+
+    // Private calls ring only for people in that conversation or group.
+    if (isPrivateCallRoom(signal.room_id)) {
+      if (signal.caller_id && signal.caller_id === currentUser.id) return;
+      const details = await callApi.resolvePrivateCall(signal).catch(() => null);
+      if (!details || endedCallIdsRef.current.has(signal.id)) return;
+      call = { ...signal, ...details };
+    }
 
     // Role-based room access guard
     const userRole = profile?.role || user?.role || user?.user_metadata?.role;
@@ -203,6 +216,9 @@ export const CallNotificationProvider = ({ children }) => {
       clearIncomingRing();
     }, 45000);
   };
+
+  // Subscriptions outlive renders; go through a ref so they see the current profile and role.
+  handleSignalRef.current = handleIncomingCallSignal;
 
   const acceptCall = useCallback((call) => {
     clearIncomingRing();
@@ -260,7 +276,10 @@ export const CallNotificationProvider = ({ children }) => {
     } catch {}
 
     // Supabase Realtime broadcast to all online team members
-    broadcastGlobal('incoming_call', sessionData);
+    // This topic reaches everyone, so a private call announces neither its title nor its caller's name.
+    broadcastGlobal('incoming_call', isPrivateCallRoom(roomId)
+      ? { id: callId, room_id: roomId, call_type: callType, caller_id: callerId, started_at: sessionData.started_at, status: 'ongoing' }
+      : sessionData);
 
     // Background DB synchronization with the same canonical UUID
     callApi.createCallSession({
@@ -363,7 +382,7 @@ export const CallNotificationProvider = ({ children }) => {
               <h3 className="text-base font-bold text-white tracking-tight mt-1 truncate max-w-[240px]">
                 {incomingCall.caller_name}
               </h3>
-              <p className="text-xs text-neutral-400">TeamSinc Company Channel (#general)</p>
+              <p className="text-xs text-neutral-400">{incomingCall.room_title || 'TeamSinc Company Channel (#general)'}</p>
             </div>
 
             {/* Actions: Decline / Join */}

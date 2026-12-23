@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { query, pool } from '../server/db.js';
+import { useTestDatabase } from './helpers/testDatabase.js';
 import { attendanceService } from '../server/services/attendanceService.js';
 import { createMeeting } from '../server/services/meetingService.js';
 
@@ -12,6 +13,8 @@ describe('Weekly Meeting Attendance Management System Test Suite', () => {
   const createdMeetingIds = [];
 
   before(async () => {
+    await useTestDatabase();
+
     // 1. Fetch active profiles for tests
     const res = await query(`
       SELECT id, full_name, email, role 

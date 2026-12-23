@@ -8,6 +8,7 @@ export const CreatePollModal = ({
   onClose,
   channel = 'general',
   conversationId = null,
+  groupId = null,
   currentUserId,
   onPollCreated
 }) => {
@@ -76,7 +77,10 @@ export const CreatePollModal = ({
         closes_at: closesAt ? new Date(closesAt).toISOString() : null,
         creator_id: currentUserId,
         channel: channel || null,
-        conversation_id: conversationId || null
+        conversation_id: conversationId || null,
+        ...(groupId ? { group_id: groupId } : {}),
+        // The chat posts the card itself; without this the server would post a second one.
+        post_to_chat: false
       };
 
       const poll = await collaborationApi.createPoll(payload);

@@ -98,19 +98,24 @@ export const TaskTransferModal = ({
         from_user_id: currentUserId,
         to_user_id: selectedUserId,
         reason: reason.trim(),
-        handover_notes: {
-          completed_work: completedWork.trim(),
-          remaining_work: remainingWork.trim(),
-          blockers: blockers.trim()
-        },
+        work_completed: completedWork.trim(),
+        remaining_work: remainingWork.trim(),
+        blockers: blockers.trim(),
         channel: channel || null,
-        conversation_id: conversationId || null
+        conversation_id: conversationId || null,
+        // The chat posts the card itself, and only when sharing is ticked.
+        post_to_chat: false
       };
 
       const transfer = await collaborationApi.createTransferRequest(payload);
       if (onTransferRequested) {
         onTransferRequested({
           ...transfer,
+          handover_notes: {
+            completed_work: completedWork.trim(),
+            remaining_work: remainingWork.trim(),
+            blockers: blockers.trim()
+          },
           task: chosenTask,
           task_title: chosenTask?.title,
           to_user: chosenRecipient

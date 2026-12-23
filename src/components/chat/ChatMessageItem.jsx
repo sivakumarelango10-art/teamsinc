@@ -93,7 +93,7 @@ const ChatMessageItemComponent = ({
   const isPoll = metadata?.type === 'poll' || Boolean(metadata?.poll_id);
   const isNote = metadata?.type === 'note' || metadata?.type === 'todo_list' || Boolean(metadata?.note_id);
   const isProgressReport = metadata?.type === 'task_progress_report' || Boolean(metadata?.report_id);
-  const isTaskTransfer = metadata?.type === 'task_transfer' || Boolean(metadata?.transfer_id);
+  const isTaskTransfer = metadata?.type === 'task_transfer' || metadata?.type === 'task_transfer_card' || Boolean(metadata?.transfer_id);
   const isCollabCard = isPoll || isNote || isProgressReport || isTaskTransfer;
 
   // Check if message is a voice note / audio note
@@ -160,7 +160,7 @@ const ChatMessageItemComponent = ({
 
           {isPoll && (
             <PollCard
-              pollId={metadata.poll_id || metadata.poll?.id}
+              pollId={metadata.poll_id || metadata.poll?.id || metadata.pollId}
               initialData={metadata.poll}
               currentUserId={currentUserId}
               currentUserName={currentUserName}

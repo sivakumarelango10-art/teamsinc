@@ -146,6 +146,36 @@ Deno.serve(async (req: Request) => {
   });
 });
 
+// ─── Recipients ──────────────────────────────────────────────────────────────
+// Who may be notified about a room. Returns nobody for a room it does not recognise, so a new kind
+// of private chat can never be announced to the whole workspace by accident.
+async function getRoomRecipients(roomId: string): Promise<ProfileRecord[]> {
+  const profiles = () => adminSupabase.from('profiles').select('id, email, role').eq('is_active', true);
+
+  if (roomId === 'general' || roomId === 'leadership') {
+    const roles = roomId === 'leadership'
+      ? ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR']
+      : ['FOUNDER', 'ADMIN', 'MEMBER'];
+    const { data } = await profiles().in('role', roles);
+    return (data as ProfileRecord[]) || [];
+  }
+
+  const match = /^(dm|group)_([0-9a-f-]{36})$/i.exec(roomId);
+  if (!match) return [];
+  let ids: string[] = [];
+  if (match[1].toLowerCase() === 'group') {
+    const { data } = await adminSupabase.from('chat_group_members').select('user_id').eq('group_id', match[2]);
+    ids = (data || []).map((row: { user_id: string }) => row.user_id);
+  } else {
+    const { data } = await adminSupabase.from('direct_conversations')
+      .select('participant_one_id, participant_two_id').eq('id', match[2]).maybeSingle();
+    ids = data ? [data.participant_one_id, data.participant_two_id] : [];
+  }
+  if (!ids.length) return [];
+  const { data } = await profiles().in('id', ids);
+  return (data as ProfileRecord[]) || [];
+}
+
 // ─── Chat Message Push ────────────────────────────────────────────────────────
 async function handleChatMessage(record: Record<string, unknown>) {
   const senderEmail = String(record.sender_email || '').toLowerCase();
@@ -168,18 +198,8 @@ async function handleChatMessage(record: Record<string, unknown>) {
     preview = preview.substring(0, 97) + '...';
   }
 
-  // Get allowed roles for this channel
-  const allowedRoles = channel === 'leadership'
-    ? ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR']
-    : ['FOUNDER', 'ADMIN', 'MEMBER'];
-
-  // Query profiles of allowed recipients
-  const { data: allowedProfiles } = await adminSupabase
-    .from('profiles')
-    .select('id, email, role')
-    .in('role', allowedRoles);
-
-  const profilesList = (allowedProfiles as ProfileRecord[]) || [];
+  const roomId = record.group_id ? `group_${record.group_id}` : channel;
+  const profilesList = await getRoomRecipients(roomId);
   const allowedUserIds = new Set(profilesList.map((p: ProfileRecord) => p.id));
 
   // Find sender profile id to exclude
@@ -196,7 +216,8 @@ async function handleChatMessage(record: Record<string, unknown>) {
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth, user_id')
     .neq('endpoint', '')
-    .limit(100);
+    .in('user_id', [...allowedUserIds])
+    .limit(1000);
 
   if (error || !subscriptions?.length) {
     console.info('[send-push] No subscriptions found for chat push.');
@@ -213,14 +234,13 @@ async function handleChatMessage(record: Record<string, unknown>) {
     senderName: channel === 'leadership' ? `[Leadership] ${senderName}` : senderName,
     preview,
     messageId,
-    roomId: channel,
-    url: channel === 'leadership' ? '/leadership-chat' : '/chat'
+    roomId,
+    url: record.group_id ? `/chat?group=${record.group_id}` : channel === 'leadership' ? '/leadership-chat' : '/chat'
   });
 
   await sendPushToSubscriptions(targetSubscriptions, payload);
 }
 
-// ─── Incoming Call Push ───────────────────────────────────────────────────────
 // ─── Incoming Call Push ───────────────────────────────────────────────────────
 async function handleIncomingCall(record: Record<string, unknown>) {
   const callerEmail = String(record.caller_email || '').toLowerCase();
@@ -229,17 +249,7 @@ async function handleIncomingCall(record: Record<string, unknown>) {
   const callId = String(record.id || '');
   const roomId = String(record.room_id || 'general');
 
-  // Filter allowed recipient roles based on call room
-  const allowedRoles = roomId === 'leadership'
-    ? ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR']
-    : ['FOUNDER', 'ADMIN', 'MEMBER'];
-
-  const { data: allowedProfiles } = await adminSupabase
-    .from('profiles')
-    .select('id, email, role')
-    .in('role', allowedRoles);
-
-  const profilesList = (allowedProfiles as ProfileRecord[]) || [];
+  const profilesList = await getRoomRecipients(roomId);
   const allowedUserIds = new Set(profilesList.map((p: ProfileRecord) => p.id));
 
   // Get caller profile ID to exclude
@@ -253,7 +263,8 @@ async function handleIncomingCall(record: Record<string, unknown>) {
   const { data: subscriptions, error } = await adminSupabase
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth, user_id')
-    .limit(100);
+    .in('user_id', [...allowedUserIds])
+    .limit(1000);
 
   if (error || !subscriptions?.length) return;
 
@@ -278,22 +289,14 @@ async function handleCallCancelled(record: Record<string, unknown>) {
   const callId = String(record.id || '');
   const roomId = String(record.room_id || 'general');
 
-  const allowedRoles = roomId === 'leadership'
-    ? ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR']
-    : ['FOUNDER', 'ADMIN', 'MEMBER'];
-
-  const { data: allowedProfiles } = await adminSupabase
-    .from('profiles')
-    .select('id, role')
-    .in('role', allowedRoles);
-
-  const profilesList = (allowedProfiles as ProfileRecord[]) || [];
+  const profilesList = await getRoomRecipients(roomId);
   const allowedUserIds = new Set(profilesList.map((p: ProfileRecord) => p.id));
 
   const { data: subscriptions } = await adminSupabase
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth, user_id')
-    .limit(100);
+    .in('user_id', [...allowedUserIds])
+    .limit(1000);
 
   if (!subscriptions?.length) return;
 

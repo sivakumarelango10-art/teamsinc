@@ -90,6 +90,7 @@ export const attendanceService = {
     // 4. Combine into complete roster (defaulting missing entries to 'UNMARKED')
     let presentCount = 0;
     let absentCount = 0;
+    let missedWindowCount = 0;
     let unmarkedCount = 0;
 
     const roster = eligibleProfiles.map(p => {
@@ -98,6 +99,7 @@ export const attendanceService = {
 
       if (status === 'PRESENT') presentCount++;
       else if (status === 'ABSENT') absentCount++;
+      else if (status === 'MISSED_WINDOW') missedWindowCount++;
       else unmarkedCount++;
 
       return {
@@ -117,7 +119,7 @@ export const attendanceService = {
     });
 
     const totalEligible = roster.length;
-    const finalizedCount = presentCount + absentCount;
+    const finalizedCount = presentCount + absentCount + missedWindowCount;
     const attendancePercentage = finalizedCount > 0 
       ? Math.round((presentCount / finalizedCount) * 1000) / 10 
       : 0;
@@ -426,15 +428,15 @@ export const attendanceService = {
         p.full_name as user_name,
         p.email as user_email,
         p.role as user_role,
-        d.name as department_name,
+        -- A plain join would count people in several departments several times.
+        (SELECT string_agg(d.name, ', ' ORDER BY d.name) FROM public.department_members dm
+          JOIN public.departments d ON dm.department_id = d.id WHERE dm.user_id = p.id) as department_name,
         COALESCE(a.status, 'UNMARKED') as status,
         a.marked_at,
         a.updated_at
       FROM public.meetings m
       JOIN public.meeting_attendance a ON m.id = a.meeting_id
       JOIN public.profiles p ON a.user_id = p.id
-      LEFT JOIN public.department_members dm ON p.id = dm.user_id
-      LEFT JOIN public.departments d ON dm.department_id = d.id
       WHERE m.is_weekly_meeting = true
     `;
     const params = [];

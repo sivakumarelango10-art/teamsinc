@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "api": "node server/index.js",
-    "test": "node --test --test-concurrency=1 --test-timeout=60000 tests/*.test.js",
+    "test": "node --test --test-concurrency=4 --test-timeout=60000 tests/*.test.js",
     "test:security": "node --test tests/security-middleware.test.js",
     "security:audit": "npm audit --omit=dev --audit-level=high"
   },
@@ -27,6 +27,7 @@
     "recharts": "^2.15.1"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",

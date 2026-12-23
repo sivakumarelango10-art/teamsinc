@@ -76,7 +76,7 @@ if (!rawConn) {
 
 const connectionString = rawConn || '';
 
-export const pool = new Pool({
+const defaultPool = new Pool({
   connectionString,
   ssl: getDatabaseSslConfig(connectionString),
   max: process.env.VERCEL ? 3 : 10,
@@ -84,18 +84,26 @@ export const pool = new Pool({
   connectionTimeoutMillis: 10000,
 });
 
-pool.on('error', (err) => {
+defaultPool.on('error', (err) => {
   console.error('[TeamSync DB] Unexpected pool error:', sanitizeDbErrorMessage(err));
 });
 
-let activePool = pool;
+let activePool = defaultPool;
+
+// Delegates to the active pool, so code that checks out clients (transactions) follows
+// setTestDatabasePool() as well instead of silently using the real database.
+export const pool = {
+  query: (...args) => activePool.query(...args),
+  connect: (...args) => activePool.connect(...args),
+  end: (...args) => activePool.end(...args)
+};
 
 /**
  * Allows isolated test suites to bind an isolated pool implementation without
  * touching production database credentials or connections.
  */
 export function setTestDatabasePool(customPool) {
-  activePool = customPool || pool;
+  activePool = customPool || defaultPool;
 }
 
 export const query = (text, params) => activePool.query(text, params);

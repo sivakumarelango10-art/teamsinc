@@ -1,0 +1,121 @@
+import React, { useState } from 'react';
+import { TASK_STATUSES, toDayString } from '../../utils/projectMetrics';
+import { inputClass, labelClass, MILESTONE_STATUSES, Options, primaryButton, PRIORITIES, PROJECT_STATUSES, quietButton } from './ui';
+
+function Field({ label, className, children }) {
+  return <label className={'block ' + (className || '')}><span className={labelClass}>{label}</span>{children}</label>;
+}
+
+/** Shared state, validation and footer for the three project forms. */
+function useForm(initial, validate, onSubmit) {
+  const [form, setForm] = useState(initial);
+  const [error, setError] = useState('');
+  const bind = (name) => ({ value: form[name], onChange: (e) => setForm((prev) => ({ ...prev, [name]: e.target.value })) });
+  const submit = async (event) => {
+    event.preventDefault();
+    const problem = validate(form);
+    setError(problem || '');
+    if (problem) return;
+    try {
+      await onSubmit(form);
+    } catch (err) {
+      setError(err.message || 'This could not be saved. Please try again.');
+    }
+  };
+  return { form, bind, submit, error };
+}
+
+function FormShell({ state, saving, submitLabel, onCancel, children }) {
+  return (
+    <form onSubmit={state.submit} noValidate className="space-y-4">
+      {state.error && <p role="alert" className="rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-300">{state.error}</p>}
+      {children}
+      <div className="flex justify-end gap-2 border-t border-neutral-800 pt-4">
+        <button type="button" onClick={onCancel} className={quietButton}>Cancel</button>
+        <button type="submit" disabled={saving} className={primaryButton}>{saving ? 'Saving...' : submitLabel}</button>
+      </div>
+    </form>
+  );
+}
+
+export function ProjectForm({ initial, departments, saving, onCancel, onSubmit }) {
+  const state = useForm({
+    name: initial?.name || '',
+    description: initial?.description || '',
+    department_id: initial?.department_id || '',
+    status: initial?.status || 'PLANNING',
+    priority: initial?.priority || 'MEDIUM',
+    start_date: initial ? initial.start_date || '' : toDayString(new Date()),
+    due_date: initial?.due_date || ''
+  }, (form) => {
+    if (form.name.trim().length < 2) return 'Enter a project name with at least 2 characters.';
+    if (form.start_date && form.due_date && form.due_date < form.start_date) return 'The due date cannot be earlier than the start date.';
+    return '';
+  }, (form) => onSubmit({ ...form, name: form.name.trim(), department_id: form.department_id || null, start_date: form.start_date || null, due_date: form.due_date || null }));
+  const { bind, form } = state;
+
+  return (
+    <FormShell state={state} saving={saving} onCancel={onCancel} submitLabel={initial ? 'Save changes' : 'Create project'}>
+      <Field label="Project name *"><input data-autofocus className={inputClass} maxLength={120} placeholder="e.g. Website redesign" required {...bind('name')} /></Field>
+      <Field label="Description"><textarea className={inputClass} rows={3} maxLength={2000} placeholder="What is this project intended to deliver?" {...bind('description')} /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Department"><select className={inputClass} {...bind('department_id')}><option value="">No department</option>{departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</select></Field>
+        <Field label="Status"><select className={inputClass} {...bind('status')}><Options items={PROJECT_STATUSES} /></select></Field>
+        <Field label="Priority"><select className={inputClass} {...bind('priority')}><Options items={PRIORITIES} /></select></Field>
+        <Field label="Start date"><input className={inputClass} type="date" {...bind('start_date')} /></Field>
+        <Field label="Target completion date" className="sm:col-span-2"><input className={inputClass} type="date" min={form.start_date || undefined} {...bind('due_date')} /></Field>
+      </div>
+    </FormShell>
+  );
+}
+
+export function TaskForm({ initial, people, saving, onCancel, onSubmit }) {
+  const state = useForm({
+    title: initial?.title || '',
+    description: initial?.description || '',
+    assigned_to: initial?.assigned_to || '',
+    priority: initial?.priority || 'MEDIUM',
+    deadline: initial?.deadline ? String(initial.deadline).slice(0, 10) : toDayString(new Date()),
+    status: initial?.status || 'TODO'
+  }, (form) => {
+    if (form.title.trim().length < 2) return 'Enter a task title with at least 2 characters.';
+    if (!form.assigned_to || !form.deadline) return 'Choose an assignee and a due date.';
+    return '';
+  }, (form) => onSubmit({ ...form, title: form.title.trim(), description: form.description.trim() }));
+  const { bind } = state;
+
+  return (
+    <FormShell state={state} saving={saving} onCancel={onCancel} submitLabel={initial ? 'Save changes' : 'Add task'}>
+      <Field label="Task title *"><input data-autofocus className={inputClass} maxLength={160} placeholder="Describe the deliverable" {...bind('title')} /></Field>
+      <Field label="Details"><textarea className={inputClass} rows={3} placeholder="Add context or acceptance criteria" {...bind('description')} /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Assign to *"><select className={inputClass} {...bind('assigned_to')}><option value="">Choose a team member</option>{people.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}</select></Field>
+        <Field label="Priority"><select className={inputClass} {...bind('priority')}><Options items={PRIORITIES} /></select></Field>
+        <Field label="Due date *"><input className={inputClass} type="date" {...bind('deadline')} /></Field>
+        <Field label="Status"><select className={inputClass} {...bind('status')}><Options items={TASK_STATUSES} /></select></Field>
+      </div>
+    </FormShell>
+  );
+}
+
+export function MilestoneForm({ initial, saving, onCancel, onSubmit }) {
+  const state = useForm({
+    title: initial?.title || '',
+    description: initial?.description || '',
+    due_date: initial?.due_date || '',
+    status: initial?.status || 'PENDING'
+  }, (form) => (form.title.trim().length < 2 ? 'Enter a milestone title with at least 2 characters.' : ''),
+  (form) => onSubmit({ ...form, title: form.title.trim(), description: form.description.trim(), due_date: form.due_date || null }));
+  const { bind } = state;
+
+  return (
+    <FormShell state={state} saving={saving} onCancel={onCancel} submitLabel={initial ? 'Save changes' : 'Add milestone'}>
+      <Field label="Milestone title *"><input data-autofocus className={inputClass} maxLength={140} placeholder="e.g. Design approval" {...bind('title')} /></Field>
+      <Field label="Description"><textarea className={inputClass} rows={3} placeholder="What marks this milestone as complete?" {...bind('description')} /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <Field label="Target date"><input className={inputClass} type="date" {...bind('due_date')} /></Field>
+        <Field label="Status"><select className={inputClass} {...bind('status')}><Options items={MILESTONE_STATUSES} /></select></Field>
+      </div>
+    </FormShell>
+  );
+}

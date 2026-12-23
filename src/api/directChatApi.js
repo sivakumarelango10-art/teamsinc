@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { refreshAttachmentUrls } from './chatApi.js';
 
 const STORAGE_DIRECT_CONVS = 'teamsync_direct_conversations';
 const STORAGE_DIRECT_MSGS = 'teamsync_direct_messages_';
@@ -289,7 +290,7 @@ export const directChatApi = {
         if (error) throw error;
 
         // Reverse so array is ascending chronologically
-        const messages = (data || []).reverse();
+        const messages = await refreshAttachmentUrls((data || []).reverse());
 
         // Cache locally
         try {

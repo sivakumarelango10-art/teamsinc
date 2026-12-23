@@ -60,7 +60,14 @@ export const collaborationApi = {
         const json = await res.json();
         return json.poll;
       }
-    } catch {}
+      // The server understood the request and refused it; do not try to get around that.
+      if (res.status === 400 || res.status === 403) {
+        const json = await res.json().catch(() => ({}));
+        throw Object.assign(new Error(json.error || 'The poll could not be created.'), { isRefusal: true });
+      }
+    } catch (err) {
+      if (err.isRefusal) throw err;
+    }
 
     // 2. Supabase direct fallback
     if (supabase) {
@@ -71,6 +78,7 @@ export const collaborationApi = {
             creator_id: payload.creator_id || null,
             conversation_id: payload.conversation_id || null,
             channel: payload.channel || null,
+            ...(payload.group_id ? { group_id: payload.group_id } : {}),
             question: payload.question.trim(),
             description: payload.description || null,
             is_multiple_choice: Boolean(payload.is_multiple_choice),
@@ -96,8 +104,10 @@ export const collaborationApi = {
           return { ...poll, options: insertedOpts || [], votes: [] };
         }
       } catch (err) {
-        console.warn('Supabase poll creation error, falling back to local:', err);
+        console.warn('Supabase poll creation error:', err);
       }
+      // A browser-only poll would appear in the chat as a card nobody else can open.
+      throw new Error('The poll could not be created. Please try again.');
     }
 
     // 3. Local storage fallback

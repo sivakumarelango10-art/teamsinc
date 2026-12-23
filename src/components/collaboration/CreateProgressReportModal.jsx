@@ -101,7 +101,9 @@ export const CreateProgressReportModal = ({
         expected_completion_date: expectedDate ? new Date(expectedDate).toISOString() : null,
         update_task_status: updateTaskStatus,
         channel: channel || null,
-        conversation_id: conversationId || null
+        conversation_id: conversationId || null,
+        // The chat posts the card itself, and only when sharing is ticked.
+        post_to_chat: false
       };
 
       const report = await collaborationApi.submitProgressReport(payload);

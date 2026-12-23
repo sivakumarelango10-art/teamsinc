@@ -126,6 +126,7 @@ export const attendanceApi = {
 
         let present = 0;
         let absent = 0;
+        let missedWindow = 0;
         let unmarked = 0;
 
         const roster = (profiles || []).map(p => {
@@ -133,7 +134,8 @@ export const attendanceApi = {
           const status = record ? record.status : 'UNMARKED';
           if (status === 'PRESENT') present++;
           else if (status === 'ABSENT') absent++;
-          else if (h.status === 'MISSED_WINDOW') missedWindow++; else unmarked++;
+          else if (status === 'MISSED_WINDOW') missedWindow++;
+          else unmarked++;
 
           return {
             userId: p.id,
@@ -148,7 +150,7 @@ export const attendanceApi = {
           };
         });
 
-        const markedTotal = present + absent;
+        const markedTotal = present + absent + missedWindow;
         const rate = markedTotal > 0 ? Math.round(((present / markedTotal) * 100) * 10) / 10 : 0;
 
         return {
@@ -164,6 +166,7 @@ export const attendanceApi = {
             totalEligible: roster.length,
             presentCount: present,
             absentCount: absent,
+            missedWindowCount: missedWindow,
             unmarkedCount: unmarked,
             attendanceRate: rate
           },

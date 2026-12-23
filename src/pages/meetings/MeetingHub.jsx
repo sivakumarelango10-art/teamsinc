@@ -141,10 +141,8 @@ export const MeetingHub = () => {
       setMeetings(meetingsRes.meetings || []);
       setStats(statsRes || {});
       setNotifications(notifRes || []);
-      setRealtimeConnected(true);
     } catch (err) {
       console.error('Failed to load meeting hub data:', err);
-      setRealtimeConnected(false);
     } finally {
       setLoading(false);
       setRefreshing(false);

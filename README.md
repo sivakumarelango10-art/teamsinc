@@ -149,7 +149,7 @@ AI-generated actions should remain subject to explicit user confirmation and the
 | `npm run test:security` | Run API authentication and CORS regression tests |
 | `npm run security:audit` | Audit production npm dependencies for high/critical vulnerabilities |
 
-Some integration tests require a configured test database with the workspace fixture profiles. Run destructive or mutation-oriented integration tests against a dedicated test project, not production.
+Database tests run against an in-memory PostgreSQL built from `supabase/schema.sql` and the migrations. They need no configured database and never connect to one.
 
 ## Deployment
 

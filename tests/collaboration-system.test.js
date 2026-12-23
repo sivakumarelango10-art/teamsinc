@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { query, pool } from '../server/db.js';
+import { useTestDatabase } from './helpers/testDatabase.js';
 
 describe('Collaboration System (Polls, Notes, Progress Reports, Task Transfer) Test Suite', () => {
   let userA, userB, userAdmin;
@@ -11,6 +12,8 @@ describe('Collaboration System (Polls, Notes, Progress Reports, Task Transfer) T
   const createdTransferIds = [];
 
   before(async () => {
+    await useTestDatabase();
+
     // 1. Fetch test users
     const res = await query(`
       SELECT id, full_name, email, role 

@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { query, pool } from '../server/db.js';
+import { useTestDatabase } from './helpers/testDatabase.js';
 import { canonicalParticipantPair } from '../src/api/directChatApi.js';
 
 describe('1-to-1 Private Direct Messaging Test Suite', () => {
@@ -9,6 +10,8 @@ describe('1-to-1 Private Direct Messaging Test Suite', () => {
   const testMessageIds = [];
 
   before(async () => {
+    await useTestDatabase();
+
     // Fetch 3 distinct active profiles for testing
     const res = await query(`
       SELECT id, full_name, email, role 

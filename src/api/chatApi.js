@@ -1,6 +1,33 @@
 import { supabase } from './supabase.js';
 
 const STORAGE_CHAT_KEY = 'teamsync_chat_messages';
+const ATTACHMENT_BUCKET = 'chat-attachments';
+const SIGNED_URL_SECONDS = 60 * 60 * 24 * 7;
+// Without storage, a small file can still travel inside the message row. Large ones must not.
+const MAX_INLINE_ATTACHMENT_BYTES = 1024 * 1024;
+
+const getSignedAttachmentPath = (url) => {
+  const match = /\/storage\/v1\/object\/sign\/chat-attachments\/([^?]+)/.exec(url || '');
+  return match ? decodeURIComponent(match[1]) : null;
+};
+
+/** Attachment links are signed for seven days, so older messages need a fresh link when loaded. */
+export async function refreshAttachmentUrls(messages) {
+  const paths = [...new Set(messages.map((m) => getSignedAttachmentPath(m.file_url)).filter(Boolean))];
+  if (!supabase || paths.length === 0) return messages;
+  try {
+    const { data, error } = await supabase.storage.from(ATTACHMENT_BUCKET).createSignedUrls(paths, SIGNED_URL_SECONDS);
+    if (error) throw error;
+    const fresh = new Map((data || []).filter((row) => row.signedUrl).map((row) => [row.path, row.signedUrl]));
+    return messages.map((m) => {
+      const url = fresh.get(getSignedAttachmentPath(m.file_url));
+      return url ? { ...m, file_url: url } : m;
+    });
+  } catch (err) {
+    console.warn('Could not refresh attachment links:', err?.message);
+    return messages;
+  }
+}
 
 const fileToDataUrl = (file) => {
   return new Promise((resolve, reject) => {
@@ -12,7 +39,8 @@ const fileToDataUrl = (file) => {
 };
 
 export const chatApi = {
-  async getMessages(limit = 100, before = null, channel = 'general') {
+  /** Group messages use the same table: pass channel 'group' together with the group id. */
+  async getMessages(limit = 100, before = null, channel = 'general', groupId = null) {
     if (supabase) {
       try {
         let query = supabase
@@ -22,6 +50,7 @@ export const chatApi = {
           .order('created_at', { ascending: false })
           .limit(limit);
 
+        if (groupId) query = query.eq('group_id', groupId);
         if (before) {
           query = query.lt('created_at', before);
         }
@@ -29,8 +58,10 @@ export const chatApi = {
         const { data, error } = await query;
         if (error) throw error;
         // Reverse so stream renders ascending chronologically
-        return (data || []).reverse();
+        return refreshAttachmentUrls((data || []).reverse());
       } catch (err) {
+        // A private group must show the failure, never another chat's locally cached messages.
+        if (groupId) throw err;
         console.error('Error fetching chat messages:', err);
       }
     }
@@ -50,7 +81,7 @@ export const chatApi = {
     }
   },
 
-  async uploadAttachment(file) {
+  async uploadAttachment(file, { folder = 'uploads' } = {}) {
     if (!file) return null;
 
     const resolveType = (f) => {
@@ -70,7 +101,7 @@ export const chatApi = {
     if (supabase) {
       try {
         const safeName = (file.name || `audio_${Date.now()}.webm`).replace(/[^a-zA-Z0-9._-]/g, '_');
-        const filePath = `uploads/${Date.now()}_${safeName}`;
+        const filePath = `${folder}/${crypto.randomUUID()}/${safeName}`;
 
         const { data: uploadData, error: uploadErr } = await supabase.storage
           .from('chat-attachments')
@@ -84,7 +115,7 @@ export const chatApi = {
           // Generate 7-day signed URL for private bucket attachment
           const { data: signData } = await supabase.storage
             .from('chat-attachments')
-            .createSignedUrl(filePath, 60 * 60 * 24 * 7);
+            .createSignedUrl(filePath, SIGNED_URL_SECONDS);
 
           const finalUrl = signData?.signedUrl || supabase.storage
             .from('chat-attachments')
@@ -97,8 +128,12 @@ export const chatApi = {
             type: detectedType
           };
         }
+        console.warn('Attachment upload failed:', uploadErr?.message);
       } catch (err) {
         console.warn('Supabase storage upload notice, using DataURL fallback:', err);
+      }
+      if (file.size > MAX_INLINE_ATTACHMENT_BYTES) {
+        throw new Error('The file could not be uploaded. Please try again.');
       }
     }
 
@@ -117,7 +152,7 @@ export const chatApi = {
     }
   },
 
-  async sendMessage({ content = '', senderId, senderName, senderEmail, senderRole, attachment = null, channel = 'general', metadata = {} }) {
+  async sendMessage({ content = '', senderId, senderName, senderEmail, senderRole, attachment = null, channel = 'general', groupId = null, metadata = {} }) {
     let fileUrl = null;
     let fileName = null;
     let fileSize = null;
@@ -156,7 +191,8 @@ export const chatApi = {
           file_name: fileName,
           file_size: fileSize,
           file_type: fileType,
-          channel: channel || 'general',
+          channel: groupId ? 'group' : (channel || 'general'),
+          ...(groupId ? { group_id: groupId } : {}),
           metadata: metadata || {}
         }])
         .select()
@@ -199,11 +235,14 @@ export const chatApi = {
 
   async deleteMessage(messageId, channel = 'general') {
     if (supabase) {
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('messages')
         .delete()
-        .eq('id', messageId);
+        .eq('id', messageId)
+        .select('id');
       if (error) throw error;
+      // Row level security skips rows silently, so an empty result means nothing was deleted.
+      if (!data?.length) throw new Error('This message no longer exists or you cannot delete it.');
       return true;
     }
 

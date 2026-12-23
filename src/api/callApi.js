@@ -21,7 +21,33 @@ export const generateCallId = () => {
   });
 };
 
+export const isPrivateCallRoom = (roomId) => /^(dm|group)_/.test(roomId || '');
+
 export const callApi = {
+  /**
+   * Confirms that the signed-in user belongs to a private room and returns what to show while it
+   * rings. Row level security answers the question: rows of other people's chats are not returned.
+   */
+  async resolvePrivateCall({ room_id: roomId, caller_id: callerId, caller_email: callerEmail }) {
+    const [, kind, chatId] = /^(dm|group)_([0-9a-f-]{36})$/i.exec(roomId || '') || [];
+    if (!supabase || !chatId) return null;
+    const { data: chat } = kind === 'dm'
+      ? await supabase.from('direct_conversations').select('id').eq('id', chatId).maybeSingle()
+      : await supabase.from('chat_groups').select('id, name').eq('id', chatId).maybeSingle();
+    if (!chat) return null;
+
+    let caller = null;
+    if (callerId || callerEmail) {
+      const profiles = supabase.from('profiles').select('full_name, email');
+      ({ data: caller } = await (callerId ? profiles.eq('id', callerId) : profiles.eq('email', callerEmail)).maybeSingle());
+    }
+    return {
+      room_title: chat.name || 'Private call',
+      caller_name: caller?.full_name || 'Team Member',
+      caller_email: caller?.email || callerEmail || ''
+    };
+  },
+
   // Create a new call session with canonical UUID
   async createCallSession({ id, roomId = 'general', roomTitle = 'TeamSinc HQ General Call', caller, callType = 'video' }) {
     const callUuid = isValidUuid(id) ? id : generateCallId();

@@ -1,6 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert';
 import { query, pool } from '../server/db.js';
+import { useTestDatabase } from './helpers/testDatabase.js';
 import crypto from 'node:crypto';
 
 describe('TeamSync Profile Update, Avatar Upload, and Database RLS Verification Tests', () => {
@@ -13,6 +14,8 @@ describe('TeamSync Profile Update, Avatar Upload, and Database RLS Verification 
   const ANOTHER_EMAIL = `profile.another.${Date.now()}@kalvilearn.test`;
 
   before(async () => {
+    await useTestDatabase();
+
     // 1. Create a synthetic test user with role MEMBER
     await query(
       `INSERT INTO public.profiles (id, auth_user_id, email, full_name, role, is_active, created_at, updated_at)
@@ -119,7 +122,7 @@ describe('TeamSync Profile Update, Avatar Upload, and Database RLS Verification 
           );
         } catch (err) {
           threwError = true;
-          assert.match(err.message, /cannot modify your own assigned role/i);
+          assert.match(err.message, /cannot modify your assigned role/i);
         }
         assert.strictEqual(threwError, true, 'Trigger must reject role escalation');
       } finally {
@@ -148,7 +151,7 @@ describe('TeamSync Profile Update, Avatar Upload, and Database RLS Verification 
           );
         } catch (err) {
           threwError = true;
-          assert.match(err.message, /Email address cannot be modified/i);
+          assert.match(err.message, /email addresses cannot be modified/i);
         }
         assert.strictEqual(threwError, true, 'Trigger must reject email modification');
       } finally {
@@ -177,7 +180,7 @@ describe('TeamSync Profile Update, Avatar Upload, and Database RLS Verification 
           );
         } catch (err) {
           threwError = true;
-          assert.match(err.message, /cannot modify your own account status/i);
+          assert.match(err.message, /cannot modify your account status/i);
         }
         assert.strictEqual(threwError, true, 'Trigger must reject is_active modification');
       } finally {

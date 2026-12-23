@@ -5,6 +5,47 @@ import { requireUserAuth } from '../middleware/auth.js';
 const router = express.Router();
 const ACTOR_FIELDS = ['creator_id', 'author_id', 'reporter_id', 'voter_id', 'from_user_id', 'sender_id', 'user_id', 'performed_by'];
 
+const LEADERSHIP_ROLES = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'];
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+// `run` lets callers inside a transaction reuse their connection instead of waiting for a second one.
+async function getGroupRole(groupId, userId, run = query) {
+  const result = await run(
+    'SELECT role FROM public.chat_group_members WHERE group_id = $1 AND user_id = $2 LIMIT 1',
+    [groupId, userId]
+  );
+  return result.rows[0]?.role || null;
+}
+
+async function isConversationParticipant(conversationId, userId, run = query) {
+  const result = await run(
+    'SELECT 1 FROM public.direct_conversations WHERE id = $1 AND ($2 = participant_one_id OR $2 = participant_two_id) LIMIT 1',
+    [conversationId, userId]
+  );
+  return result.rows.length > 0;
+}
+
+/** A poll is visible to the people in the chat it was posted in. */
+async function canAccessPoll(poll, user, run = query) {
+  if (poll.group_id) return Boolean(await getGroupRole(poll.group_id, user.id, run));
+  if (poll.creator_id === user.id) return true;
+  if (poll.conversation_id) return isConversationParticipant(poll.conversation_id, user.id, run);
+  const channel = String(poll.channel || '').toLowerCase();
+  if (channel === 'leadership') return LEADERSHIP_ROLES.includes(user.role);
+  if (channel === 'general') return user.role !== 'FOUNDING_ADVISOR';
+  return false;
+}
+
+/** Closing needs the creator, or whoever moderates that chat. */
+async function canClosePoll(poll, user) {
+  if (poll.group_id) {
+    const role = await getGroupRole(poll.group_id, user.id);
+    return role === 'OWNER' || role === 'ADMIN' || (Boolean(role) && poll.creator_id === user.id);
+  }
+  if (poll.creator_id === user.id) return true;
+  return !poll.conversation_id && LEADERSHIP_ROLES.includes(user.role) && canAccessPoll(poll, user);
+}
+
 // Collaboration APIs always operate on the currently authenticated profile.
 router.use(requireUserAuth, async (req, res, next) => {
   const actorId = String(req.user.id);
@@ -40,6 +81,16 @@ router.use(requireUserAuth, async (req, res, next) => {
       if (!membership.rows.length) return res.status(403).json({ success: false, error: 'You are not a participant in this direct conversation.' });
     } catch (error) { return next(error); }
   }
+  if (body.group_id) {
+    if (!UUID_PATTERN.test(String(body.group_id)) || body.channel || body.conversation_id) {
+      return res.status(400).json({ success: false, error: 'The group reference is invalid.' });
+    }
+    try {
+      if (!await getGroupRole(body.group_id, actorId)) {
+        return res.status(403).json({ success: false, error: 'You are not a member of this group.' });
+      }
+    } catch (error) { return next(error); }
+  }
   return next();
 });
 
@@ -63,6 +114,7 @@ router.post('/polls', async (req, res, next) => {
       closes_at = null,
       channel = null,
       conversation_id = null,
+      group_id = null,
       creator_id = null,
       post_to_chat = true
     } = req.body;
@@ -90,8 +142,8 @@ router.post('/polls', async (req, res, next) => {
     const pollRes = await client.query(`
       INSERT INTO public.polls (
         creator_id, conversation_id, channel, question, description,
-        is_multiple_choice, is_anonymous, allow_vote_change, closes_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+        is_multiple_choice, is_anonymous, allow_vote_change, closes_at${group_id ? ', group_id' : ''}
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9${group_id ? ', $10' : ''})
       RETURNING *;
     `, [
       creator_id || null,
@@ -102,7 +154,8 @@ router.post('/polls', async (req, res, next) => {
       Boolean(is_multiple_choice),
       Boolean(is_anonymous),
       allow_vote_change !== false,
-      closes_at ? new Date(closes_at).toISOString() : null
+      closes_at ? new Date(closes_at).toISOString() : null,
+      ...(group_id ? [group_id] : [])
     ]);
 
     const poll = pollRes.rows[0];
@@ -124,7 +177,7 @@ router.post('/polls', async (req, res, next) => {
       const content = `📊 **Poll:** ${question.trim()}`;
       const metadata = {
         type: 'poll',
-        pollId: poll.id,
+        poll_id: poll.id,
         question: poll.question,
         optionsCount: cleanOptions.length
       };
@@ -208,19 +261,7 @@ router.get('/polls/:id', async (req, res, next) => {
     }
 
     const poll = pollRes.rows[0];
-    const channel = String(poll.channel || '').toLowerCase();
-    let isConversationParticipant = false;
-    if (poll.conversation_id) {
-      const membership = await query(
-        'SELECT 1 FROM public.direct_conversations WHERE id = $1 AND ($2 = participant_one_id OR $2 = participant_two_id) LIMIT 1',
-        [poll.conversation_id, req.user.id]
-      );
-      isConversationParticipant = membership.rows.length > 0;
-    }
-    const canViewPoll = poll.creator_id === req.user.id || isConversationParticipant ||
-      (channel === 'leadership' && ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(req.user.role)) ||
-      (channel === 'general' && req.user.role !== 'FOUNDING_ADVISOR');
-    if (!canViewPoll) return res.status(404).json({ success: false, error: 'Poll not found' });
+    if (!await canAccessPoll(poll, req.user)) return res.status(404).json({ success: false, error: 'Poll not found' });
 
     // Check if expired
     const isExpired = poll.closes_at && new Date(poll.closes_at) <= new Date();
@@ -325,6 +366,10 @@ router.post('/polls/:id/vote', async (req, res, next) => {
     }
 
     const poll = pollRes.rows[0];
+    if (!await canAccessPoll(poll, req.user, (sql, params) => client.query(sql, params))) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({ success: false, error: 'Poll not found' });
+    }
 
     // Validate that every selected option belongs to this poll.
     const validOptions = await client.query(
@@ -386,20 +431,14 @@ router.post('/polls/:id/vote', async (req, res, next) => {
 router.post('/polls/:id/close', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const user_id = req.user.id;
-    const user_role = req.user.role;
-
     const pollRes = await query(`SELECT * FROM public.polls WHERE id = $1;`, [id]);
     if (!pollRes.rows.length) {
       return res.status(404).json({ success: false, error: 'Poll not found' });
     }
     const poll = pollRes.rows[0];
 
-    const isCreator = poll.creator_id === user_id;
-    const isPrivileged = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(user_role);
-
-    if (!isCreator && !isPrivileged) {
-      return res.status(403).json({ success: false, error: 'Only the creator or an administrator can close this poll.' });
+    if (!await canClosePoll(poll, req.user)) {
+      return res.status(403).json({ success: false, error: 'Only the creator or an administrator of this chat can close this poll.' });
     }
 
     const updated = await query(`
@@ -504,7 +543,8 @@ router.post('/notes', async (req, res, next) => {
 
       const metadata = {
         type: category === 'TODO' ? 'todo_list' : 'note',
-        noteId: note.id,
+        note_id: note.id,
+        note: { ...note, todo_items: createdTodos },
         title: note.title,
         category: note.category,
         itemsCount: createdTodos.length
@@ -678,7 +718,8 @@ router.post('/reports', async (req, res, next) => {
       attachments = [],
       channel = null,
       conversation_id = null,
-      update_task_status = true
+      update_task_status = true,
+      post_to_chat = true
     } = req.body;
 
     if (!task_id) return res.status(400).json({ success: false, error: 'Task ID is required.' });
@@ -741,11 +782,12 @@ router.post('/reports', async (req, res, next) => {
 
     // 4. Create chat card if posted from/to chat
     let chatMsg = null;
-    if (channel || conversation_id) {
+    if (post_to_chat && (channel || conversation_id)) {
       const reportContent = `📋 **Task Progress Report: ${currentTask.title}**\n**Status:** ${status} (${clampedProgress}%)\n${summary.trim()}`;
       const metadata = {
         type: 'task_progress_report',
-        reportId: report.id,
+        report_id: report.id,
+        report: { ...report, task: { id: currentTask.id, title: currentTask.title } },
         taskId: currentTask.id,
         taskTitle: currentTask.title,
         status,
@@ -848,7 +890,8 @@ router.post('/transfers', async (req, res, next) => {
       handover_notes = '',
       suggested_next_steps = '',
       channel = null,
-      conversation_id = null
+      conversation_id = null,
+      post_to_chat = true
     } = req.body;
 
     if (!task_id) return res.status(400).json({ success: false, error: 'Task ID is required' });
@@ -867,7 +910,7 @@ router.post('/transfers', async (req, res, next) => {
       SELECT t.*, pr.full_name as assignee_name
       FROM public.tasks t
       LEFT JOIN public.profiles pr ON t.assigned_to = pr.id
-      WHERE t.id = $1 FOR UPDATE;
+      WHERE t.id = $1 FOR UPDATE OF t;
     `, [task_id]);
 
     if (!taskRes.rows.length) {
@@ -954,8 +997,9 @@ router.post('/transfers', async (req, res, next) => {
     let chatMsg = null;
     const cardContent = `🔄 **Task Transfer Request:** "${task.title}"\n**From:** ${sender.full_name || 'Member'}\n**Reason:** ${reason.trim()}\n*Awaiting recipient decision.*`;
     const metadata = {
-      type: 'task_transfer_card',
-      transferId: transfer.id,
+      type: 'task_transfer',
+      transfer_id: transfer.id,
+      transfer: { ...transfer, task: { id: task.id, title: task.title } },
       taskId: task.id,
       taskTitle: task.title,
       fromUserId: from_user_id,
@@ -964,15 +1008,19 @@ router.post('/transfers', async (req, res, next) => {
       reason: reason.trim()
     };
 
-    if (conversation_id) {
+    if (post_to_chat && conversation_id) {
+      // The other person in this conversation is not necessarily the transfer recipient.
       const msgRes = await client.query(`
         INSERT INTO public.direct_messages (
           conversation_id, sender_id, recipient_id, content, metadata
-        ) VALUES ($1, $2, $3, $4, $5)
+        ) VALUES ($1, $2, (
+          SELECT CASE WHEN participant_one_id = $2 THEN participant_two_id ELSE participant_one_id END
+          FROM public.direct_conversations WHERE id = $1
+        ), $3, $4)
         RETURNING *;
-      `, [conversation_id, from_user_id, to_user_id, cardContent, JSON.stringify(metadata)]);
+      `, [conversation_id, from_user_id, cardContent, JSON.stringify(metadata)]);
       chatMsg = msgRes.rows[0];
-    } else if (channel) {
+    } else if (post_to_chat && channel) {
       const msgRes = await client.query(`
         INSERT INTO public.messages (
           sender_id, sender_name, sender_email, sender_role, content, channel, metadata

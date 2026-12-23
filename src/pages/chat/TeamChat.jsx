@@ -15,6 +15,10 @@ import ChatMessageItem from '../../components/chat/ChatMessageItem';
 import ActiveCallBanner from '../../components/call/ActiveCallBanner';
 import CallHistoryModal from '../../components/call/CallHistoryModal';
 import NewChatModal from '../../components/chat/NewChatModal';
+import CreateGroupModal from '../../components/chat/CreateGroupModal';
+import GroupInfoPanel from '../../components/chat/GroupInfoPanel';
+import GroupAvatar from '../../components/chat/GroupAvatar';
+import useChatGroups from '../../hooks/useChatGroups';
 import Avatar from '../../components/common/Avatar';
 import { usersApi } from '../../api/usersApi';
 import { tasksApi } from '../../api/tasksApi';
@@ -33,6 +37,8 @@ import {
   X,
   Shield,
   Users,
+  UsersRound,
+  Info,
   MessageSquare,
   Video,
   Phone,
@@ -126,17 +132,47 @@ export const TeamChat = ({
   const canAccessGeneral = !isAdvisor;
 
   // Chat Mode & Active Target
-  // chatMode: 'channel' | 'direct'
+  // chatMode: 'channel' | 'direct' | 'group'
   const [chatMode, setChatMode] = useState('channel');
   const defaultChannel = isAdvisor ? 'leadership' : (initialChannel || 'general');
   const [activeChannel, setActiveChannel] = useState(defaultChannel);
   const [activeDirectConv, setActiveDirectConv] = useState(null);
+  const [activeGroupId, setActiveGroupId] = useState(null);
 
   // Direct conversations list & modal
   const [directConversations, setDirectConversations] = useState([]);
   const [loadingConversations, setLoadingConversations] = useState(false);
   const loadDirectConversationsRequestRef = useRef(0);
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
+
+  // Group chats
+  const [isCreateGroupOpen, setIsCreateGroupOpen] = useState(false);
+  const [isGroupInfoOpen, setIsGroupInfoOpen] = useState(false);
+  const {
+    groups,
+    status: groupsStatus,
+    membersVersion: groupMembersVersion,
+    reload: reloadGroups,
+    markRead: markGroupRead
+  } = useChatGroups({
+    profileId: profile?.id,
+    activeGroupId: chatMode === 'group' ? activeGroupId : null,
+    onMessage: (msg) => {
+      // The open group shows and announces its own messages.
+      if (msg.sender_id === profile?.id || (chatMode === 'group' && activeGroupId === msg.group_id)) return;
+      const group = groups.find((g) => g.id === msg.group_id);
+      notificationService.notifyChatMessage({
+        senderName: group ? `${msg.sender_name} in ${group.name}` : msg.sender_name,
+        content: msg.content || msg.file_name || 'Sent a message',
+        currentPath: window.location.pathname,
+        messageId: msg.id
+      });
+    }
+  });
+  const activeGroup = useMemo(() => groups.find((g) => g.id === activeGroupId) || null, [groups, activeGroupId]);
+  const isGroupMode = chatMode === 'group' && Boolean(activeGroupId);
+  // Channels and groups share public.messages; this key names the open room for realtime and cross-tab sync.
+  const messageRoomKey = isGroupMode ? `group_${activeGroupId}` : activeChannel;
 
   // Ensure Founding Advisor is locked away from general channel if in channel mode
   useEffect(() => {
@@ -180,6 +216,23 @@ export const TeamChat = ({
     }
   };
 
+  // Replace the optimistic copy, unless Realtime already delivered the stored message.
+  const settleOptimisticMessage = (optId, savedMsg) => {
+    processedMsgIdsRef.current.add(savedMsg.id);
+    setMessages(prev => prev.some(m => m.id === savedMsg.id)
+      ? prev.filter(m => m.id !== optId)
+      : prev.map(m => (m.id === optId ? savedMsg : m)));
+    if (isGroupMode) reloadGroups();
+  };
+
+  // Private files are stored under their chat, where storage rules check its membership.
+  const uploadToActiveChat = (file) => {
+    const folder = isGroupMode
+      ? `groups/${activeGroupId}`
+      : chatMode === 'direct' && activeDirectConv ? `direct/${activeDirectConv.id}` : 'uploads';
+    return chatApi.uploadAttachment(file, { folder });
+  };
+
   const handleSendCollaborationCard = async (previewText, metadata) => {
     setIsAttachMenuOpen(false);
     const senderName = profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Team Member';
@@ -195,7 +248,7 @@ export const TeamChat = ({
       sender_name: senderName,
       sender_email: senderEmail,
       sender_role: senderRole,
-      channel: chatMode === 'channel' ? activeChannel : null,
+      channel: chatMode === 'direct' ? null : (isGroupMode ? 'group' : activeChannel),
       recipient_id: chatMode === 'direct' ? activeDirectConv?.otherParticipant?.id : null,
       metadata,
       created_at: new Date().toISOString(),
@@ -207,7 +260,7 @@ export const TeamChat = ({
     setTimeout(() => scrollToBottom(true, true), 30);
 
     try {
-      if (chatMode === 'channel') {
+      if (chatMode !== 'direct') {
         const newMsg = await chatApi.sendMessage({
           content: previewText,
           senderId,
@@ -215,11 +268,12 @@ export const TeamChat = ({
           senderEmail,
           senderRole,
           channel: activeChannel,
+          groupId: isGroupMode ? activeGroupId : null,
           metadata
         });
-        setMessages(prev => prev.map(m => m.id === optId ? (newMsg || m) : m));
+        settleOptimisticMessage(optId, newMsg);
         try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${activeChannel}`);
+          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
           bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
           bc.close();
         } catch {}
@@ -231,11 +285,12 @@ export const TeamChat = ({
           content: previewText,
           metadata
         });
-        setMessages(prev => prev.map(m => m.id === optId ? (newMsg || m) : m));
+        settleOptimisticMessage(optId, newMsg);
       }
     } catch (err) {
       console.error('Failed to post collaboration card:', err);
       setError(err.message || 'Failed to post collaboration item to chat');
+      setMessages(prev => prev.filter(m => m.id !== optId));
     }
   };
 
@@ -400,6 +455,27 @@ export const TeamChat = ({
     loadDirectConversations();
   }, [loadDirectConversations]);
 
+  // Open a group from its link (?group=<id>) once the group list is known.
+  const groupParam = searchParams.get('group');
+  useEffect(() => {
+    if (!groupParam || groupsStatus !== 'ready') return;
+    if (groups.some(g => g.id === groupParam)) {
+      if (chatMode !== 'group' || activeGroupId !== groupParam) handleSelectGroup(groupParam);
+    } else {
+      setError('This group does not exist or you are not a member of it.');
+      setSearchParams({}, { replace: true });
+    }
+    // Only a new link or the first list load may switch chats; list refreshes must not.
+  }, [groupParam, groupsStatus]);
+
+  // Removed from the open group (by an admin or in another tab): stop showing it.
+  useEffect(() => {
+    if (chatMode !== 'group' || groupsStatus !== 'ready' || activeGroup) return;
+    setIsGroupInfoOpen(false);
+    handleSelectChannel(defaultChannel);
+    setError('You are no longer a participant in that group.');
+  }, [chatMode, groupsStatus, activeGroup]);
+
   // Handle URL query parameters (e.g. ?dm=userId or ?channel=leadership)
   useEffect(() => {
     const dmUserId = searchParams.get('dm');
@@ -415,10 +491,12 @@ export const TeamChat = ({
         setChatMode('channel');
         setActiveChannel('leadership');
         setActiveDirectConv(null);
+        setActiveGroupId(null);
       } else if (channelParam === 'general' && canAccessGeneral) {
         setChatMode('channel');
         setActiveChannel('general');
         setActiveDirectConv(null);
+        setActiveGroupId(null);
       }
     }
   }, [searchParams, profile?.id, usersList, canAccessLeadership, canAccessGeneral]);
@@ -436,6 +514,8 @@ export const TeamChat = ({
         list = await chatApi.getMessages(50, null, activeChannel);
       } else if (chatMode === 'direct' && activeDirectConv) {
         list = await directChatApi.getMessages(activeDirectConv.id, { limit: 50 });
+      } else if (chatMode === 'group' && activeGroupId) {
+        list = await chatApi.getMessages(50, null, 'group', activeGroupId);
       }
 
       // A slower response for a previously selected chat must never replace
@@ -450,24 +530,30 @@ export const TeamChat = ({
         );
       }
 
+      if (chatMode === 'group' && activeGroupId) markGroupRead(activeGroupId);
+
       list.forEach(m => processedMsgIdsRef.current.add(m.id));
       setMessages(list);
       setHasMoreOlder(list.length >= 50);
     } catch (err) {
       if (requestId === loadMessagesRequestRef.current) {
         console.error('Failed to load chat messages:', err);
+        // Never leave the previous chat's messages under this chat's title.
+        setMessages([]);
+        setHasMoreOlder(false);
+        setError('Messages could not be loaded. Check your connection and open the chat again.');
       }
     } finally {
       if (requestId === loadMessagesRequestRef.current) {
         setLoading(false);
       }
     }
-  }, [chatMode, activeChannel, activeDirectConv?.id, profile?.id]);
+  }, [chatMode, activeChannel, activeDirectConv?.id, activeGroupId, profile?.id, markGroupRead]);
 
   useEffect(() => {
     loadOlderRequestRef.current += 1;
     setLoadingOlder(false);
-  }, [chatMode, activeChannel, activeDirectConv?.id]);
+  }, [chatMode, activeChannel, activeDirectConv?.id, activeGroupId]);
 
   const loadOlderMessages = async () => {
     if (loadingOlder || messages.length === 0) return;
@@ -481,6 +567,8 @@ export const TeamChat = ({
         olderList = await chatApi.getMessages(50, oldestDate, activeChannel);
       } else if (chatMode === 'direct' && activeDirectConv) {
         olderList = await directChatApi.getMessages(activeDirectConv.id, { limit: 50, before: oldestDate });
+      } else if (chatMode === 'group' && activeGroupId) {
+        olderList = await chatApi.getMessages(50, oldestDate, 'group', activeGroupId);
       }
 
       if (requestId !== loadOlderRequestRef.current) return;
@@ -517,7 +605,7 @@ export const TeamChat = ({
       isTyping,
       time: Date.now(),
       mode: chatMode,
-      targetId: chatMode === 'channel' ? activeChannel : activeDirectConv?.id
+      targetId: chatMode === 'direct' ? activeDirectConv?.id : messageRoomKey
     };
 
     if (realtimeChannelRef.current) {
@@ -533,14 +621,14 @@ export const TeamChat = ({
         typingBcRef.current.postMessage(payload);
       } catch {}
     }
-  }, [profile, user, chatMode, activeChannel, activeDirectConv?.id]);
+  }, [profile, user, chatMode, messageRoomKey, activeDirectConv?.id]);
 
   const handleTypingSignal = useCallback((payload) => {
     if (!payload?.email) return;
     const myEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
     if (payload.email.toLowerCase() === myEmail) return;
 
-    const currentTarget = chatMode === 'channel' ? activeChannel : activeDirectConv?.id;
+    const currentTarget = chatMode === 'direct' ? activeDirectConv?.id : messageRoomKey;
     if (payload.targetId !== currentTarget) return;
 
     setTypingUsers(prev => {
@@ -552,7 +640,7 @@ export const TeamChat = ({
       }
       return updated;
     });
-  }, [profile?.email, user?.email, chatMode, activeChannel, activeDirectConv?.id]);
+  }, [profile?.email, user?.email, chatMode, messageRoomKey, activeDirectConv?.id]);
 
   const handleInputChange = (val) => {
     setInputValue(val);
@@ -601,6 +689,7 @@ export const TeamChat = ({
     setChatMode('channel');
     setActiveChannel(channelId);
     setActiveDirectConv(null);
+    setActiveGroupId(null);
     setIsMobileChatOpen(true);
     setInputValue('');
     setError('');
@@ -608,8 +697,25 @@ export const TeamChat = ({
     setSearchParams(channelId === 'leadership' ? { channel: 'leadership' } : {});
   };
 
+  const handleSelectGroup = (groupId) => {
+    setChatMode('group');
+    setActiveGroupId(groupId);
+    setActiveDirectConv(null);
+    setIsMobileChatOpen(true);
+    setInputValue('');
+    setError('');
+    removeAttachment();
+    setSearchParams({ group: groupId });
+  };
+
+  const handleGroupCreated = async (groupId) => {
+    await reloadGroups();
+    handleSelectGroup(groupId);
+  };
+
   const handleSelectDirectConversation = async (conv) => {
     setChatMode('direct');
+    setActiveGroupId(null);
     setActiveDirectConv(conv);
     setIsMobileChatOpen(true);
     setInputValue('');
@@ -665,6 +771,7 @@ export const TeamChat = ({
 
     const handleVisibilityChange = () => {
       notificationService.setForegroundState(!document.hidden);
+      if (!document.hidden && isGroupMode) markGroupRead(activeGroupId);
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -676,17 +783,22 @@ export const TeamChat = ({
     let typingBc = null;
 
     if (supabase) {
-      // 1. Channel Realtime Subscription (when in channel mode)
-      if (chatMode === 'channel') {
+      // 1. Channel and group messages (same table). RLS decides which rows reach this client.
+      if (chatMode === 'channel' || isGroupMode) {
+        const roomFilter = isGroupMode ? `group_id=eq.${activeGroupId}` : `channel=eq.${activeChannel}`;
+        const isInRoom = (msg) => (isGroupMode
+          ? msg.group_id === activeGroupId
+          : !msg.group_id && (msg.channel || 'general') === activeChannel);
+
         rtChannel = supabase
-          .channel(`realtime-chat-${activeChannel}`)
+          .channel(`realtime-chat-${messageRoomKey}`)
           .on(
             'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'messages' },
+            { event: 'INSERT', schema: 'public', table: 'messages', filter: roomFilter },
             (payload) => {
               if (payload.new) {
                 const newMsg = payload.new;
-                if ((newMsg.channel || 'general') !== activeChannel) return;
+                if (!isInRoom(newMsg)) return;
                 if (processedMsgIdsRef.current.has(newMsg.id)) return;
                 processedMsgIdsRef.current.add(newMsg.id);
                 newlyArrivedIdsRef.current.add(newMsg.id);
@@ -703,6 +815,7 @@ export const TeamChat = ({
                   return [...prev, newMsg];
                 });
                 setTimeout(() => scrollToBottom(true, false), 40);
+                if (isGroupMode && !document.hidden && newMsg.sender_id !== profile?.id) markGroupRead(activeGroupId);
 
                 const myEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
                 if (newMsg.sender_email && myEmail && newMsg.sender_email.toLowerCase() !== myEmail) {
@@ -718,11 +831,11 @@ export const TeamChat = ({
           )
           .on(
             'postgres_changes',
-            { event: 'UPDATE', schema: 'public', table: 'messages' },
+            { event: 'UPDATE', schema: 'public', table: 'messages', filter: roomFilter },
             (payload) => {
               if (payload.new) {
                 const updatedMsg = payload.new;
-                if ((updatedMsg.channel || 'general') !== activeChannel) return;
+                if (!isInRoom(updatedMsg)) return;
                 setMessages(prev => prev.map(m => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)));
               }
             }
@@ -738,7 +851,7 @@ export const TeamChat = ({
             }
           )
           .on('broadcast', { event: 'typing' }, ({ payload }) => {
-            if (payload?.targetId === activeChannel) {
+            if (payload?.targetId === messageRoomKey) {
               handleTypingSignal(payload);
             }
           })
@@ -747,11 +860,11 @@ export const TeamChat = ({
         realtimeChannelRef.current = rtChannel;
 
         try {
-          bc = new BroadcastChannel(`teamsync_chat_channel_${activeChannel}`);
+          bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
           bc.onmessage = (event) => {
             if (event.data?.type === 'NEW_MESSAGE' && event.data.message) {
               const msg = event.data.message;
-              if ((msg.channel || 'general') !== activeChannel) return;
+              if (!isInRoom(msg)) return;
               if (processedMsgIdsRef.current.has(msg.id)) return;
               processedMsgIdsRef.current.add(msg.id);
               newlyArrivedIdsRef.current.add(msg.id);
@@ -761,13 +874,15 @@ export const TeamChat = ({
                 return [...prev, msg];
               });
               setTimeout(() => scrollToBottom(true, false), 40);
+            } else if (event.data?.type === 'DELETE_MESSAGE') {
+              setMessages(prev => prev.filter(m => m.id !== event.data.id));
             }
           };
 
-          typingBc = new BroadcastChannel(`teamsync_typing_channel_${activeChannel}`);
+          typingBc = new BroadcastChannel(`teamsync_typing_channel_${messageRoomKey}`);
           typingBcRef.current = typingBc;
           typingBc.onmessage = (event) => {
-            if (event.data && event.data.targetId === activeChannel) {
+            if (event.data && event.data.targetId === messageRoomKey) {
               handleTypingSignal(event.data);
             }
           };
@@ -846,10 +961,10 @@ export const TeamChat = ({
           .on(
             'postgres_changes',
             {
+              // Delete events carry only the primary key, so a conversation filter would drop them all.
               event: 'DELETE',
               schema: 'public',
-              table: 'direct_messages',
-              filter: `conversation_id=eq.${activeDirectConv.id}`
+              table: 'direct_messages'
             },
             (payload) => {
               if (payload.old?.id) {
@@ -913,6 +1028,7 @@ export const TeamChat = ({
       unsubBroadcast();
       notificationService.setForegroundState(false);
     };
+    // Switching groups re-runs this through loadMessages and handleTypingSignal, which depend on the group.
   }, [
     chatMode,
     activeChannel,
@@ -1030,7 +1146,7 @@ export const TeamChat = ({
     if (!loading) {
       scrollToBottom(false, true);
     }
-  }, [loading, chatMode, activeChannel, activeDirectConv?.id, scrollToBottom]);
+  }, [loading, chatMode, activeChannel, activeDirectConv?.id, activeGroupId, scrollToBottom]);
 
   // File Upload Handlers
   const handleFileSelect = (e, fileTypeHint = 'document') => {
@@ -1145,11 +1261,11 @@ export const TeamChat = ({
     try {
       let attachmentData = null;
       if (fileToSend) {
-        attachmentData = await chatApi.uploadAttachment(fileToSend);
+        attachmentData = await uploadToActiveChat(fileToSend);
       }
 
       let newMsg = null;
-      if (chatMode === 'channel') {
+      if (chatMode !== 'direct') {
         newMsg = await chatApi.sendMessage({
           content,
           senderId,
@@ -1157,11 +1273,12 @@ export const TeamChat = ({
           senderEmail,
           senderRole,
           attachment: attachmentData,
-          channel: activeChannel
+          channel: activeChannel,
+          groupId: isGroupMode ? activeGroupId : null
         });
 
         try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${activeChannel}`);
+          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
           bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
           bc.close();
         } catch {}
@@ -1190,12 +1307,12 @@ export const TeamChat = ({
 
       if (newMsg) {
         newlyArrivedIdsRef.current.add(newMsg.id);
-        setMessages(prev => prev.map(m => m.id === optId ? newMsg : m));
-        processedMsgIdsRef.current.add(newMsg.id);
+        settleOptimisticMessage(optId, newMsg);
       }
     } catch (err) {
       console.error('Error sending message:', err);
       setError(err.message || 'Failed to send message. Please try again.');
+      setInputValue(prev => prev || content);
       setMessages(prev => prev.filter(m => m.id !== optId));
     } finally {
       setSending(false);
@@ -1238,10 +1355,10 @@ export const TeamChat = ({
 
     try {
       const audioFile = new File([audioBlob], `voice_note_${Date.now()}.webm`, { type: 'audio/webm' });
-      const attachmentData = await chatApi.uploadAttachment(audioFile);
+      const attachmentData = await uploadToActiveChat(audioFile);
 
       let newMsg = null;
-      if (chatMode === 'channel') {
+      if (chatMode !== 'direct') {
         newMsg = await chatApi.sendMessage({
           content: `Voice message (${Math.round(duration)}s)`,
           senderId,
@@ -1249,11 +1366,12 @@ export const TeamChat = ({
           senderEmail,
           senderRole,
           attachment: attachmentData,
-          channel: activeChannel
+          channel: activeChannel,
+          groupId: isGroupMode ? activeGroupId : null
         });
 
         try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${activeChannel}`);
+          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
           bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
           bc.close();
         } catch {}
@@ -1281,8 +1399,7 @@ export const TeamChat = ({
 
       if (newMsg) {
         newlyArrivedIdsRef.current.add(newMsg.id);
-        setMessages(prev => prev.map(m => m.id === optId ? newMsg : m));
-        processedMsgIdsRef.current.add(newMsg.id);
+        settleOptimisticMessage(optId, newMsg);
       }
     } catch (err) {
       console.error('Failed to send voice note:', err);
@@ -1305,28 +1422,29 @@ export const TeamChat = ({
 
   const handleDeleteMessage = useCallback(async (msgId) => {
     try {
-      if (chatMode === 'channel') {
+      if (chatMode !== 'direct') {
         await chatApi.deleteMessage(msgId);
         setMessages(prev => prev.filter(m => m.id !== msgId));
         try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${activeChannel}`);
+          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
           bc.postMessage({ type: 'DELETE_MESSAGE', id: msgId });
           bc.close();
         } catch {}
-      } else if (chatMode === 'direct') {
+      } else {
         await directChatApi.deleteMessage(msgId, profile?.id);
         setMessages(prev => prev.filter(m => m.id !== msgId));
       }
     } catch (err) {
       console.error('Failed to delete message:', err);
+      setError(err.message || 'The message could not be deleted.');
     }
-  }, [chatMode, activeChannel, profile?.id]);
+  }, [chatMode, messageRoomKey, profile?.id]);
 
   const handleStartCall = async (callType = 'video') => {
     try {
       const roomId = chatMode === 'direct'
         ? `dm_${activeDirectConv.id}`
-        : activeChannel;
+        : messageRoomKey;
 
       // If call is already active in this room, join session
       if (ongoingCall && ongoingCall.room_id === roomId && ongoingCall.status === 'ongoing') {
@@ -1336,7 +1454,9 @@ export const TeamChat = ({
 
       const roomTitle = chatMode === 'direct'
         ? `Call with ${activeDirectConv.otherParticipant.full_name}`
-        : (activeChannel === 'leadership' ? 'Leadership Council' : (initialTitle || 'Team Chat'));
+        : isGroupMode
+          ? activeGroup?.name || 'Group call'
+          : (activeChannel === 'leadership' ? 'Leadership Council' : (initialTitle || 'Team Chat'));
 
       await startCall(callType, roomId, roomTitle);
     } catch (err) {
@@ -1369,20 +1489,38 @@ export const TeamChat = ({
     });
   }, [directConversations, chatSearchQuery]);
 
+  const filteredGroups = useMemo(() => {
+    const q = chatSearchQuery.trim().toLowerCase();
+    if (!q) return groups;
+    return groups.filter(g => `${g.name} ${g.description} ${g.last_message_preview}`.toLowerCase().includes(q));
+  }, [groups, chatSearchQuery]);
+
+  const getGroupPreview = (group) => {
+    if (!group.last_message_preview) return `${group.member_count} participants`;
+    const sender = group.last_message_sender_id === profile?.id
+      ? 'You'
+      : usersMap[group.last_message_sender_id]?.full_name?.split(' ')[0];
+    return sender ? `${sender}: ${group.last_message_preview}` : group.last_message_preview;
+  };
+
   // Active Chat Titles & Presence
   const isDirectMode = chatMode === 'direct' && Boolean(activeDirectConv);
-  const isLeadershipActive = !isDirectMode && activeChannel === 'leadership';
+  const isLeadershipActive = chatMode === 'channel' && activeChannel === 'leadership';
 
   const otherPerson = activeDirectConv?.otherParticipant;
   const isOtherOnline = otherPerson ? (isUserOnline(otherPerson.id) || isUserOnline(otherPerson.email)) : false;
 
   const currentChatTitle = isDirectMode
     ? (otherPerson?.full_name || 'Team Member')
-    : (isLeadershipActive ? 'Leadership Council' : 'Team Chat');
+    : isGroupMode
+      ? (activeGroup?.name || 'Group')
+      : (isLeadershipActive ? 'Leadership Council' : 'Team Chat');
 
   const currentChatSubtitle = isDirectMode
     ? (isOtherOnline ? 'Active Now • Online' : 'Offline')
-    : (isLeadershipActive ? '' : `Company HQ • All Members • ${onlineCount} online`);
+    : isGroupMode
+      ? `${activeGroup?.member_count || 0} participants${activeGroup?.description ? ` • ${activeGroup.description}` : ''}`
+      : (isLeadershipActive ? '' : `Company HQ • All Members • ${onlineCount} online`);
 
   const getRoleBadge = (role) => {
     switch (role) {
@@ -1457,7 +1595,6 @@ export const TeamChat = ({
               />
               <div className="min-w-0">
                 <h2 className="text-base font-bold text-white tracking-tight truncate">Chats</h2>
-                <p className="text-[11px] text-neutral-400 truncate">Channels & Direct Messages</p>
               </div>
             </div>
             <div className="flex items-center gap-1.5 shrink-0">
@@ -1468,7 +1605,17 @@ export const TeamChat = ({
                 title="Start New Direct Message"
               >
                 <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline text-[11px]">New</span>
+                <span className="text-[11px]">Chat</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCreateGroupOpen(true)}
+                disabled={groupsStatus === 'unavailable'}
+                className="p-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 border border-violet-500 transition cursor-pointer flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                title={groupsStatus === 'unavailable' ? 'Group chat needs a database update first' : 'Create a group'}
+              >
+                <Plus className="w-4 h-4" />
+                <span>New Group</span>
               </button>
 
               <button
@@ -1551,7 +1698,74 @@ export const TeamChat = ({
               )}
             </div>
 
-            {/* 2. DIRECT MESSAGES SECTION */}
+            {/* 2. GROUPS SECTION */}
+            <section className="space-y-1" aria-label="Groups">
+              <div className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                Groups {groups.length > 0 && `(${groups.length})`}
+              </div>
+
+              {groupsStatus === 'loading' && (
+                <div className="space-y-1" role="status" aria-label="Loading groups">
+                  {[0, 1].map(i => <div key={i} className="h-14 rounded-2xl bg-neutral-900/60 animate-pulse" />)}
+                </div>
+              )}
+              {groupsStatus === 'unavailable' && (
+                <p className="px-3 py-2 text-[11px] leading-relaxed text-neutral-500">
+                  Group chat will appear here once the workspace database has been updated.
+                </p>
+              )}
+              {groupsStatus === 'error' && (
+                <div className="px-3 py-2 text-[11px] text-red-300">
+                  Groups could not be loaded.{' '}
+                  <button type="button" onClick={reloadGroups} className="font-semibold underline cursor-pointer">Try again</button>
+                </div>
+              )}
+              {groupsStatus === 'ready' && filteredGroups.length === 0 && (
+                <div className="p-4 my-1 space-y-2 rounded-xl bg-neutral-900/30 border border-neutral-800/60 text-center">
+                  <UsersRound className="w-5 h-5 mx-auto text-neutral-600" />
+                  <p className="text-[11px] text-neutral-400">{chatSearchQuery ? 'No matching groups' : 'No groups yet'}</p>
+                  {!chatSearchQuery && (
+                    <button type="button" onClick={() => setIsCreateGroupOpen(true)} className="px-3 py-1 rounded-lg bg-violet-600/20 text-violet-300 hover:bg-violet-600/30 text-[11px] font-semibold border border-violet-500/30 transition cursor-pointer">
+                      Create a group
+                    </button>
+                  )}
+                </div>
+              )}
+              {filteredGroups.map(group => {
+                const isSelected = isGroupMode && activeGroupId === group.id;
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    onClick={() => handleSelectGroup(group.id)}
+                    aria-current={isSelected ? 'true' : undefined}
+                    className={`w-full p-2.5 rounded-2xl flex items-center gap-3 transition-all duration-200 text-left cursor-pointer ${
+                      isSelected
+                        ? 'bg-neutral-900 border border-violet-500/50 text-white shadow-md'
+                        : 'hover:bg-neutral-900/50 text-neutral-300 border border-transparent'
+                    }`}
+                  >
+                    <GroupAvatar src={group.avatar_url} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-bold text-white truncate">{group.name}</span>
+                        <span className="text-[10px] text-neutral-500 shrink-0 font-mono">{formatConversationTime(group.last_message_at)}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 mt-0.5">
+                        <p className="text-[11px] text-neutral-400 truncate">{getGroupPreview(group)}</p>
+                        {group.unread_count > 0 && (
+                          <span className="px-1.5 rounded-full text-[10px] font-bold bg-violet-600 text-white shrink-0" aria-label={`${group.unread_count} unread`}>
+                            {group.unread_count > 99 ? '99+' : group.unread_count}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </section>
+
+            {/* 3. DIRECT MESSAGES SECTION */}
             <div className="space-y-1">
               <div className="flex items-center justify-between px-3 pt-2 pb-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
@@ -1681,6 +1895,8 @@ export const TeamChat = ({
                 showStatus={true}
                 status={isOtherOnline ? 'online' : 'offline'}
               />
+            ) : isGroupMode ? (
+              <GroupAvatar src={activeGroup?.avatar_url} />
             ) : (
               <div className="relative shrink-0">
                 <div
@@ -1713,6 +1929,10 @@ export const TeamChat = ({
                   >
                     {getRoleLabel(otherPerson?.role)}
                   </span>
+                ) : isGroupMode ? (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-violet-950/60 border border-violet-800 text-violet-300">
+                    Group
+                  </span>
                 ) : !isLeadershipActive ? (
                   <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-neutral-900 border border-neutral-800 text-neutral-300 animate-fadeIn">
                     #general
@@ -1729,6 +1949,18 @@ export const TeamChat = ({
 
           {/* Call Launcher Actions */}
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            {isGroupMode && activeGroup && (
+              <button
+                type="button"
+                onClick={() => setIsGroupInfoOpen(true)}
+                className="p-2 sm:px-3 sm:py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700/80 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-sm hover:border-violet-500/50"
+                title="Group details and participants"
+                aria-label="Group details and participants"
+              >
+                <Info className="w-4 h-4 text-violet-300" />
+                <span className="hidden xl:inline">Details</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleStartCall('video')}
@@ -1736,7 +1968,7 @@ export const TeamChat = ({
               title={isDirectMode ? 'Start 1-to-1 Video Call' : 'Start Group Video Call'}
             >
               <Video className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Video Call</span>
+              <span className="hidden xl:inline">Video Call</span>
             </button>
 
             <button
@@ -1746,7 +1978,7 @@ export const TeamChat = ({
               title={isDirectMode ? 'Start 1-to-1 Voice Call' : 'Start Group Voice Call'}
             >
               <Phone className="w-4 h-4 text-emerald-400" />
-              <span className="hidden sm:inline">Voice Call</span>
+              <span className="hidden xl:inline">Voice Call</span>
             </button>
 
             <button
@@ -1809,6 +2041,8 @@ export const TeamChat = ({
               <div className="w-14 h-14 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-500 shadow-inner">
                 {isDirectMode ? (
                   <MessageSquare className="w-7 h-7 text-blue-400/80" />
+                ) : isGroupMode ? (
+                  <UsersRound className="w-7 h-7 text-violet-400/80" />
                 ) : isLeadershipActive ? (
                   <Shield className="w-7 h-7 text-amber-400/80" />
                 ) : (
@@ -1822,7 +2056,9 @@ export const TeamChat = ({
               </h3>
               <p className="text-xs text-neutral-400 max-w-sm">
                 {isDirectMode
-                  ? `This is the direct, end-to-end private conversation between you and ${otherPerson?.full_name || 'this member'}. Messages sent here are strictly confidential.`
+                  ? `Only you and ${otherPerson?.full_name || 'this member'} can see this conversation in TeamSync.`
+                  : isGroupMode
+                  ? 'Say hello to the group. Only its participants can see these messages.'
                   : isLeadershipActive
                   ? 'Start the leadership conversation.'
                   : 'Start the conversation with your team. Share updates, attachments, or voice notes.'}
@@ -1842,7 +2078,10 @@ export const TeamChat = ({
                 ? (isUserOnline(msg.sender_id) || isUserOnline(msg.sender_email))
                 : false;
 
-              const canDelete = isFounder || isSelf;
+              // Same rules as the database: authors, the Founder in channels, group admins in groups.
+              const canDelete = isSelf || (isGroupMode
+                ? ['OWNER', 'ADMIN'].includes(activeGroup?.my_role)
+                : !isDirectMode && isFounder);
               const isNew = newlyArrivedIdsRef.current.has(msg.id) || Boolean(msg.isOptimistic);
 
               const prevMsg = index > 0 ? messages[index - 1] : null;
@@ -2171,6 +2410,8 @@ export const TeamChat = ({
                   placeholder={
                     isDirectMode
                       ? `Message ${otherPerson?.full_name?.split(' ')[0] || 'member'} privately...`
+                      : isGroupMode
+                      ? `Message ${activeGroup?.name || 'the group'}...`
                       : 'Type a message...'
                   }
                   disabled={sending}
@@ -2216,9 +2457,32 @@ export const TeamChat = ({
         currentUserId={profile?.id}
       />
 
+      <CreateGroupModal
+        isOpen={isCreateGroupOpen}
+        onClose={() => setIsCreateGroupOpen(false)}
+        onCreated={handleGroupCreated}
+        members={usersList}
+        currentUserId={profile?.id}
+      />
+
+      <GroupInfoPanel
+        isOpen={isGroupInfoOpen && isGroupMode}
+        onClose={() => setIsGroupInfoOpen(false)}
+        group={activeGroup}
+        currentUserId={profile?.id}
+        users={usersList}
+        membersVersion={groupMembersVersion}
+        onChanged={reloadGroups}
+        onLeft={() => {
+          setIsGroupInfoOpen(false);
+          handleSelectChannel(defaultChannel);
+          reloadGroups();
+        }}
+      />
+
       {/* Past Call History Modal */}
       <CallHistoryModal
-        roomId={chatMode === 'direct' ? `dm_${activeDirectConv?.id}` : activeChannel}
+        roomId={chatMode === 'direct' ? `dm_${activeDirectConv?.id}` : messageRoomKey}
         isOpen={isHistoryModalOpen}
         onClose={() => setIsHistoryModalOpen(false)}
       />
@@ -2229,6 +2493,7 @@ export const TeamChat = ({
         onClose={() => setIsPollModalOpen(false)}
         channel={chatMode === 'channel' ? activeChannel : null}
         conversationId={chatMode === 'direct' ? activeDirectConv?.id : null}
+        groupId={isGroupMode ? activeGroupId : null}
         currentUserId={profile?.id || user?.id}
         onPollCreated={handlePollCreated}
       />

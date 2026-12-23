@@ -21,14 +21,7 @@ export const ActiveAttendanceBanner = () => {
     }
   }, []);
 
-  useEffect(() => {
-    if (!isExpected) return undefined;
-    refresh();
-    // Phones drop live updates while the app is in the background.
-    const refreshWhenVisible = () => document.visibilityState === 'visible' && refresh();
-    document.addEventListener('visibilitychange', refreshWhenVisible);
-    return () => document.removeEventListener('visibilitychange', refreshWhenVisible);
-  }, [isExpected, refresh]);
+  useEffect(() => { if (isExpected) refresh(); }, [isExpected, refresh]);
   useRealtime('meeting_attendance', refresh, { enabled: isExpected });
 
   const { seconds, label } = useCountdown(session?.secondsLeft ?? 0, session?.id, () => {

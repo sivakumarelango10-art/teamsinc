@@ -5,11 +5,9 @@ const send = (method, path, body) => apiRequest(`/meetings${path}`, { method, bo
 
 /** Meetings, invitations and their notifications. The server only returns meetings the user may see. */
 export const meetingsApi = {
-  getMeetings: async () => (await apiRequest('/meetings')).meetings,
+  /** { meetings, stats, notifications } */
+  getHub: () => apiRequest(`/meetings/hub?${new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`),
   getMeetingById: async (id) => (await apiRequest(`/meetings/${id}`)).meeting,
-  getMeetingStats: async () => (
-    await apiRequest(`/meetings/stats?${new URLSearchParams({ timezone: Intl.DateTimeFormat().resolvedOptions().timeZone })}`)
-  ).stats,
   checkOverlap: (startTime, endTime) => apiRequest(`/meetings/overlap?${new URLSearchParams({ startTime, endTime })}`),
 
   createMeeting: async (meeting) => (await send('POST', '', meeting)).meeting,
@@ -22,6 +20,5 @@ export const meetingsApi = {
   },
   respondToInvitation: async (id, status) => (await send('POST', `/${id}/respond`, { status })).meeting,
 
-  getNotifications: async () => (await apiRequest('/meetings/notifications')).notifications,
   markNotificationAsRead: (id) => send('PATCH', `/notifications/${id}/read`)
 };

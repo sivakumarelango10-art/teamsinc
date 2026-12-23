@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   Calendar,
   Clock,
@@ -29,9 +29,9 @@ import Avatar from '../../components/common/Avatar';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { StartDiscussionModal } from '../../components/meetings/StartDiscussionModal';
 import PersonLink from '../../components/common/PersonLink';
-import { showError } from '../../utils/notices';
+import { describeError, showError } from '../../utils/notices';
 import { toDayString } from '../../utils/projectMetrics';
-import { formatMeetingTime, getMeetingTypeLabel, MEETING_TYPES } from '../../utils/meetings';
+import { formatMeetingTime, getMeetingTypeLabel, MEETING_TYPES, msUntilStatusChange } from '../../utils/meetings';
 
 const MeetingHub = () => {
   const { isFounder, isAdmin } = useAuth();
@@ -62,6 +62,8 @@ const MeetingHub = () => {
   const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState('');
+  const latestLoad = useRef(0);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -87,26 +89,24 @@ const MeetingHub = () => {
       .catch((err) => showError(err, 'The departments could not be loaded.'));
   }, []);
 
-  // Primary loader for meetings and stats
-  const loadData = useCallback(async (isSilent = false) => {
-    if (!isSilent) setLoading(true);
-    else setRefreshing(true);
-
+  // Only the newest answer counts: an older one can arrive later. What is on the page stays when loading fails.
+  const loadData = useCallback(async () => {
+    const load = ++latestLoad.current;
+    setRefreshing(true);
     try {
-      const [meetingsRes, statsRes, notifRes] = await Promise.all([
-        meetingsApi.getMeetings(),
-        meetingsApi.getMeetingStats(),
-        meetingsApi.getNotifications()
-      ]);
-
-      setMeetings(meetingsRes);
-      setStats(statsRes);
-      setNotifications(notifRes);
+      const hub = await meetingsApi.getHub();
+      if (load !== latestLoad.current) return;
+      setMeetings(hub.meetings);
+      setStats(hub.stats);
+      setNotifications(hub.notifications);
+      setLoadError('');
     } catch (err) {
-      showError(err, 'The meetings could not be loaded.');
+      if (load === latestLoad.current) setLoadError(describeError(err, 'The meetings could not be loaded.'));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (load === latestLoad.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
   }, []);
 
@@ -115,15 +115,15 @@ const MeetingHub = () => {
     loadData();
   }, [loadData]);
 
-  // Ultra-Realtime Subscription: Listen on meetings, participants, notifications
-  useRealtime(
-    ['meetings', 'meeting_participants', 'meeting_notifications'],
-    () => {
-      // Automatic non-blocking refresh when database changes occur
-      loadData(true);
-    },
-    { debounceMs: 250 }
-  );
+  useRealtime(['meetings', 'meeting_participants', 'meeting_notifications'], loadData, { debounceMs: 250 });
+
+  // A meeting starts and ends without any change in the database.
+  useEffect(() => {
+    const wait = msUntilStatusChange(meetings);
+    if (wait === null) return undefined;
+    const timer = setTimeout(loadData, Math.min(wait + 500, 2 ** 31 - 1));
+    return () => clearTimeout(timer);
+  }, [meetings, loadData]);
 
   const handleCopy = async (id, link) => {
     try {
@@ -280,8 +280,9 @@ const MeetingHub = () => {
           {/* Refresh Button */}
           <button
             type="button"
-            onClick={() => loadData(true)}
+            onClick={loadData}
             disabled={refreshing}
+            aria-label="Refresh meetings"
             className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition"
             title="Refresh Meetings"
           >
@@ -551,8 +552,15 @@ const MeetingHub = () => {
         )}
       </div>
 
+      {loadError && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
+          <span>{loadError}{meetings.length > 0 && ' You are looking at the last loaded meetings.'}</span>
+          <button type="button" onClick={loadData} disabled={refreshing} className="rounded-xl border border-neutral-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50">Try again</button>
+        </div>
+      )}
+
       {/* ================= CONTENT VIEWS ================= */}
-      {loading ? (
+      {loadError && !meetings.length && !['my-attendance', 'attendance-reports'].includes(activeTab) ? null : loading ? (
         <div className="py-20 flex justify-center">
           <LoadingSpinner text="Synchronizing Meeting Hub..." size="medium" />
         </div>
@@ -716,7 +724,7 @@ const MeetingHub = () => {
       )}
 
       {/* ================= MODALS ================= */}
-      {isCreateModalOpen && <MeetingFormModal departments={departmentsList} onClose={() => setIsCreateModalOpen(false)} onSaved={() => loadData(true)} />}
+      {isCreateModalOpen && <MeetingFormModal departments={departmentsList} onClose={() => setIsCreateModalOpen(false)} onSaved={loadData} />}
 
       {isStartingDiscussion && (
         <StartDiscussionModal
@@ -724,7 +732,7 @@ const MeetingHub = () => {
           onClose={() => setIsStartingDiscussion(false)}
           onStarted={(meetingId) => {
             setIsStartingDiscussion(false);
-            loadData(true);
+            loadData();
             openAttendance(meetingId);
           }}
         />
@@ -739,7 +747,7 @@ const MeetingHub = () => {
           canManage={isFounderOrAdmin}
           onClose={() => setSelectedMeeting(null)}
           onChanged={() => {
-            loadData(true);
+            loadData();
             setSelectedMeeting(null);
           }}
         />

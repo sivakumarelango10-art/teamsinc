@@ -15,6 +15,16 @@ export const getMeetingTypeLabel = (type) => MEETING_TYPES.find(({ value }) => v
 /** Older meetings are stored without the "_ONLY" ending. */
 export const getAudienceLabel = (visibility) => AUDIENCES[visibility.replace('_ONLY', '')] || inWords(visibility);
 
+const STARTING_SOON_MS = 15 * 60 * 1000;
+/** Milliseconds until a meeting starts soon, starts or ends, which changes its status without a change in the database. */
+export function msUntilStatusChange(meetings, now = Date.now()) {
+  const moments = meetings.filter(({ status }) => status === 'SCHEDULED').flatMap(({ startTime, endTime }) => {
+    const start = Date.parse(startTime);
+    return [start - STARTING_SOON_MS, start, Date.parse(endTime)];
+  }).filter((moment) => moment > now);
+  return moments.length ? Math.min(...moments) - now : null;
+}
+
 const TIME = { hour: '2-digit', minute: '2-digit' };
 export const formatMeetingTime = ({ startTime, endTime }) =>
   `${new Date(startTime).toLocaleTimeString([], TIME)} - ${new Date(endTime).toLocaleTimeString([], TIME)}`;

@@ -13,6 +13,14 @@ function requireFounderOrAdmin(req, res, next) {
 router.use(requireUserAuth);
 
 // The named paths come before /:id.
+/** Everything the Meeting Hub shows, in one request. */
+router.get('/hub', async (req, res) => {
+  const [list, stats, notifications] = await Promise.all([
+    meetings.listMeetings(req.user), meetings.getMeetingStats(req.user, req.query.timezone), meetings.listNotifications(req.user)
+  ]);
+  res.json({ success: true, meetings: list, stats, notifications });
+});
+
 router.get('/stats', async (req, res) => {
   res.json({ success: true, stats: await meetings.getMeetingStats(req.user, req.query.timezone) });
 });

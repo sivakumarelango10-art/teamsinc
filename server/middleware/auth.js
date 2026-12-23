@@ -30,6 +30,17 @@ async function verifySupabaseSession(req) {
   const anonKey = (getServerEnv('SUPABASE_ANON_KEY') || getServerEnv('VITE_SUPABASE_ANON_KEY')).trim();
   if (!supabaseUrl || !anonKey) throw authError(503, 'Authentication is not configured on the server.');
 
+  let claims;
+  try {
+    const parts = token.split('.');
+    claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
+  } catch { claims = null; }
+  // Looked up while Supabase checks the session, to save a round trip. Used only if the check confirms this person.
+  const profileLookup = UUID_REGEX.test(claims?.sub)
+    ? query('SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1', [claims.sub])
+    : Promise.resolve({ rows: [] });
+  profileLookup.catch(() => {}); // awaited below, unless the session is refused first
+
   let authResponse;
   try {
     authResponse = await fetch(supabaseUrl + '/auth/v1/user', {
@@ -47,22 +58,13 @@ async function verifySupabaseSession(req) {
   const authUser = await authResponse.json();
   if (!authUser?.id || !UUID_REGEX.test(authUser.id)) throw authError(401, 'Supabase did not return a valid authenticated user.');
 
-  let claims;
-  try {
-    const parts = token.split('.');
-    claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
-  } catch { claims = null; }
   const now = Math.floor(Date.now() / 1000);
   if (!claims || claims.sub !== authUser.id || !Number.isFinite(Number(claims.exp)) || Number(claims.exp) <= now ||
       (Number.isFinite(Number(claims.iat)) && Number(claims.iat) > now + 60)) {
     throw authError(401, 'The authenticated session claims are invalid.');
   }
 
-  const profileResult = await query(
-    'SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1',
-    [authUser.id]
-  );
-  const profile = profileResult.rows[0];
+  const { rows: [profile] } = await profileLookup;
   if (!profile) throw authError(403, 'Your authenticated account is not linked to a TeamSync profile.');
   if (!profile.is_active) throw authError(403, 'Your TeamSync account is inactive.');
 

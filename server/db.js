@@ -52,7 +52,15 @@ export function getDatabaseSslConfig(connStr) {
   };
 }
 
-const connectionString = cleanString(getServerEnv('DIRECT_URL')) || cleanString(getServerEnv('DATABASE_URL')) || '';
+/**
+ * Vercel runs many short-lived servers. The session pooler (port 5432) keeps a database connection for each of
+ * them and refuses new ones when they run out; the transaction pooler (port 6543) shares a few between all.
+ */
+export const serverlessConnection = (url, isServerless) => (isServerless ? url.replace(/(\.pooler\.supabase\.com):5432(?=\/|$)/, '$1:6543') : url);
+
+const connectionString = serverlessConnection(
+  cleanString(getServerEnv('DIRECT_URL')) || cleanString(getServerEnv('DATABASE_URL')) || '', Boolean(process.env.VERCEL)
+);
 
 if (!connectionString) {
   // No hardcoded fallback — a missing connection string is a deployment misconfiguration
@@ -62,7 +70,7 @@ if (!connectionString) {
 const defaultPool = new Pool({
   connectionString,
   ssl: getDatabaseSslConfig(connectionString),
-  max: process.env.VERCEL ? 3 : 10,
+  max: process.env.VERCEL ? 5 : 10,
   idleTimeoutMillis: 30000,
   connectionTimeoutMillis: 10000,
 });
@@ -94,15 +102,19 @@ export const query = (text, params) => activePool.query(text, params);
 /** Runs `run(client)` in one transaction: everything it writes is saved, or nothing is. */
 export async function transaction(run) {
   const client = await activePool.connect();
+  let broken; // a connection that cannot roll back must not be used again
   try {
     await client.query('BEGIN');
     const result = await run(client);
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    await client.query('ROLLBACK').catch((rollbackError) => {
+      console.error('[TeamSync DB] Rollback failed:', sanitizeDbErrorMessage(rollbackError));
+      broken = rollbackError;
+    });
     throw error;
   } finally {
-    client.release();
+    client.release(broken);
   }
 }

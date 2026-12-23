@@ -245,10 +245,11 @@ export const attendanceService = {
     if (typeof photoPath !== 'string') throw httpError(400, 'The attendance photo is missing.');
 
     return transaction(async (client) => {
+      // Shared, so that people do not wait for each other. Stopping and closing the session still wait for them.
       const { rows: [session] } = await client.query(`
         SELECT s.meeting_id, s.status = 'OPEN' AND s.expires_at > now() AND m.status <> 'CANCELLED' AS is_open
         FROM public.meeting_attendance_sessions s JOIN public.meetings m ON m.id = s.meeting_id
-        WHERE s.id = $1 FOR UPDATE OF s`, [sessionId]);
+        WHERE s.id = $1 FOR SHARE OF s`, [sessionId]);
       if (!session) throw httpError(404, 'This attendance session does not exist.');
       if (!session.is_open) throw httpError(410, 'The five-minute attendance window has closed.', 'ATTENDANCE_WINDOW_CLOSED');
 

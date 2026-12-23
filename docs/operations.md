@@ -38,3 +38,16 @@ CI scans all files and every commit since 23 December 2026 with Gitleaks and `.g
 ## Quality of the Copilot
 
 `npm run eval:ai` asks the real AI six questions about made-up data: facts, missing data, preparing a change, text planted by others, rights and language. Run it after changing the instructions, tools or default model. It uses the Gemini key in `.env`.
+
+## Load
+
+Measured on 23 December 2026 on one computer, with made-up data (2,000 tasks, 20,000 messages): the real API in two processes with the connection limits of Vercel, the PostgREST version of Supabase and a Postgres with 60 connections. It leaves out the internet, Vercel's cold starts and Realtime.
+
+| 100 people | Requests/s | p50 | p95 | p99 | Failed | Connections |
+| --- | --- | --- | --- | --- | --- | --- |
+| Normal use, a click every 1 to 3 seconds: reading | 44 | 22 ms | 52 ms | 137 ms | 0 | 22 of 60 |
+| The same: writing | | 20 ms | 55 ms | 70 ms | 0 | |
+| All send their attendance twice in the same second | 359 | 414 ms | 535 ms | 543 ms | 0 | 23 of 60 |
+| No pauses at all: reading | 144 | 289 ms | 2,730 ms | 4,215 ms | 0 | 23 of 60 |
+
+Attendance ended with exactly 100 records and every confirmed message was stored once. Without any pauses, the lists that pages read directly from Supabase become slow first, not the API or the connections.

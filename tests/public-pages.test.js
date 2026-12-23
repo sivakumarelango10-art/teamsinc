@@ -159,6 +159,21 @@ describe('Public pages', () => {
     }
   });
 
+  it('say that TeamSinc is a product of SINC, to people and to search engines', () => {
+    for (const { path, file, needsApp } of PUBLIC_PAGES) {
+      const html = pages[file];
+      const graph = JSON.parse(one(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))['@graph'];
+      const [organisation, website] = ['Organization', 'WebSite'].map((type) => graph.find((entry) => entry['@type'] === type));
+      assert.deepEqual([organisation.name, organisation.url], ['SINC', 'https://web.sincommunity.in/'], path);
+      assert.equal(website.publisher['@id'], organisation['@id']);
+      assert.ok(website.name === 'TeamSinc' && website.alternateName.includes('SINC Workspace'));
+      assert.match(html, /<a [^>]*href="https:\/\/web\.sincommunity\.in\/"/, path);
+      if (!needsApp) for (const text of [one(html, /<title>([^<]+)<\/title>/g), one(html, /<meta name="description" content="([^"]+)"/g)]) assert.match(text, /\bSINC\b/, path);
+    }
+    assert.match(one(pages['index.html'], /<h1[^>]*>([\s\S]+?)<\/h1>/g), /TeamSinc.*SINC/);
+    assert.match(read('public/llms.txt'), /product of SINC/);
+  });
+
   it('start without the code of the app, which stays hidden from search engines', () => {
     for (const { file, needsApp } of PUBLIC_PAGES) assert.equal(/type="module"/.test(pages[file]), Boolean(needsApp), file);
     assert.match(pages['index.html'], /<script src="\/start\.js"><\/script>/);

@@ -32,10 +32,11 @@ The start page, `/features`, `/help`, `/about` and the legal pages can be read w
 
 - The start page has none of the code of the app. `public/start.js` sends people who are signed in, or return from the Google sign-in, on to `/login`.
 - Every other address answers with `X-Robots-Tag: noindex`, and their data needs a sign-in anyway.
+- The pages say that TeamSinc is a product of SINC. Name, address and profiles of SINC are in `SINC` in `pageList.js`; the search data uses the same organisation id as the website of SINC. A link from that website to `https://team.sincommunity.in/` helps the most.
 - `public/robots.txt` lets search crawlers in and asks crawlers that collect training data to stay out. To allow training, delete that group.
 - Look at the built pages with `npm run build` and `npm run preview`.
 
-Search engines find the pages faster when the owner registers the site, once. In Google Search Console, add the property `https://team.sincommunity.in`, confirm it with the DNS record it shows, open **Sitemaps** and send `sitemap.xml`. Then use **URL inspection** and **Request indexing** for the start page. In Bing Webmaster Tools, import the property from Search Console, or do the same steps. Neither step guarantees that a page is listed.
+Search engines find the pages faster when the owner registers the site, once. The DNS of `sincommunity.in` already holds a Google verification record. If Google Search Console shows the domain property `sincommunity.in`, it includes `team.sincommunity.in`; otherwise add the property `https://team.sincommunity.in` and confirm it. Open **Sitemaps** and send `https://team.sincommunity.in/sitemap.xml`. Then use **URL inspection** and **Request indexing** for the start page. In Bing Webmaster Tools, import the property from Search Console, or do the same steps. Neither step guarantees that a page is listed.
 
 ## Secrets
 

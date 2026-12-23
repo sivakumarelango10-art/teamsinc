@@ -1,8 +1,8 @@
 # TeamSinc
 
-> TeamSinc is the private web workspace of the TeamSinc team. It brings tasks, daily plans, projects, meetings, photo attendance, chat and bug reports together, with an AI Copilot that answers from live data and acts with the rights of the person who asks.
+> TeamSinc is the private team workspace of SINC, the Society for Innovation, Network & Collaboration, and a product of SINC (https://web.sincommunity.in/). It brings tasks, daily plans, projects, meetings, photo attendance, chat and bug reports together, with an AI Copilot that answers from live data and acts with the rights of the person who asks.
 
-Only people whom the organisation has registered can sign in, with their Google account. There is no public sign-up, price list or public API. Everything behind the sign-in is confidential and not meant for search engines or assistants.
+Only people whom SINC has registered can sign in, with their Google account. There is no public sign-up, price list or public API. Everything behind the sign-in is confidential and not meant for search engines or assistants.
 
 ## Pages
 

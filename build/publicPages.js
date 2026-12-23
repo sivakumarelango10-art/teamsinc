@@ -2,18 +2,19 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createServer } from 'vite';
 import react from '@vitejs/plugin-react';
-import { PUBLIC_PAGES, SITE } from '../src/pages/public/pageList.js';
+import { PUBLIC_PAGES, SINC, SITE } from '../src/pages/public/pageList.js';
 
 const escapeHtml = (text) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;');
 
 /** Only facts: no ratings, prices or addresses, because there are none. */
 function structuredData({ path: pagePath, name, title, description }) {
   const url = SITE + pagePath;
-  const organisation = { '@type': 'Organization', '@id': `${SITE}/#organization`, name: 'TeamSinc', url: `${SITE}/`, logo: `${SITE}/logo.png` };
-  const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'TeamSinc', url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': organisation['@id'] } };
+  // The same id as on the website of SINC, so that both sites speak of one organisation.
+  const organisation = { '@type': 'Organization', '@id': `${SINC.url}#organization`, name: SINC.name, alternateName: [SINC.fullName, 'SINC Community', 'sincommunity'], url: SINC.url, logo: SINC.logo, sameAs: SINC.profiles };
+  const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'TeamSinc', alternateName: ['Team SINC', 'SINC Workspace', 'team.sincommunity.in'], url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': organisation['@id'] } };
   const page = { '@type': pagePath === '/about' ? 'AboutPage' : 'WebPage', '@id': `${url}#page`, url, name: title, description, inLanguage: 'en', isPartOf: { '@id': website['@id'] } };
   const more = pagePath === '/' ? {
-    '@type': 'SoftwareApplication', name: 'TeamSinc', url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', description, publisher: { '@id': organisation['@id'] }
+    '@type': 'SoftwareApplication', name: 'TeamSinc', image: `${SITE}/logo.png`, url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', description, publisher: { '@id': organisation['@id'] }
   } : {
     '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'TeamSinc', item: `${SITE}/` }, { '@type': 'ListItem', position: 2, name, item: url }]
   };
@@ -33,7 +34,7 @@ function headOf(page) {
     <meta property="og:image" content="${SITE}/og-image.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="TeamSinc, the team workspace" />
+    <meta property="og:image:alt" content="TeamSinc, the team workspace of SINC" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${description}" />

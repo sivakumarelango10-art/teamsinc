@@ -3,6 +3,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { AlertCircle } from 'lucide-react';
 import BrandLogo from '../../components/common/BrandLogo';
 import { LegalLinks } from '../../components/common/LegalLinks';
+import { SincCredit } from '../../components/common/SincCredit';
 
 const Login = () => {
   const [loading, setLoading] = useState(false);
@@ -33,7 +34,7 @@ const Login = () => {
           <BrandLogo size="large" />
         </div>
         <p className="text-xs text-neutral-400">
-          Enterprise Task Management & Daily Workspace
+          The team workspace of SINC
         </p>
       </div>
 
@@ -82,7 +83,8 @@ const Login = () => {
             <span>{loading ? 'Authenticating...' : 'Continue with Google'}</span>
           </button>
         </div>
-        <LegalLinks className="mt-6 justify-center" />
+        <SincCredit className="mt-6 text-center text-xs" />
+        <LegalLinks className="mt-3 justify-center" />
       </div>
     </div>
   );

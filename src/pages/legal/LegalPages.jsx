@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import BrandLogo from '../../components/common/BrandLogo';
 import { CookieSettingsButton } from '../../components/common/CookieChoice';
 import { LegalLinks } from '../../components/common/LegalLinks';
+import { SincCredit } from '../../components/common/SincCredit';
 import { CONTACT, IS_DRAFT, JURISDICTION, LAST_UPDATED, ORGANISATION, PHOTO_RETENTION } from './legalDetails';
 
 const Value = ({ children }) => (children.startsWith('[') ? <mark className="rounded bg-amber-500/20 px-1 text-amber-300">{children}</mark> : children);
@@ -165,6 +166,7 @@ const LegalPages = ({ page }) => {
           )}
         </div>
         <Content />
+        <SincCredit className="border-t border-neutral-800 pt-6 text-sm" />
       </main>
     </div>
   );

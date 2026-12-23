@@ -2,8 +2,9 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from '../../components/common/BrandLogo';
 import { LegalLinks } from '../../components/common/LegalLinks';
+import { SincCredit, SincLink } from '../../components/common/SincCredit';
 import { CONTACT } from '../legal/legalDetails';
-import { PUBLIC_PAGES } from './pageList';
+import { PUBLIC_PAGES, SINC } from './pageList';
 
 const LINK = 'text-white underline underline-offset-4';
 const FOCUS = 'focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white';
@@ -67,12 +68,12 @@ const ROLES = [
 
 const Home = () => (
   <>
-    <Lead title="The working day of a team, in one place">
-      TeamSinc is the private workspace of the TeamSinc team. Tasks, daily plans, projects, meetings, attendance and chat sit next to each other, so nobody has to ask where something is.
+    <Lead title="TeamSinc, the team workspace of SINC">
+      The working day of a team, in one place. Tasks, daily plans, projects, meetings, attendance and chat sit next to each other, so nobody has to ask where something is.
     </Lead>
     <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
       <Link to="/login" reloadDocument className={`rounded-xl bg-white px-6 py-3 text-sm font-semibold text-black transition hover:bg-neutral-200 ${FOCUS}`}>Sign in with Google</Link>
-      <p className="max-w-xs text-sm text-neutral-400">For people the organisation has registered. There is no public sign-up.</p>
+      <p className="max-w-xs text-sm text-neutral-400">For people SINC has registered. There is no public sign-up.</p>
     </div>
 
     <section aria-labelledby="day" className="mt-20 sm:mt-28">
@@ -177,6 +178,10 @@ const Features = () => (
 // ─── Help ───────────────────────────────────────────────────────────────────
 
 const QUESTIONS = [
+  ['TeamSinc and SINC', [
+    ['Is TeamSinc the same as SINC?', 'No. SINC is the community. TeamSinc is a product of SINC: the workspace in which its team plans and talks about its work.'],
+    ['I want to join SINC. Is this the right place?', 'No. This workspace is only for people SINC has registered. The website of the community, sincommunity.in, says how to join.']
+  ]],
   ['Signing in', [
     ['How do I get an account?', 'The Founder or an Admin registers you with the e-mail address of your Google account. You cannot create an account yourself.'],
     ['Why does Google sign-in work, but TeamSinc refuses me?', 'The address you chose at Google is not registered, or your account was deactivated. Sign in with the registered address, or ask the Founder or an Admin.']
@@ -225,7 +230,8 @@ const Help = () => (
 // ─── About ──────────────────────────────────────────────────────────────────
 
 const ABOUT = [
-  ['Who it is for', <>TeamSinc is used inside one organisation. It is not sold, and there is no public sign-up or price list. If you were invited, <Link key="in" to="/login" reloadDocument className={LINK}>sign in</Link> with the Google account you were registered with.</>],
+  ['A product of SINC', <><SincLink key="sinc" />, the {SINC.fullName}, is a technology community in Bengaluru where developers, designers and founders build together. TeamSinc is the workspace of its team. To learn about the community or to join it, visit <SincLink key="site">sincommunity.in</SincLink>.</>],
+  ['Who it is for', <>TeamSinc is used inside SINC. It is not sold, and there is no public sign-up or price list. If you were invited, <Link key="in" to="/login" reloadDocument className={LINK}>sign in</Link> with the Google account you were registered with.</>],
   ['Access and safety', <>Every account has one of four roles, and the database applies the rules of that role to each request. Access ends at once when an account is deactivated. Opening attendance needs a second confirmation from the Founder. Connections are encrypted, and personal AI keys are encrypted again before they are stored.</>],
   ['What it is built on', <>The website and its server run on Vercel. Supabase provides the database, the sign-in and the storage for files, in Tokyo. AI requests go to Google Gemini, Groq or OpenRouter, depending on what the person chose. The <Link key="privacy" to="/privacy" className={LINK}>privacy notice</Link> lists what each of them receives.</>],
   ['Contact', CONTACT.startsWith('[') ? <>People with an account can ask the Founder or an Admin in the chat, or send a bug report from the app.</> : <>Write to {CONTACT}. People with an account can also ask the Founder or an Admin in the chat.</>]
@@ -233,7 +239,7 @@ const ABOUT = [
 
 const About = () => (
   <>
-    <Lead title="About TeamSinc">TeamSinc is a web workspace that the team builds for itself, so that plans, conversations and results do not end up in five different tools.</Lead>
+    <Lead title="About TeamSinc">TeamSinc is the web workspace that the SINC team builds for itself, so that plans, conversations and results do not end up in five different tools.</Lead>
     <div className="mt-14 divide-y divide-neutral-800 border-t border-neutral-800">
       {ABOUT.map(([title, text]) => (
         <section key={title} className="grid gap-4 py-8 lg:grid-cols-[13rem_1fr] lg:gap-10">
@@ -272,7 +278,7 @@ const PublicPage = ({ path }) => {
       <main id="content" className="mx-auto max-w-6xl px-5 pb-24 pt-14 sm:px-8 sm:pt-24"><Content /></main>
       <footer className="border-t border-neutral-800">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4 px-5 py-8 sm:px-8">
-          <p className="text-sm text-neutral-400">TeamSinc, a private team workspace</p>
+          <SincCredit className="text-sm" />
           <LegalLinks />
         </div>
       </footer>

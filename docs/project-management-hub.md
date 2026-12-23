@@ -14,20 +14,39 @@ The Project Management Hub adds a project portfolio to TeamSinc while reusing th
 - Project health (on track, at risk, off track) with the reasons behind it.
 - Kanban board with drag and drop, task list, timelines for one project or the whole portfolio, and workload per person.
 - Search, filters, sorting, CSV export and shareable links (`/projects?project=<id>&tab=tasks`).
-- Editing of tasks and milestones, manager and contributor roles, project duplication, and group chat creation for the project team.
-- Founder/Admin project administration; advisors can oversee visible projects; members see projects they own, belong to, or have tasks assigned in.
+- Editing of tasks and milestones, manager and contributor roles, and project duplication.
+- One group chat per project, created with it and shown on the project page.
+- Founder/Admin project administration; everyone sees which projects exist and how far they are.
 
 ## Database deployment
 
 1. Back up the Supabase database.
 2. Apply supabase/migrations/010_project_management_hub.sql after migrations 001 through 009.
 3. Apply 011, 012 and 027. 027 moves the single department of each project to `project_departments` and adds `save_project`, which saves a project, its departments and its team in one step.
-4. Deploy the application from main.
+4. Apply 029: project visibility, task assignment rules and project chats. It also creates the chat of every existing project.
+5. Deploy the application from main.
 
 The migration adds a nullable project_id to existing tasks, so existing tasks remain valid and are not automatically moved into a project. Deleting a project removes its milestone and membership rows but leaves linked tasks in the workspace with project_id set to null.
 
 ## Permissions
 
-RLS limits project reads to leadership, founding advisors, project owners, project members and users assigned to a task in the project. Creating, editing and deleting projects, managing project membership, and managing milestones are limited to Founder/Admin. Existing task update rules remain in place: a member can update the status of a task assigned to them, but cannot rewrite the task definition or move it between projects.
+| Who | Name, description, departments, status, dates, progress | Tasks | Milestones and team | Chat |
+| --- | --- | --- | --- | --- |
+| Founder | Yes | All | Yes | Always |
+| Admin | Yes | All | Yes | As owner or on the team |
+| Founding Advisor | Yes | All, read only | Yes, read only | As owner or on the team |
+| Owner and project team | Yes | All of the project | Yes | Yes |
+| Everyone else | Yes | Only their own | No | No |
 
-The application can compile before the migration is applied, but project data operations require migrations 010 and 027 in Supabase.
+Progress comes from `get_project_overview()`, which returns totals and never a task. The Founder and Admins can assign a task to any active person; that person does not join the project and sees only that task. The database records who assigned it.
+
+Creating, editing and deleting projects, managing project membership, and managing milestones are limited to Founder/Admin. Existing task update rules remain in place: a member can update the status of a task assigned to them, but cannot rewrite the task definition or move it between projects.
+
+The application can compile before the migration is applied, but project data operations require migrations 010, 027 and 029 in Supabase.
+
+## Project chat
+
+- `chat_groups.project_id` is unique, so a project can never have two chats.
+- Triggers on projects, project members and Founder profiles call `private.sync_project_chat()`. The participants are the owner, the project team and every active Founder. The chat cannot be left or deleted, and people are added or removed only through the project team.
+- Renaming the project renames the chat, unless somebody gave the chat its own name.
+- Deleting the project keeps the chat and its messages as an ordinary group.

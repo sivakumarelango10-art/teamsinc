@@ -1,8 +1,8 @@
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Building2, CalendarDays, CalendarRange, CheckCircle2, ChevronRight, Clock3, Copy,
-  Download, Flag, FolderKanban, LayoutGrid, ListChecks, MessagesSquare, Pencil, Plus, RefreshCw, Search,
+  Download, Flag, FolderKanban, LayoutGrid, ListChecks, Lock, MessagesSquare, Pencil, Plus, RefreshCw, Search,
   Target, Trash2, UserPlus, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -12,7 +12,6 @@ import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Avatar from '../../components/common/Avatar';
-import CreateGroupModal from '../../components/chat/CreateGroupModal';
 import MemberPicker from '../../components/chat/MemberPicker';
 import { MilestoneForm, ProjectForm, TaskForm } from '../../components/projects/ProjectForms';
 import { ProjectTasks } from '../../components/projects/ProjectTasks';
@@ -22,12 +21,15 @@ import {
   PRIORITIES, ProgressBar, PROJECT_STATUSES, quietButton, selectClass, StatCard
 } from '../../components/projects/ui';
 import { downloadCsv } from '../../utils/downloadCsv';
-import { buildPortfolio, isOpenTask, isOverdueTask, isPastDue, selectProjects, summarizeTasks, toDayString } from '../../utils/projectMetrics';
+import { buildPortfolio, isOpenTask, isOverdueTask, isPastDue, selectProjects, toDayString } from '../../utils/projectMetrics';
 import PersonLink from '../../components/common/PersonLink';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const TeamChat = lazyWithRetry(() => import('../chat/TeamChat'), 'TeamChat');
 
 const TABS = [
   ['overview', 'Overview', LayoutGrid], ['tasks', 'Tasks', ListChecks], ['timeline', 'Timeline', CalendarRange],
-  ['milestones', 'Milestones', Flag], ['members', 'Team', Users]
+  ['milestones', 'Milestones', Flag], ['members', 'Team', Users], ['chat', 'Chat', MessagesSquare]
 ];
 const DEFAULT_FILTERS = { search: '', status: 'ALL', priority: 'ALL', health: 'ALL', mine: false, sort: 'newest' };
 const HEALTH_TONES = { ON_TRACK: 'active', AT_RISK: 'warning', OFF_TRACK: 'danger', CLOSED: 'done' };
@@ -61,18 +63,15 @@ const ProjectCard = React.memo(function ProjectCard({ project, onOpen }) {
 });
 
 export default function ProjectHub() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { profile, isFounder, isAdmin } = useAuth();
   const canManage = Boolean(isFounder || isAdmin);
 
   // The open project and tab live in the URL, so they can be shared, reloaded and undone with Back.
   const selectedProjectId = searchParams.get('project');
-  const requestedTab = searchParams.get('tab');
-  const activeTab = TABS.some(([value]) => value === requestedTab) ? requestedTab : 'overview';
 
   const [projects, setProjects] = useState([]);
-  const [taskSummaries, setTaskSummaries] = useState([]);
+  const [overviews, setOverviews] = useState([]);
   const [departments, setDepartments] = useState([]); // each with its active members
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -82,18 +81,26 @@ export default function ProjectHub() {
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [portfolioView, setPortfolioView] = useState('cards');
   const [details, setDetails] = useState(EMPTY_DETAILS);
-  const [dialog, setDialog] = useState(null); // { type: 'project' | 'task' | 'milestone' | 'members' | 'group', item? }
+  const [dialog, setDialog] = useState(null); // { type: 'project' | 'task' | 'milestone' | 'members', item? }
   const [selectedMemberIds, setSelectedMemberIds] = useState([]);
   const [saving, setSaving] = useState(false);
   const detailsRequestRef = useRef(0);
   const deferredSearch = useDeferredValue(filters.search);
 
-  const activeProject = projects.find((project) => project.id === selectedProjectId) || null;
+  const portfolio = useMemo(() => buildPortfolio(projects, overviews), [projects, overviews]);
+  const activeProject = portfolio.find((project) => project.id === selectedProjectId) || null;
   const detailLoading = Boolean(selectedProjectId) && details.projectId !== selectedProjectId;
   const { tasks, members, milestones } = detailLoading ? EMPTY_DETAILS : details;
 
+  // Everyone can open a project page. The database gives people outside the team only their own tasks.
+  const canOpen = Boolean(activeProject?.canOpen);
+  const tabs = TABS.filter(([value]) => value === 'overview'
+    || (value === 'chat' ? activeProject?.chatGroupId : canOpen || (value === 'tasks' && tasks.length > 0)));
+  const requestedTab = searchParams.get('tab');
+  const activeTab = tabs.some(([value]) => value === requestedTab) ? requestedTab : 'overview';
+
   const loadProjects = useCallback(async () => setProjects(await projectsApi.getProjects()), []);
-  const loadSummaries = useCallback(async () => setTaskSummaries(await projectsApi.getProjectTaskSummaries()), []);
+  const loadOverviews = useCallback(async () => setOverviews(await projectsApi.getProjectOverviews()), []);
   const loadDetails = useCallback(async (projectId) => {
     const requestId = ++detailsRequestRef.current;
     if (!projectId) return;
@@ -109,8 +116,8 @@ export default function ProjectHub() {
   }, []);
 
   useEffect(() => {
-    Promise.all([loadProjects(), loadSummaries()]).catch(report).finally(() => setLoading(false));
-  }, [loadProjects, loadSummaries, report]);
+    Promise.all([loadProjects(), loadOverviews()]).catch(report).finally(() => setLoading(false));
+  }, [loadProjects, loadOverviews, report]);
 
   // Only the management forms need these, so they neither delay the page nor reload with it.
   useEffect(() => {
@@ -130,22 +137,22 @@ export default function ProjectHub() {
 
   // Each table refreshes only what depends on it.
   const refreshDetails = () => loadDetails(selectedProjectId).catch(report);
-  useRealtime('projects', () => loadProjects().catch(report));
-  useRealtime('tasks', () => { loadSummaries().catch(report); refreshDetails(); }, { debounceMs: 400 });
+  useRealtime('projects', () => Promise.all([loadProjects(), loadOverviews()]).catch(report));
+  useRealtime('tasks', () => { loadOverviews().catch(report); refreshDetails(); }, { debounceMs: 400 });
   useRealtime(['project_members', 'project_milestones'], refreshDetails, { enabled: Boolean(selectedProjectId) });
+  // Joining or leaving a team also changes one's own chats, and with them what may be opened.
+  useRealtime('chat_group_members', () => loadOverviews().catch(report), { debounceMs: 400 });
 
-  const portfolio = useMemo(() => buildPortfolio(projects, taskSummaries), [projects, taskSummaries]);
   const visibleProjects = useMemo(
-    () => selectProjects(portfolio, { ...filters, search: deferredSearch, mineFor: filters.mine ? profile?.id : null }),
-    [portfolio, filters, deferredSearch, profile?.id]
+    () => selectProjects(portfolio, { ...filters, search: deferredSearch, mine: filters.mine }),
+    [portfolio, filters, deferredSearch]
   );
   const stats = useMemo(() => ({
     active: portfolio.filter((p) => p.status === 'ACTIVE').length,
     attention: portfolio.filter((p) => p.health.key === 'AT_RISK' || p.health.key === 'OFF_TRACK').length,
     completed: portfolio.filter((p) => p.status === 'COMPLETED').length
   }), [portfolio]);
-  const summary = useMemo(() => summarizeTasks(tasks), [tasks]);
-  const health = portfolio.find((p) => p.id === selectedProjectId)?.health;
+  const { summary, health } = activeProject || {};
   const upcomingMilestones = useMemo(() => milestones.filter((m) => m.status !== 'COMPLETED').slice(0, 4), [milestones]);
   const nextTasks = useMemo(() => tasks.filter(isOpenTask).sort((a, b) => String(a.deadline).localeCompare(String(b.deadline))).slice(0, 5), [tasks]);
 
@@ -172,7 +179,7 @@ export default function ProjectHub() {
   const refreshAll = async () => {
     setRefreshing(true);
     setError('');
-    await Promise.all([loadProjects(), loadSummaries(), loadDetails(selectedProjectId)]).catch(report);
+    await Promise.all([loadProjects(), loadOverviews(), loadDetails(selectedProjectId)]).catch(report);
     setRefreshing(false);
   };
 
@@ -200,15 +207,15 @@ export default function ProjectHub() {
       return null;
     }
   };
-  const reloadTasks = () => Promise.all([loadSummaries(), loadDetails(selectedProjectId)]);
+  const reloadTasks = () => Promise.all([loadOverviews(), loadDetails(selectedProjectId)]);
   const reloadDetails = () => loadDetails(selectedProjectId);
 
   const saveProject = async (values) => {
     const id = dialog.item?.id;
     const saved = await save(
       () => projectsApi.saveProject(id || null, values),
-      id ? 'Project details updated.' : 'Project created. You can now add tasks and milestones.',
-      loadProjects
+      id ? 'Project details updated.' : 'Project created, with a group chat for its team.',
+      () => Promise.all([loadProjects(), loadOverviews()])
     );
     if (!id) openProject(saved.id);
   };
@@ -234,9 +241,7 @@ export default function ProjectHub() {
   /** Shows the new status at once and puts the old one back if the server refuses it. */
   const changeTaskStatus = useCallback(async (task, status) => {
     const apply = (value) => {
-      const patch = (rows) => rows.map((row) => (row.id === task.id ? { ...row, status: value } : row));
-      setDetails((prev) => ({ ...prev, tasks: patch(prev.tasks) }));
-      setTaskSummaries(patch);
+      setDetails((prev) => ({ ...prev, tasks: prev.tasks.map((row) => (row.id === task.id ? { ...row, status: value } : row)) }));
     };
     setError('');
     apply(status);
@@ -245,8 +250,10 @@ export default function ProjectHub() {
     } catch (err) {
       apply(task.status);
       report(err);
+      return;
     }
-  }, [report]);
+    loadOverviews().catch(report);
+  }, [report, loadOverviews]);
   const editTask = useCallback((item) => setDialog({ type: 'task', item }), []);
   const deleteTask = (task) => {
     if (window.confirm('Delete task "' + task.title + '"?')) act(() => projectsApi.deleteProjectTask(task.id), 'Task deleted.', reloadTasks);
@@ -258,16 +265,16 @@ export default function ProjectHub() {
     if (window.confirm('Remove ' + (member.profile?.full_name || 'this member') + ' from this project?')) act(() => projectsApi.removeProjectMember(member.id), 'Member removed.', reloadDetails);
   };
   const removeProject = (project) => {
-    if (!window.confirm('Delete "' + project.name + '"? Its milestones and member records will be removed. Linked tasks will remain in the workspace, but will no longer belong to this project.')) return;
+    if (!window.confirm('Delete "' + project.name + '"? Its milestones and member records will be removed. Linked tasks will remain in the workspace, but will no longer belong to this project. Its chat stays as an ordinary group.')) return;
     const deleteAndClose = async () => {
       await projectsApi.deleteProject(project.id);
       closeProject();
     };
-    act(deleteAndClose, 'Project deleted.', () => Promise.all([loadProjects(), loadSummaries()]));
+    act(deleteAndClose, 'Project deleted.', () => Promise.all([loadProjects(), loadOverviews()]));
   };
   const duplicateProject = async (project) => {
     if (!window.confirm('Duplicate "' + project.name + '"? The copy includes its team, milestones and tasks, with everything set back to not started. Assignees will see the new tasks.')) return;
-    const copy = await act(() => projectsApi.duplicateProject(project, profile.id), 'Project duplicated. Dates now start from today.', () => Promise.all([loadProjects(), loadSummaries()]));
+    const copy = await act(() => projectsApi.duplicateProject(project, profile.id), 'Project duplicated. Dates now start from today.', () => Promise.all([loadProjects(), loadOverviews()]));
     if (copy) openProject(copy.id);
   };
 
@@ -284,11 +291,6 @@ export default function ProjectHub() {
     const present = new Set([activeProject?.owner_id, ...members.map((m) => m.user_id)]);
     return users.filter((u) => !present.has(u.id));
   }, [users, members, activeProject?.owner_id]);
-  const groupDefaults = useMemo(() => activeProject && {
-    name: activeProject.name.slice(0, 80),
-    description: `Project chat for ${activeProject.name}`,
-    memberIds: [...new Set([activeProject.owner_id, ...members.map((m) => m.user_id)])].filter((id) => id !== profile?.id && users.some((u) => u.id === id))
-  }, [activeProject, members, users, profile?.id]);
 
   if (loading) return <LoadingSpinner text="Loading project workspace..." size="large" />;
 
@@ -312,7 +314,7 @@ export default function ProjectHub() {
           </header>
 
           <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <StatCard label="All projects" value={projects.length} detail="Visible to you" icon={FolderKanban} />
+            <StatCard label="All projects" value={projects.length} detail="In the workspace" icon={FolderKanban} />
             <StatCard label="Active" value={stats.active} detail="Currently in delivery" icon={Clock3} />
             <StatCard label="Need attention" value={stats.attention} detail="At risk or off track" icon={AlertTriangle} />
             <StatCard label="Completed" value={stats.completed} detail="Successfully delivered" icon={CheckCircle2} />
@@ -331,7 +333,7 @@ export default function ProjectHub() {
           {visibleProjects.length === 0 ? (
             <div className={panelClass}>
               <EmptyState icon={FolderKanban} title={projects.length ? 'No matching projects' : 'No projects yet'}>
-                {projects.length ? 'Change the search or filters to see more.' : canManage ? 'Create your first project, set a target date and bring the right people together.' : 'Projects you own or have been assigned to will appear here.'}
+                {projects.length ? 'Change the search or filters to see more.' : canManage ? 'Create your first project, set a target date and bring the right people together.' : 'Projects appear here as soon as they are created.'}
               </EmptyState>
               {(hasFilters || (canManage && !projects.length)) && (
                 <div className="flex justify-center pb-10">
@@ -355,7 +357,6 @@ export default function ProjectHub() {
             <button type="button" onClick={closeProject} className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-400 hover:text-white"><ArrowLeft className="h-4 w-4" /> All projects</button>
             {canManage && (
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" onClick={() => setDialog({ type: 'group' })} className={quietButton}><MessagesSquare className="h-3.5 w-3.5" /> Create group chat</button>
                 <button type="button" onClick={() => setDialog({ type: 'project', item: activeProject })} className={quietButton}><Pencil className="h-3.5 w-3.5" /> Edit</button>
                 <button type="button" disabled={saving} onClick={() => duplicateProject(activeProject)} className={quietButton}><Copy className="h-3.5 w-3.5" /> Duplicate</button>
                 <button type="button" disabled={saving} onClick={() => removeProject(activeProject)} className="inline-flex items-center gap-2 rounded-xl border border-red-900/50 bg-red-950/20 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-950/40"><Trash2 className="h-3.5 w-3.5" /> Delete</button>
@@ -378,7 +379,7 @@ export default function ProjectHub() {
               </dl>
             </div>
             <dl className="mt-5 grid grid-cols-2 gap-3 border-t border-neutral-800 pt-4 sm:grid-cols-4">
-              {[['Task progress', summary.progress + '%'], ['Open tasks', summary.open], ['Milestones', `${milestones.filter((m) => m.status === 'COMPLETED').length}/${milestones.length}`], ['Team members', new Set([activeProject.owner_id, ...members.map((m) => m.user_id)]).size]].map(([label, value]) => (
+              {[['Task progress', summary.progress + '%'], ['Open tasks', summary.open], ['Milestones', `${milestones.filter((m) => m.status === 'COMPLETED').length}/${milestones.length}`], ['Team members', new Set([activeProject.owner_id, ...members.map((m) => m.user_id)]).size]].slice(0, canOpen ? 4 : 2).map(([label, value]) => (
                 <div key={label}><dt className="text-[11px] text-neutral-500">{label}</dt><dd className="mt-1 text-xl font-bold text-white">{detailLoading ? '–' : value}</dd></div>
               ))}
             </dl>
@@ -386,7 +387,7 @@ export default function ProjectHub() {
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-neutral-800">
             <nav className="flex max-w-full gap-1 overflow-x-auto" aria-label="Project sections">
-              {TABS.map(([value, label, Icon]) => <button key={value} type="button" aria-current={activeTab === value ? 'page' : undefined} onClick={() => openProject(activeProject.id, value)} className={'inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-xs font-semibold transition ' + (activeTab === value ? 'border-white text-white' : 'border-transparent text-neutral-500 hover:text-neutral-200')}><Icon className="h-3.5 w-3.5" />{label}</button>)}
+              {tabs.map(([value, label, Icon]) => <button key={value} type="button" aria-current={activeTab === value ? 'page' : undefined} onClick={() => openProject(activeProject.id, value)} className={'inline-flex shrink-0 items-center gap-2 border-b-2 px-3 py-3 text-xs font-semibold transition ' + (activeTab === value ? 'border-white text-white' : 'border-transparent text-neutral-500 hover:text-neutral-200')}><Icon className="h-3.5 w-3.5" />{label}</button>)}
             </nav>
             {canManage && (
               <div className="pb-2">
@@ -399,6 +400,12 @@ export default function ProjectHub() {
 
           {detailLoading ? <LoadingSpinner text="Loading project details..." /> : (
             <>
+              {!canOpen && (
+                <p className={panelClass + ' flex items-start gap-2.5 p-4 text-xs leading-relaxed text-neutral-400'}>
+                  <Lock className="mt-px h-3.5 w-3.5 shrink-0" />
+                  <span>You are not on this team, so its tasks, milestones and chat are private.{tasks.length > 0 && ' You see the tasks you were given.'} {activeProject.owner && <>Ask <PersonLink person={activeProject.owner} className="font-semibold text-white">{activeProject.owner.full_name}</PersonLink> if you want to join.</>}</span>
+                </p>
+              )}
               {activeTab === 'overview' && (
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <section className={panelClass + ' p-5'}>
@@ -407,18 +414,18 @@ export default function ProjectHub() {
                     <ProgressBar value={summary.progress} />
                     {summary.overdue > 0 && <p className="mt-3 text-xs text-red-300">{summary.overdue} overdue</p>}
                   </section>
-                  <section className={panelClass + ' p-5'}>
+                  {canOpen && <section className={panelClass + ' p-5'}>
                     <h2 className="mb-4 flex items-center justify-between text-sm font-bold text-white">Upcoming milestones <Flag className="h-5 w-5 text-neutral-500" /></h2>
                     {upcomingMilestones.length ? <ul className="space-y-3">{upcomingMilestones.map((m) => <li key={m.id} className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{m.title}</p><p className={'mt-1 text-[11px] ' + (isPastDue(m.due_date) ? 'text-red-300' : 'text-neutral-500')}>{formatDate(m.due_date)}</p></div><Badge value={m.status} /></li>)}</ul> : <p className="py-6 text-center text-xs text-neutral-500">No open milestones.</p>}
-                  </section>
-                  <section className={panelClass + ' p-5'}>
-                    <h2 className="mb-4 flex items-center justify-between text-sm font-bold text-white">Due next <button type="button" onClick={() => openProject(activeProject.id, 'tasks')} className="text-[11px] font-semibold text-neutral-400 hover:text-white">All tasks</button></h2>
+                  </section>}
+                  {(canOpen || tasks.length > 0) && <section className={panelClass + ' p-5'}>
+                    <h2 className="mb-4 flex items-center justify-between text-sm font-bold text-white">{canOpen ? 'Due next' : 'Your tasks'} <button type="button" onClick={() => openProject(activeProject.id, 'tasks')} className="text-[11px] font-semibold text-neutral-400 hover:text-white">All tasks</button></h2>
                     {nextTasks.length ? <ul className="space-y-3">{nextTasks.map((task) => <li key={task.id} className="flex items-center justify-between gap-3"><div className="min-w-0"><p className="truncate text-xs font-semibold text-white">{task.title}</p><p className={'mt-1 text-[11px] ' + (isOverdueTask(task) ? 'text-red-300' : 'text-neutral-500')}>{task.assignee?.full_name || 'Unassigned'} · {formatDate(task.deadline)}</p></div><Badge value={task.status} /></li>)}</ul> : <p className="py-6 text-center text-xs text-neutral-500">No open tasks.</p>}
-                  </section>
-                  <section className={panelClass + ' p-5'}>
+                  </section>}
+                  {canOpen && <section className={panelClass + ' p-5'}>
                     <h2 className="mb-4 flex items-center justify-between text-sm font-bold text-white">Workload <Users className="h-5 w-5 text-neutral-500" /></h2>
                     <Workload tasks={tasks} />
-                  </section>
+                  </section>}
                 </div>
               )}
 
@@ -442,6 +449,12 @@ export default function ProjectHub() {
                     ))}</ul>
                   ) : <EmptyState icon={Flag} title="No milestones planned">Add checkpoints to make delivery easier to follow.</EmptyState>}
                 </section>
+              )}
+
+              {activeTab === 'chat' && (
+                <React.Suspense fallback={<LoadingSpinner text="Opening the chat..." />}>
+                  <TeamChat key={activeProject.chatGroupId} groupId={activeProject.chatGroupId} />
+                </React.Suspense>
               )}
 
               {activeTab === 'members' && (
@@ -472,12 +485,11 @@ export default function ProjectHub() {
       {activeProject && dialog?.type === 'task' && <Modal title={dialog.item ? 'Edit task' : 'Add project task'} description={dialog.item ? undefined : 'Create a deliverable linked to ' + activeProject.name + '.'} onClose={() => setDialog(null)}><TaskForm initial={dialog.item} people={users} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveTask} /></Modal>}
       {activeProject && dialog?.type === 'milestone' && <Modal title={dialog.item ? 'Edit milestone' : 'Add milestone'} onClose={() => setDialog(null)}><MilestoneForm initial={dialog.item} saving={saving} onCancel={() => setDialog(null)} onSubmit={saveMilestone} /></Modal>}
       {activeProject && dialog?.type === 'members' && (
-        <Modal title="Add project members" description="Members can see this project and all of its tasks." onClose={() => setDialog(null)}>
+        <Modal title="Add project members" description="Members can see everything in this project and join its chat." onClose={() => setDialog(null)}>
           <MemberPicker people={availableMembers} selectedIds={selectedMemberIds} onChange={setSelectedMemberIds} disabled={saving} autoFocus emptyText="Everyone is already on this project." />
           <div className="mt-4 flex justify-end gap-2 border-t border-neutral-800 pt-4"><button type="button" onClick={() => setDialog(null)} className={quietButton}>Cancel</button><button type="button" disabled={saving || !selectedMemberIds.length} onClick={() => act(() => projectsApi.addProjectMembers(activeProject.id, selectedMemberIds), 'Project members added.', reloadDetails)} className={primaryButton}>{saving ? 'Adding...' : `Add ${selectedMemberIds.length || ''}`}</button></div>
         </Modal>
       )}
-      <CreateGroupModal isOpen={Boolean(activeProject) && dialog?.type === 'group'} onClose={() => setDialog(null)} onCreated={(groupId) => navigate('/chat?group=' + groupId)} members={users} currentUserId={profile?.id} initial={groupDefaults} />
     </div>
   );
 }

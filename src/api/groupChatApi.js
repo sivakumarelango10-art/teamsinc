@@ -26,15 +26,17 @@ export function validateGroupDetails({ name, description = '' }) {
 export function getGroupPermissions(group) {
   const isOwner = group?.my_role === 'OWNER';
   const canManage = isOwner || group?.my_role === 'ADMIN';
+  const isProjectChat = Boolean(group?.project_id); // The project team decides who is in it.
   const allows = (setting) => canManage || (group?.my_role === 'MEMBER' && group[setting] === 'EVERYONE');
   return {
     canManage,
-    canDelete: isOwner,
+    canDelete: isOwner && !isProjectChat,
+    canLeave: !isProjectChat,
     canEdit: allows('who_can_edit'),
     canSend: allows('who_can_send'),
-    canAdd: allows('who_can_add'),
+    canAdd: !isProjectChat && allows('who_can_add'),
     canChangeRoles: isOwner,
-    canRemove: (member) => (isOwner ? member.role !== 'OWNER' : canManage && member.role === 'MEMBER')
+    canRemove: (member) => !isProjectChat && (isOwner ? member.role !== 'OWNER' : canManage && member.role === 'MEMBER')
   };
 }
 

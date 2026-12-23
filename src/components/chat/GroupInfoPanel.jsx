@@ -178,6 +178,12 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
               </div>
             )}
 
+            {group.project_id && (
+              <p className="text-xs leading-relaxed text-neutral-400">
+                The project team and the Founder are in this chat. Change the team in <Link to={`/projects?project=${group.project_id}&tab=members`} onClick={onClose} className="font-semibold text-white underline underline-offset-4">the project</Link>.
+              </p>
+            )}
+
             {loading ? (
               <div className="flex justify-center py-8" role="status" aria-label="Loading participants"><Loader2 className="h-5 w-5 animate-spin text-neutral-500" /></div>
             ) : (
@@ -218,7 +224,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
           {permissions.canManage && (
             <section className="space-y-2">
               <h3 className="text-xs font-bold text-neutral-200">Group permissions</h3>
-              {SETTINGS.map(({ key, label }) => (
+              {SETTINGS.filter(({ key }) => !group.project_id || key !== 'who_can_add').map(({ key, label }) => (
                 <label key={key} className="flex items-center justify-between gap-3 rounded-xl border border-neutral-800 px-3 py-2 text-xs text-neutral-300">
                   {label}
                   <select
@@ -236,7 +242,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
           )}
         </div>
 
-        <footer className="border-t border-neutral-800 p-4">
+        {permissions.canLeave && <footer className="border-t border-neutral-800 p-4">
           {confirming ? (
             <div role="alertdialog" aria-label={confirming.label} className="space-y-3">
               <p className="text-xs text-neutral-200">{confirming.text}</p>
@@ -279,7 +285,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
             )}
             </div>
           )}
-        </footer>
+        </footer>}
       </aside>
     </div>,
     document.body

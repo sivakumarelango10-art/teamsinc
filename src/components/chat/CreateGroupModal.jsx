@@ -8,7 +8,7 @@ import MemberPicker from './MemberPicker';
 
 const EMPTY = { name: '', description: '', avatarUrl: null, photo: null };
 
-const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUserId, initial = null }) => {
+const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUserId }) => {
   const [details, setDetails] = useState(EMPTY);
   const [selectedIds, setSelectedIds] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -23,10 +23,10 @@ const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUse
 
   useEffect(() => {
     if (!isOpen) return;
-    setDetails({ ...EMPTY, name: initial?.name || '', description: initial?.description || '' });
-    setSelectedIds(initial?.memberIds || []);
+    setDetails(EMPTY);
+    setSelectedIds([]);
     setError('');
-  }, [isOpen, initial]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 

@@ -113,8 +113,15 @@ const COLLABORATION_TOOLS = [
   { dialog: 'transfer', label: 'Task handover', hint: 'Ask someone to take over', icon: ArrowRightLeft }
 ];
 
-const TeamChat = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
+const NO_PARAMS = new URLSearchParams();
+const keepUrl = () => {};
+
+/** All chats. With `groupId` it shows only that group, inside another page whose URL it leaves alone. */
+const TeamChat = ({ groupId = null }) => {
+  const isEmbedded = Boolean(groupId);
+  const [urlParams, setUrlParams] = useSearchParams();
+  const searchParams = isEmbedded ? NO_PARAMS : urlParams;
+  const setSearchParams = isEmbedded ? keepUrl : setUrlParams;
   const { profile, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
   const { isUserOnline, onlineCount } = usePresence();
 
@@ -140,12 +147,12 @@ const TeamChat = () => {
 
   // Chat Mode & Active Target
   // chatMode: 'channel' | 'direct' | 'group'
-  const [chatMode, setChatMode] = useState('channel');
+  const [chatMode, setChatMode] = useState(isEmbedded ? 'group' : 'channel');
   const defaultChannel = isAdvisor ? 'leadership' : 'general';
   const [activeChannel, setActiveChannel] = useState(defaultChannel);
   const [activeDirectConv, setActiveDirectConv] = useState(null);
   const activeDirectConvId = activeDirectConv?.id;
-  const [activeGroupId, setActiveGroupId] = useState(null);
+  const [activeGroupId, setActiveGroupId] = useState(groupId);
 
   // Direct conversations list & modal
   const [directConversations, setDirectConversations] = useState([]);
@@ -365,7 +372,6 @@ const TeamChat = () => {
   const [isEmojiPickerOpen, setIsEmojiPickerOpen] = useState(false);
 
   const scrollContainerRef = useRef(null);
-  const messagesEndRef = useRef(null);
   const inputRef = useRef(null);
   const fileInputRef = useRef(null);
   const imageInputRef = useRef(null);
@@ -397,7 +403,9 @@ const TeamChat = () => {
   const scrollToBottom = useCallback((smooth = true, force = false) => {
     requestAnimationFrame(() => {
       if (force || isNearBottom()) {
-        messagesEndRef.current?.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto' });
+        // Only the message list may move, not the page around it.
+        const el = scrollContainerRef.current;
+        el?.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
       }
     });
   }, [isNearBottom]);
@@ -460,13 +468,13 @@ const TeamChat = () => {
 
   // Removed from the open group (by an admin or in another tab): stop showing it.
   useEffect(() => {
-    if (chatMode !== 'group' || groupsStatus !== 'ready' || activeGroup) return;
+    if (isEmbedded || chatMode !== 'group' || groupsStatus !== 'ready' || activeGroup) return;
     setIsGroupInfoOpen(false);
     handleSelectChannel(defaultChannel);
     setError('That group was deleted or you are no longer a participant.');
     // The handlers are new on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatMode, groupsStatus, activeGroup]);
+  }, [isEmbedded, chatMode, groupsStatus, activeGroup]);
 
   // Handle URL query parameters (e.g. ?dm=userId or ?channel=leadership)
   useEffect(() => {
@@ -1137,7 +1145,7 @@ const TeamChat = () => {
   };
 
   return (
-    <div className="h-[calc(100vh-6.5rem)] flex bg-neutral-950 rounded-2xl md:rounded-3xl border border-neutral-800 overflow-hidden shadow-2xl relative transition-all duration-300">
+    <div className={`${isEmbedded ? 'h-[75vh] min-h-[26rem] max-md:mb-16' : 'h-[calc(100vh-6.5rem)]'} flex bg-neutral-950 rounded-2xl md:rounded-3xl border border-neutral-800 overflow-hidden shadow-2xl relative transition-all duration-300`}>
       {/* Hidden File Inputs */}
       <input
         ref={fileInputRef}
@@ -1169,7 +1177,7 @@ const TeamChat = () => {
           isChatListOpen
             ? 'w-full md:w-80 opacity-100 translate-x-0 border-r border-neutral-800'
             : 'w-0 opacity-0 -translate-x-4 pointer-events-none border-r-0'
-        } ${isMobileChatOpen ? 'hidden md:flex' : 'flex'}`}
+        } ${isEmbedded ? 'hidden' : isMobileChatOpen ? 'hidden md:flex' : 'flex'}`}
       >
         <div className="w-full md:w-80 flex flex-col h-full shrink-0">
           {/* Top Header with Close / Hide Toggle Button & New Chat Action */}
@@ -1454,7 +1462,7 @@ const TeamChat = () => {
         <div className="px-4 md:px-5 py-3 bg-black border-b border-neutral-800 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {/* Show / Open Chats List Button (When Hidden) */}
-            {!isChatListOpen && (
+            {!isEmbedded && !isChatListOpen && (
               <button
                 type="button"
                 onClick={() => setIsChatListOpen(true)}
@@ -1467,14 +1475,16 @@ const TeamChat = () => {
             )}
 
             {/* Mobile Back Button */}
-            <button
-              type="button"
-              onClick={handleMobileBack}
-              className="md:hidden p-1.5 -ml-1 text-neutral-400 hover:text-white rounded-xl hover:bg-neutral-900 transition cursor-pointer"
-              title="Back to all chats"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </button>
+            {!isEmbedded && (
+              <button
+                type="button"
+                onClick={handleMobileBack}
+                className="md:hidden p-1.5 -ml-1 text-neutral-400 hover:text-white rounded-xl hover:bg-neutral-900 transition cursor-pointer"
+                title="Back to all chats"
+              >
+                <ChevronLeft className="w-5 h-5" />
+              </button>
+            )}
 
             {/* Avatar Icon */}
             {isDirectMode ? (
@@ -1716,7 +1726,6 @@ const TeamChat = () => {
               );
             })
           )}
-          <div ref={messagesEndRef} />
         </div>
 
         {/* Attachment Upload Progress/Preview */}

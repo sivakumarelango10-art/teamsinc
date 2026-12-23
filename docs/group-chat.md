@@ -19,6 +19,8 @@ Chat roles belong to one group and are independent of the workspace roles. A Fou
 
 When the owner leaves, ownership passes to an admin, or to the longest-standing member if there is none. A group without members is deleted. Groups and memberships can only be changed through the `SECURITY DEFINER` functions in migrations 014 and 021; direct writes are refused by row level security.
 
+Project chats have their own rules for participants: see [project-management-hub.md](project-management-hub.md#project-chat).
+
 ## Database deployment
 
 Apply after migrations 001 to 013, in this order. Each one runs in a transaction and deletes no data.

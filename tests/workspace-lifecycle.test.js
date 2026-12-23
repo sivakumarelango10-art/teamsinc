@@ -243,9 +243,9 @@ for (const liveLike of [false, true]) {
 
       const one = await save(admin, null, 'P1', departments.slice(0, 2), [ann.id, ben.id, admin.id, ann.id]);
       const two = await save(admin, null, 'P2', [], [ann.id]);
-      assert.deepEqual([await projectsOf(ann), await projectsOf(ben), await projectsOf(cat)], [['P1', 'P2'], ['P1'], []]);
+      assert.deepEqual([await projectsOf(ann), await projectsOf(ben), await projectsOf(cat)], [['P1', 'P2'], ['P1', 'P2'], ['P1', 'P2']]);
       assert.deepEqual([await count('public.project_departments WHERE project_id = $1', [one]), await count('public.project_members WHERE project_id = $1', [one])], [2, 2]);
-      assert.equal((await t.as(cat, 'SELECT 1 FROM public.project_departments')).rows.length, 0);
+      assert.equal((await t.as(cat, 'SELECT 1 FROM public.project_members')).rows.length, 0);
 
       await save(founder, one, 'P1 renamed', departments.slice(1), [cat.id]);
       const { rows } = await t.as(ann, 'SELECT department_id FROM public.project_departments WHERE project_id = $1', [one]);

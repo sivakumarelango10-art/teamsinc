@@ -132,6 +132,8 @@ describe('Collaboration API access', () => {
     const taskId = await newTask(owner, { projectId });
     const status = async () => (await api.request(member, 'GET', `${API}/tasks/${taskId}/reports`)).status;
     assert.equal(await status(), 403);
+    await newTask(member, { projectId });
+    assert.equal(await status(), 403, 'a task of their own does not open the others');
     await t.query('INSERT INTO public.project_members (project_id, user_id) VALUES ($1, $2)', [projectId, member.id]);
     assert.equal(await status(), 200);
   });

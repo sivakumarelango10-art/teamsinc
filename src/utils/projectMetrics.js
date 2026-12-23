@@ -68,6 +68,13 @@ export function summarizeTasks(tasks, now = new Date()) {
   return summary;
 }
 
+/** The same numbers from the totals the database gives everyone, also people who may not see the tasks. */
+function summaryFromTotals({ todo = 0, started = 0, completed = 0, overdue = 0 }) {
+  const open = todo + started;
+  const total = open + completed;
+  return { total, completed, open, todo, started, overdue, progress: total ? Math.round((completed / total) * 100) : 0 };
+}
+
 /** Health with the reasons behind it, so the badge can explain itself. */
 export function getProjectHealth(project, summary, now = new Date()) {
   if (project.status === 'COMPLETED' || project.status === 'CANCELLED') {
@@ -101,13 +108,16 @@ function groupBy(rows, key) {
   return groups;
 }
 
-/** One pass over the tasks instead of one per project. */
-export function buildPortfolio(projects, tasks, now = new Date()) {
-  const byProject = groupBy(tasks, 'project_id');
+/** Projects with their progress. `overviews` are the rows of get_project_overview(). */
+export function buildPortfolio(projects, overviews, now = new Date()) {
+  const byProject = new Map(overviews.map((row) => [row.project_id, row]));
   return projects.map((project) => {
-    const rows = byProject.get(project.id) || [];
-    const summary = summarizeTasks(rows, now);
-    return { ...project, summary, health: getProjectHealth(project, summary, now), assigneeIds: new Set(rows.map((t) => t.assigned_to)) };
+    const overview = byProject.get(project.id) || {};
+    const summary = summaryFromTotals(overview);
+    return {
+      ...project, summary, health: getProjectHealth(project, summary, now),
+      canOpen: Boolean(overview.can_open), isMine: Boolean(overview.is_mine), chatGroupId: overview.chat_group_id || null
+    };
   });
 }
 
@@ -122,14 +132,14 @@ const PROJECT_SORTS = {
   name: (a, b) => a.name.localeCompare(b.name)
 };
 
-export function selectProjects(portfolio, { search = '', status = 'ALL', priority = 'ALL', health = 'ALL', mineFor = null, sort = 'newest' } = {}) {
+export function selectProjects(portfolio, { search = '', status = 'ALL', priority = 'ALL', health = 'ALL', mine = false, sort = 'newest' } = {}) {
   const q = search.trim().toLowerCase();
   return portfolio
     .filter((p) => (!q || `${p.name} ${p.description || ''} ${(p.departments || []).map((d) => d.name).join(' ')} ${p.owner?.full_name || ''}`.toLowerCase().includes(q))
       && (status === 'ALL' || p.status === status)
       && (priority === 'ALL' || p.priority === priority)
       && (health === 'ALL' || p.health.key === health)
-      && (!mineFor || p.owner_id === mineFor || p.assigneeIds.has(mineFor)))
+      && (!mine || p.isMine))
     .sort(PROJECT_SORTS[sort] || PROJECT_SORTS.newest);
 }
 
@@ -219,7 +229,9 @@ export function planProjectCopy({ project, tasks, milestones, ownerId, now = new
     })),
     tasks: tasks.filter((t) => t.status !== 'CANCELLED').map((t) => ({
       title: t.title, description: t.description || '', priority: t.priority, status: 'TODO',
-      deadline: move(String(t.deadline).slice(0, 10)), assigned_to: t.assigned_to, assigned_by: ownerId, department_id: t.department_id || null
+      deadline: move(String(t.deadline).slice(0, 10)),
+      // Work of someone who has left goes to the person making the copy.
+      assigned_to: t.assignee?.is_active === false ? ownerId : t.assigned_to, assigned_by: ownerId, department_id: t.department_id || null
     }))
   };
 }

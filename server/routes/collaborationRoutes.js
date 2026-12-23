@@ -56,13 +56,12 @@ async function readChat(body, user) {
   return chat;
 }
 
-/** The task, if the user may see it: leadership, its assignee and assigner, and everyone in its project. */
+/** The task, if the user may see it: leadership, its assignee and assigner, and the team of its project. */
 async function getTask(taskId, user) {
   if (!taskId) throw httpError(400, 'Choose a task.');
   const { rows: [task] } = await query(`
     SELECT t.id, t.assigned_to, $2 IN (t.assigned_to, t.assigned_by, p.owner_id)
-      OR EXISTS (SELECT 1 FROM public.project_members m WHERE m.project_id = t.project_id AND m.user_id = $2)
-      OR EXISTS (SELECT 1 FROM public.tasks other WHERE other.project_id = t.project_id AND other.assigned_to = $2) AS is_involved
+      OR EXISTS (SELECT 1 FROM public.project_members m WHERE m.project_id = t.project_id AND m.user_id = $2) AS is_involved
     FROM public.tasks t LEFT JOIN public.projects p ON p.id = t.project_id
     WHERE t.id = $1`, [taskId, user.id]);
   if (!task) throw httpError(404, 'Task not found.');

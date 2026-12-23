@@ -133,6 +133,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 025, 026 | Closes direct access that the app does not need | |
 | 027 | Several departments per project, saved together with the team | [docs/project-management-hub.md](docs/project-management-hub.md) |
 | 028 | Education and experience on profiles, phone numbers in E.164, no more personal photos and videos | |
+| 029 | Everyone sees all projects with their progress, only the team sees inside, and one group chat per project that follows the team | [docs/project-management-hub.md](docs/project-management-hub.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 

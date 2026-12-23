@@ -1,9 +1,9 @@
 import { supabase } from './supabase.js';
 import { deleteRow } from './deleteRow.js';
-import { planProjectCopy, TASK_STATUSES } from '../utils/projectMetrics.js';
+import { planProjectCopy, TASK_STATUSES, toDayString } from '../utils/projectMetrics.js';
 
 const PROJECT_SELECT = '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), departments:project_departments(department:departments(id, name))';
-const TASK_SELECT = '*, assignee:profiles!tasks_assigned_to_fkey(id, full_name, email, avatar_url), department:departments(id, name)';
+const TASK_SELECT = '*, assignee:profiles!tasks_assigned_to_fkey(id, full_name, email, avatar_url, is_active), department:departments(id, name)';
 const MEMBER_SELECT = 'id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url, is_active)';
 
 const PROJECT_FIELDS = ['name', 'description', 'status', 'priority', 'start_date', 'due_date'];
@@ -76,7 +76,8 @@ export const projectsApi = {
     return copy;
   },
 
-  getProjectTaskSummaries: () => run(supabase.from('tasks').select('id, project_id, status, deadline, assigned_to').not('project_id', 'is', null)),
+  /** Progress of every project as totals, and what the signed-in person may do there. */
+  getProjectOverviews: () => run(supabase.rpc('get_project_overview', { p_today: toDayString(new Date()) })),
 
   getProjectTasks: (projectId) => run(
     supabase.from('tasks').select(TASK_SELECT).eq('project_id', projectId).order('created_at', { ascending: false })

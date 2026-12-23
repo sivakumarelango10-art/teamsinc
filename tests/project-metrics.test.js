@@ -55,13 +55,14 @@ describe('Project metrics', () => {
     const rows = buildPortfolio([
       project({ created_at: '2026-01-01' }),
       project({ id: 'p2', name: 'Beta', priority: 'URGENT', owner_id: 'u2', due_date: null, created_at: '2026-02-01' })
-    ], [task()], NOW);
+    ], [{ project_id: 'p1', todo: 1, started: 1, completed: 2, overdue: 1, can_open: true, is_mine: true, chat_group_id: 'g1' }], NOW);
+    assert.deepEqual([rows[0].summary.progress, rows[0].summary.open, rows[0].health.key, rows[0].canOpen, rows[0].chatGroupId], [50, 2, 'OFF_TRACK', true, 'g1']);
+    assert.deepEqual([rows[1].summary.progress, rows[1].canOpen, rows[1].isMine], [0, false, false]);
     const names = (options) => selectProjects(rows, options).map((p) => p.name);
     assert.deepEqual(names({}), ['Beta', 'Alpha']);
     assert.deepEqual(names({ sort: 'due' }), ['Alpha', 'Beta']);
     assert.deepEqual(names({ sort: 'priority' }), ['Beta', 'Alpha']);
-    assert.deepEqual(names({ mineFor: 'u1' }), ['Alpha'], 'assigned work counts as mine');
-    assert.deepEqual(names({ mineFor: 'u2' }), ['Beta']);
+    assert.deepEqual(names({ mine: true }), ['Alpha']);
     assert.deepEqual(names({ search: ' bet ' }), ['Beta']);
   });
 
@@ -94,7 +95,7 @@ describe('Duplicating a project', () => {
   it('copies open work, resets it and moves its dates', () => {
     const copy = planProjectCopy({
       project: project({ name: 'Launch', start_date: '2026-01-01', due_date: '2026-01-31' }),
-      tasks: [task({ title: 'Done work', status: 'COMPLETED', deadline: '2026-01-11', assigned_to: 'u2' }), task({ title: 'Dropped', status: 'CANCELLED' })],
+      tasks: [task({ title: 'Done work', status: 'COMPLETED', deadline: '2026-01-11', assigned_to: 'u2' }), task({ title: 'Dropped', status: 'CANCELLED' }), task({ title: 'Left', assigned_to: 'u3', assignee: { is_active: false }, deadline: '2026-01-11' })],
       milestones: [{ title: 'Checkpoint', status: 'COMPLETED', due_date: '2026-01-21' }],
       ownerId: 'u1',
       now: NOW
@@ -103,7 +104,9 @@ describe('Duplicating a project', () => {
       [copy.project.name, copy.project.status, copy.project.start_date, copy.project.due_date],
       ['Launch (copy)', 'PLANNING', '2026-06-15', '2026-07-15']
     );
-    assert.deepEqual(copy.tasks.map((t) => [t.title, t.status, t.deadline, t.assigned_to, t.assigned_by]), [['Done work', 'TODO', '2026-06-25', 'u2', 'u1']]);
+    assert.deepEqual(copy.tasks.map((t) => [t.title, t.status, t.deadline, t.assigned_to, t.assigned_by]), [
+      ['Done work', 'TODO', '2026-06-25', 'u2', 'u1'], ['Left', 'TODO', '2026-06-25', 'u1', 'u1']
+    ]);
     assert.deepEqual(copy.milestones.map((m) => [m.status, m.due_date, m.created_by]), [['PENDING', '2026-07-05', 'u1']]);
   });
 });

@@ -213,7 +213,7 @@ const MeetingHub = () => {
         </div>
 
         {/* Header Right Actions */}
-        <div className="flex items-center gap-3 w-full md:w-auto justify-end">
+        <div className="flex w-full flex-wrap items-center gap-3 md:w-auto md:flex-nowrap md:justify-end">
           {/* Notifications Button */}
           <div className="relative">
             <button
@@ -232,7 +232,7 @@ const MeetingHub = () => {
 
             {/* Notifications Popover Dropdown */}
             {showNotifications && (
-              <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl p-4 z-50 space-y-3">
+              <div className="absolute left-0 mt-2 w-80 max-w-[calc(100vw-5rem)] md:left-auto md:right-0 xl:w-96 rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl p-4 z-50 space-y-3">
                 <div className="flex items-center justify-between border-b border-neutral-800 pb-2">
                   <span className="text-xs font-bold text-white uppercase tracking-wider">
                     Meeting Notifications ({unreadCount} unread)
@@ -300,7 +300,7 @@ const MeetingHub = () => {
             <button
               type="button"
               onClick={() => setIsCreateModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white text-xs font-semibold flex items-center gap-2 whitespace-nowrap shadow-lg shadow-blue-500/20 transition"
             >
               <Plus className="w-4 h-4" />
               <span>Schedule Meeting</span>

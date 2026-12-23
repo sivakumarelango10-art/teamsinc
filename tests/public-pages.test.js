@@ -1,7 +1,10 @@
-import { beforeEach, describe, it } from 'node:test';
+import { before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+import { buildPublicPages } from '../build/publicPages.js';
 import { cleanAddress } from '../src/utils/analytics.js';
+import { PUBLIC_PAGES, SITE } from '../src/pages/public/pageList.js';
 import { CHOICE_VERSION, allowsAnalytics, needsChoice, readChoice, saveChoice, watchChoice } from '../src/utils/cookieChoice.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
@@ -63,31 +66,108 @@ it('page statistics contain no person, search or token', () => {
 
 describe('Addresses of the site', () => {
   const hosting = JSON.parse(read('vercel.json'));
-  const appRewrite = hosting.rewrites.find(({ destination }) => destination === '/index.html');
+  const appRewrite = hosting.rewrites.find(({ destination }) => destination === '/app.html');
   const opensApp = (path) => new RegExp(`^${appRewrite.source}$`).test(path);
+  const publicPaths = PUBLIC_PAGES.map(({ path }) => path);
 
-  it('open the app for every route it has, and answer 404 for everything else', () => {
+  it('open the app or a public page for every route, and answer 404 for everything else', () => {
     const routes = [...read('src/routes/AppRoutes.jsx').matchAll(/['"](\/[a-z][a-z-]*)(?:\/[^'"]*)?['"]/g)].map(([, path]) => path);
     assert.ok(routes.length > 15);
-    for (const path of new Set(routes)) if (path !== '/404') assert.ok(opensApp(path) && opensApp(`${path}/x`), path);
-    for (const path of ['/nonsense', '/wp-admin', '/assets/x.js', '/api/x', '/loginx', '/404', '/robots.txt']) assert.ok(!opensApp(path), path);
+    for (const path of new Set(routes)) {
+      if (path === '/404' || publicPaths.includes(path)) continue;
+      assert.ok(opensApp(path) && opensApp(`${path}/x`), path);
+    }
+    for (const path of publicPaths.slice(1)) {
+      assert.ok(!opensApp(path), path);
+      assert.equal(hosting.rewrites.find(({ source }) => source === path)?.destination, `${path}.html`);
+    }
+    for (const path of ['/nonsense', '/wp-admin', '/assets/x.js', '/api/x', '/loginx', '/404', '/robots.txt', '/app.html']) assert.ok(!opensApp(path), path);
   });
 
   it('tell search engines about the public pages only', () => {
-    const pages = [...read('public/sitemap.xml').matchAll(/<loc>https:\/\/team\.sincommunity\.in([^<]*)<\/loc>/g)].map(([, path]) => path);
-    assert.deepEqual(pages.sort(), ['/cookies', '/login', '/privacy', '/terms']);
-    assert.match(read('public/robots.txt'), /Sitemap: https:\/\/team\.sincommunity\.in\/sitemap\.xml/);
+    const listed = [...read('public/sitemap.xml').matchAll(/<loc>https:\/\/team\.sincommunity\.in([^<]*)<\/loc>/g)].map(([, path]) => path);
+    assert.deepEqual(listed, publicPaths);
     const hidden = hosting.headers.find(({ headers }) => headers.some(({ key }) => key === 'X-Robots-Tag'));
     const isHidden = (path) => new RegExp(`^${hidden.source}$`).test(path);
-    for (const path of ['/meetings', '/founder/users', '/profile/x', '/api/v1/ai/chat']) assert.ok(isHidden(path), path);
-    for (const path of [...pages, '/']) assert.ok(!isHidden(path), path);
+    for (const path of ['/meetings', '/founder/users', '/profile/x', '/chat', '/settings', '/login', '/app.html', '/features/x', '/api/v1/ai/chat']) assert.ok(isHidden(path), path);
+    for (const path of publicPaths) assert.ok(!isHidden(path), path);
+    for (const [, path] of read('public/llms.txt').matchAll(/https:\/\/team\.sincommunity\.in([^)\s]*)/g)) assert.ok(publicPaths.includes(path) || path === '', path);
   });
 
-  it('describe the site with files that exist and valid data', () => {
-    const html = read('index.html');
-    for (const [, file] of html.matchAll(/https:\/\/team\.sincommunity\.in(\/[^"]+\.png)/g)) assert.ok(existsSync(new URL(`../public${file}`, import.meta.url)), file);
-    for (const name of ['og:title', 'og:description', 'og:image', 'og:url', 'twitter:card']) assert.ok(html.includes(`"${name}"`), name);
-    const data = JSON.parse(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html)[1]);
-    assert.equal(data['@type'], 'WebApplication');
+  it('let search crawlers in, keep training crawlers out, and close the API to all', () => {
+    const groups = read('public/robots.txt').replace(/^#.*\n/gm, '').split(/\n\n+/).map((group) => ({
+      agents: [...group.matchAll(/^User-agent: (.+)$/gm)].map(([, name]) => name), closed: [...group.matchAll(/^Disallow: (.+)$/gm)].map(([, path]) => path)
+    })).filter(({ agents }) => agents.length);
+    const closedFor = (name) => groups.find(({ agents }) => agents.includes(name))?.closed;
+    for (const name of ['*', 'Googlebot', 'Bingbot', 'OAI-SearchBot', 'ChatGPT-User', 'Claude-SearchBot', 'Claude-User', 'PerplexityBot']) assert.deepEqual(closedFor(name), ['/api/'], name);
+    for (const name of ['GPTBot', 'ClaudeBot', 'Google-Extended', 'CCBot']) assert.deepEqual(closedFor(name), ['/'], name);
+    assert.match(read('public/robots.txt'), /^Sitemap: https:\/\/team\.sincommunity\.in\/sitemap\.xml$/m);
+  });
+
+  it('pass a visit that returns from Google, or of somebody signed in, on to the app', () => {
+    const visit = (href, stored = {}) => {
+      const moves = [];
+      const { search, hash } = new URL(href, SITE);
+      runInNewContext(read('public/start.js'), { location: { search, hash, replace: (to) => moves.push(to) }, localStorage: stored });
+      return moves;
+    };
+    assert.deepEqual(visit('/#access_token=a&refresh_token=b'), ['/login#access_token=a&refresh_token=b']);
+    assert.deepEqual(visit('/?code=abc'), ['/login?code=abc']);
+    assert.deepEqual(visit('/?error=access_denied&error_description=x'), ['/login?error=access_denied&error_description=x']);
+    assert.deepEqual(visit('/', { 'sb-abc-auth-token': '{}' }), ['/login']);
+    assert.deepEqual(visit('/#day', { teamsync_theme: 'light' }), []);
+    assert.deepEqual(visit('/?utm_source=x'), []);
+  });
+});
+
+describe('Public pages', () => {
+  let pages;
+  before(async () => { pages = await buildPublicPages(read('index.html').replace('/src/main.jsx', '/assets/index-x.js')); });
+  const one = (html, pattern) => {
+    const found = [...html.matchAll(pattern)];
+    assert.equal(found.length, 1, String(pattern));
+    return found[0][1];
+  };
+
+  it('are complete without JavaScript: own title, description, address, one main heading and text', () => {
+    const titles = new Set();
+    for (const { path, file } of PUBLIC_PAGES) {
+      const html = pages[file];
+      titles.add(one(html, /<title>([^<]+)<\/title>/g));
+      const description = one(html, /<meta name="description" content="([^"]+)"/g);
+      assert.ok(description.length > 50 && description.length <= 165, `${path}: ${description.length}`);
+      assert.equal(one(html, /<link rel="canonical" href="([^"]+)"/g), `${SITE}${path}`);
+      assert.equal(one(html, /<meta property="og:url" content="([^"]+)"/g), `${SITE}${path}`);
+      one(html, /<h1[^>]*>([\s\S]+?)<\/h1>/g);
+      const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+      assert.ok(text.length > 900, `${path}: ${text.length}`);
+      assert.doesNotMatch(html, /name="robots" content="noindex"/);
+      for (const [, image] of html.matchAll(/https:\/\/team\.sincommunity\.in(\/[^"]+\.png)/g)) assert.ok(existsSync(new URL(`../public${image}`, import.meta.url)), image);
+      for (const [, link] of html.matchAll(/<a [^>]*href="(\/[^"#]*)/g)) assert.ok(link === '/login' || PUBLIC_PAGES.some((page) => page.path === link), link);
+    }
+    assert.equal(titles.size, PUBLIC_PAGES.length);
+  });
+
+  it('describe themselves with valid data and nothing made up', () => {
+    for (const { path, file } of PUBLIC_PAGES) {
+      const graph = JSON.parse(one(pages[file], /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))['@graph'];
+      const types = graph.map((entry) => entry['@type']);
+      assert.ok(types.includes('Organization') && types.includes('WebSite'), path);
+      assert.equal(types.includes('SoftwareApplication'), path === '/');
+      assert.equal(types.includes('BreadcrumbList'), path !== '/');
+      assert.doesNotMatch(JSON.stringify(graph), /aggregateRating|"review|"offers|telephone|\[Legal|\[Contact/i);
+    }
+  });
+
+  it('start without the code of the app, which stays hidden from search engines', () => {
+    for (const { file, needsApp } of PUBLIC_PAGES) assert.equal(/type="module"/.test(pages[file]), Boolean(needsApp), file);
+    assert.match(pages['index.html'], /<script src="\/start\.js"><\/script>/);
+    assert.match(pages['app.html'], /name="robots" content="noindex"/);
+    assert.match(pages['app.html'], /<div id="root"[^>]*><\/div>/);
+    assert.match(pages['app.html'], /type="module"/);
+  });
+
+  it('do not name what is still missing in the legal details as if it were a fact', () => {
+    for (const { file, needsApp } of PUBLIC_PAGES) if (!needsApp) assert.doesNotMatch(pages[file], /\[(Legal|Contact|Governing|How long)/, file);
   });
 });

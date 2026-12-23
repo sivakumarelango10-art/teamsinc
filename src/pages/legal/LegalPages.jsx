@@ -35,7 +35,7 @@ const Terms = () => (
       <p>Do not look for ways around access rules, use data for anything but your work, upload harmful or unlawful files, harass others, mark attendance for another person, or record a call without telling everybody in it.</p>
     </Part>
     <Part title="AI features">
-      <p>The Copilot and the resume reader use outside AI services. Their answers can be wrong or incomplete. Check them before you rely on them, above all for decisions about people. The Copilot changes nothing until you confirm it.</p>
+      <p>The Copilot and the resume reader use outside AI services. Their answers can be wrong or incomplete. Check them before you rely on them, above all for decisions about people. The Copilot sends messages and creates or changes tasks, projects, meetings and bug reports in your name when you ask it to. It asks first when several people are affected or something is unclear. You are responsible for what you ask it to do.</p>
       <p>If you add your own AI key, the terms and prices of that provider apply to you.</p>
     </Part>
     <Part title="Content and rights">
@@ -66,7 +66,7 @@ const Privacy = () => (
         ['Messages', 'chats, voice messages and files, which the members of that chat can open.'],
         ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Photos are looked at by people. No software compares faces.'],
         ['Notifications', 'the address your browser gives us for push messages, with the name of the browser, if you turn them on.'],
-        ['AI use', 'which model answered, when, and how much was used. Copilot chats are not saved. Your own AI keys are stored encrypted and never shown again.'],
+        ['AI use', 'which model answered, when, and how much was used. Copilot chats are not saved. What the Copilot did for you is recorded: the kind of action, its target, the result and the time, but not the text of messages. Your own AI keys are stored encrypted and never shown again.'],
         ['Problems', 'errors and slow requests, after e-mail addresses, ids and tokens were removed.']
       ]} />
     </Part>

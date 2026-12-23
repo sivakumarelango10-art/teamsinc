@@ -3,9 +3,11 @@ import { formatDistanceToNow } from 'date-fns';
 import { Loader2, Plus } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { aiKeysApi } from '../../api/aiKeysApi';
-import { canUseCopilot, MODES, statusOf } from '../../utils/aiKeys';
+import { canUseCopilot, statusOf } from '../../utils/aiKeys';
+import { modeLabel } from '../../utils/aiModels';
 import { describeError, showError, showNotice } from '../../utils/notices';
 import ConfirmModal from '../common/ConfirmModal';
+import { WorkspaceModelDialog } from '../ai/WorkspaceModelDialog';
 import { Field, FIELD } from '../common/FormDialog';
 import { AiKeyDialog } from './AiKeyDialog';
 import { AiUsage } from './AiUsage';
@@ -24,7 +26,7 @@ const Limits = ({ quota, quotaAt, quotaNote }) => (quota ? (
 
 const KeyRow = ({ saved, provider, busy, onTest, onSwitch, onEdit, onRemove }) => {
   const [status, colours] = statusOf(saved);
-  const { id, label, model, mode, modes, lastFour, isEnabled } = saved;
+  const { id, label, model, mode, modes, lastFour, isEnabled, info, isModelGone } = saved;
   return (
     <li className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
       <div className="min-w-0">
@@ -33,8 +35,11 @@ const KeyRow = ({ saved, provider, busy, onTest, onSwitch, onEdit, onRemove }) =
           <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colours}`}>{status}</span>
         </div>
         <p className="mt-1 break-words text-xs text-neutral-300">
-          {provider.name}, {model}{modes.length > 1 && `, ${MODES.find(({ value }) => value === mode).label.toLowerCase()} effort`}, key ending in <span className="font-mono">{lastFour}</span>
+          {provider.name}, {model}{modes.length > 1 && `, ${modeLabel(mode).toLowerCase()} effort`}, key ending in <span className="font-mono">{lastFour}</span>
         </p>
+        {isModelGone && <p className="mt-1.5 text-xs text-amber-300">{provider.name} no longer lists this model. Choose another one.</p>}
+        {info?.expires && <p className="mt-1.5 text-xs text-amber-300">{provider.name} takes this model offline on {info.expires}.</p>}
+        {info?.tools === false && <p className="mt-1.5 text-xs text-amber-300">This model cannot use tools, so the Copilot does not work with it.</p>}
         <Limits {...saved} quotaNote={provider.quotaNote} />
       </div>
       <div className="flex shrink-0 flex-wrap gap-2">
@@ -53,7 +58,7 @@ export const AiKeysSection = () => {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null); // the id of a key, or 'choice'
-  const [editing, setEditing] = useState(null); // a key, or 'new'
+  const [editing, setEditing] = useState(null); // a key, 'new' or 'workspace'
   const [removing, setRemoving] = useState(null);
   const navigate = useNavigate();
   const { state } = useLocation();
@@ -139,6 +144,15 @@ export const AiKeysSection = () => {
                 />
               ))}
             </ul>
+            {settings.workspace.canChoose && (
+              <div className="flex flex-col gap-3 border-t border-neutral-800 py-4 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0">
+                  <h3 className="text-sm font-bold text-white">Workspace AI</h3>
+                  <p className="mt-1 break-words text-xs text-neutral-300">Google Gemini, {settings.workspace.model ? `${settings.workspace.model}${settings.workspace.modes.length > 1 ? `, ${modeLabel(settings.workspace.mode).toLowerCase()} effort` : ''}` : 'model chosen automatically'}</p>
+                </div>
+                <button type="button" onClick={() => setEditing('workspace')} disabled={Boolean(busy)} className={`${BUTTON} self-start`}>Choose model</button>
+              </div>
+            )}
             {settings.keys.length > 0 && (
               <div className="grid gap-4 border-t border-neutral-800 pt-5 sm:grid-cols-2">
                 <Field label="Answers first">
@@ -162,7 +176,8 @@ export const AiKeysSection = () => {
       </section>
       <AiUsage />
 
-      {editing && <AiKeyDialog providers={settings.providers} saved={editing === 'new' ? null : editing} onSave={save} onClose={() => setEditing(null)} />}
+      {editing === 'workspace' && <WorkspaceModelDialog workspace={settings.workspace} onSave={async (choice) => setSettings(await aiKeysApi.choose({ preferred: settings.preferred, fallback: settings.fallback, ...choice }))} onClose={() => setEditing(null)} />}
+      {editing && editing !== 'workspace' && <AiKeyDialog providers={settings.providers} saved={editing === 'new' ? null : editing} onSave={save} onClose={() => setEditing(null)} />}
       <ConfirmModal
         isOpen={Boolean(removing)}
         title={`Remove ${removing?.label}?`}

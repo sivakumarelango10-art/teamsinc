@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { publicPagesPlugin } from './build/publicPages.js';
 
 function apiMiddlewarePlugin() {
   return {
@@ -17,7 +18,7 @@ function apiMiddlewarePlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), apiMiddlewarePlugin()],
+  plugins: [react(), apiMiddlewarePlugin(), publicPagesPlugin()],
   server: {
     port: 5173,
     host: true

@@ -10,12 +10,6 @@ const SWITCHED_OFF = ['Switched off', 'border-neutral-700 text-neutral-400'];
 
 export const statusOf = ({ isEnabled, status }) => (isEnabled ? STATUS[status] : SWITCHED_OFF);
 
-export const MODES = [
-  { value: 'low', label: 'Low', hint: 'Fast and cheap' },
-  { value: 'normal', label: 'Normal', hint: 'Balanced' },
-  { value: 'high', label: 'High', hint: 'Thinks longer, uses more tokens' }
-];
-
 /** Whether the Copilot can answer this person at all. A key that was refused needs their attention first. */
 export const canUseCopilot = ({ workspace, keys }) => workspace.inCopilot || keys.some(({ isEnabled, status }) => isEnabled && !['invalid', 'denied'].includes(status));
 

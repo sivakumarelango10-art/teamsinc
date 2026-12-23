@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-  <url><loc>https://team.sincommunity.in/login</loc></url>
+  <url><loc>https://team.sincommunity.in/</loc></url>
+  <url><loc>https://team.sincommunity.in/features</loc></url>
+  <url><loc>https://team.sincommunity.in/help</loc></url>
+  <url><loc>https://team.sincommunity.in/about</loc></url>
   <url><loc>https://team.sincommunity.in/terms</loc></url>
   <url><loc>https://team.sincommunity.in/privacy</loc></url>
   <url><loc>https://team.sincommunity.in/cookies</loc></url>

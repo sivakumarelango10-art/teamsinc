@@ -1,19 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, Copy, Loader2, RotateCcw, Send, X } from 'lucide-react';
+import { Check, CircleAlert, Copy, Loader2, RotateCcw, Send, Square, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { aiKeysApi } from '../../api/aiKeysApi';
-import { copilotApi } from '../../api/copilotApi';
 import { useAuth } from '../../hooks/useAuth';
+import { useCopilotChat } from '../../hooks/useCopilotChat';
 import { useDialog } from '../../hooks/useDialog';
 import { canUseCopilot } from '../../utils/aiKeys';
-import { readAnswer, runAction } from '../../utils/copilotActions';
 import { describeError, showError } from '../../utils/notices';
 import MarkdownRenderer from '../common/MarkdownRenderer';
-import ActionConfirmationCard from './ActionConfirmationCard';
-import { CopilotAiPicker } from './CopilotAiPicker';
+import ActionCard from './ActionCard';
+import { AiPicker } from './AiPicker';
 
 const SLIDE_MS = 420;
-const RESEARCH = /^\/research\b\s*/i;
 const BRIEFING = 'Give me a briefing for today: what is due or late, what needs a decision, and which meetings are coming.';
 const HEADER_BUTTON = 'rounded-lg p-2 text-neutral-400 transition hover:bg-neutral-900 hover:text-white';
 
@@ -27,19 +25,28 @@ const DIAGNOSTIC_SUGGESTIONS = [
   { label: 'Slow queries', prompt: 'Which database queries are slowest, and what would make them faster?' }
 ];
 
-const newMessage = (role, values) => ({ id: crypto.randomUUID(), role, at: new Date(), ...values });
+/** The steps that really run on the server, in their order. */
+const Steps = ({ running: { kind, steps } }) => {
+  const isBetween = !steps.some(({ isRunning }) => isRunning);
+  return (
+    <div role="status" className="space-y-1.5 text-xs text-neutral-400">
+      {steps.map(({ label, isRunning, isOk }, index) => (
+        <p key={index} className="flex items-center gap-2">
+          {isRunning ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : isOk ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <CircleAlert className="h-3.5 w-3.5 text-amber-300" aria-hidden="true" />}
+          {label}{!isRunning && !isOk && ': did not work'}
+        </p>
+      ))}
+      {isBetween && <p className="flex items-center gap-2"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> {kind === 'research' ? 'Searching the web. This can take up to a minute.' : 'Waiting for the AI'}</p>}
+    </div>
+  );
+};
 
-/** What the AI sees of a message later: also what became of the cards. */
-const asTurn = ({ role, text, actions = [] }) => ({
-  role, text: [text, ...actions.map(({ type, preview, status }) => `[Card ${type} "${preview.title}": ${{ DONE: 'confirmed and done', CANCELLED: 'cancelled' }[status] || 'not confirmed'}]`)].join('\n')
-});
-
-const Answer = ({ message, onConfirm, onCancel }) => {
+const Answer = ({ message, isLast, isBusy, onDecide, onPick }) => {
   const [isCopied, setIsCopied] = useState(false);
-  const { text, steps = [], sources = [], searches = [], actions = [], notice, provider, model, isResearch } = message;
-  const failed = steps.filter(({ isOk }) => !isOk);
-  // What was prepared is on its card.
-  const done = [...new Set(steps.filter(({ isOk, tool }) => isOk && !tool.startsWith('propose_')).map(({ label }) => label))];
+  const { text, steps = [], sources = [], searches = [], actions = [], choices, changedNothing, notice, provider, model, isResearch } = message;
+  const failed = choices ? [] : steps.filter(({ isOk }) => !isOk);
+  // What was done or prepared is on its card.
+  const done = [...new Set(steps.filter(({ isOk, isAction }) => isOk && !isAction).map(({ label }) => label))];
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(text);
@@ -53,7 +60,17 @@ const Answer = ({ message, onConfirm, onCancel }) => {
     <div className="max-w-[92%] rounded-2xl rounded-bl-sm border border-neutral-800 bg-neutral-900/70 px-3.5 py-2.5 text-xs leading-relaxed text-neutral-200">
       {notice && <p className="mb-2 text-[11px] text-amber-300">{notice}</p>}
       <div className="break-words"><MarkdownRenderer content={text} /></div>
-      {actions.map((action) => <ActionConfirmationCard key={action.id} action={action} onConfirm={() => onConfirm(message.id, action)} onCancel={() => onCancel(message.id, action)} />)}
+      {changedNothing && <p className="mt-2 text-[11px] text-amber-300">Nothing was changed or sent for this answer.</p>}
+      {actions.map((action) => <ActionCard key={action.id} action={action} onDecide={onDecide} />)}
+      {choices && isLast && (
+        <div role="group" aria-label="Who do you mean?" className="mt-3 flex flex-col items-start gap-1.5">
+          {choices.map((person) => (
+            <button key={person.id} type="button" onClick={() => onPick(message, person)} disabled={isBusy} className="rounded-lg border border-neutral-700 px-3 py-1.5 text-left text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50">
+              {person.name} <span className="font-normal text-neutral-400">{person.detail}</span>
+            </button>
+          ))}
+        </div>
+      )}
       {sources.length > 0 && (
         <div className="mt-3 border-t border-neutral-800 pt-2">
           <h3 className="text-[11px] font-semibold text-neutral-300">Sources</h3>
@@ -97,16 +114,14 @@ const Setup = ({ hasKeys, onStart }) => (
 const AICopilotDrawer = ({ isOpen, onClose }) => {
   const { profile, isFounder, isAdmin } = useAuth();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
 
   const [shouldRender, setShouldRender] = useState(isOpen);
   const [isSlideActive, setIsSlideActive] = useState(false);
   const [settings, setSettings] = useState(null);
   const [settingsError, setSettingsError] = useState('');
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState([]);
-  const [waitingFor, setWaitingFor] = useState(null); // 'answer', 'research' or null
-  const chat = useRef(0); // an answer for a chat that was reset is dropped
+  const { messages, running, ask: send, decide, reset, stop } = useCopilotChat(profile?.id);
   const endRef = useRef(null);
   const inputRef = useRef(null);
   const dialogRef = useDialog(isOpen && shouldRender, onClose);
@@ -142,74 +157,22 @@ const AICopilotDrawer = ({ isOpen, onClose }) => {
   useEffect(() => { if (isOpen) loadSettings(); }, [isOpen, loadSettings]);
 
   // A link in the chat or to the settings opens another page behind the drawer.
-  const openedOn = useRef(pathname);
+  const address = pathname + search;
+  const openedOn = useRef(address);
   useEffect(() => {
-    if (openedOn.current !== pathname && isOpen) onClose();
-    openedOn.current = pathname;
-  }, [pathname, isOpen, onClose]);
+    if (openedOn.current !== address && isOpen) onClose();
+    openedOn.current = address;
+  }, [address, isOpen, onClose]);
 
   const isReady = Boolean(settings) && canUseCopilot(settings);
-  useEffect(() => { if (isSlideActive) endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, waitingFor, isSlideActive]);
-  useEffect(() => { if (isSlideActive && isReady && !waitingFor) inputRef.current?.focus({ preventScroll: true }); }, [isSlideActive, isReady, waitingFor]);
+  useEffect(() => { if (isSlideActive) endRef.current?.scrollIntoView({ block: 'end' }); }, [messages, running, isSlideActive]);
+  useEffect(() => { if (isSlideActive && isReady && !running) inputRef.current?.focus({ preventScroll: true }); }, [isSlideActive, isReady, running]);
 
-  const add = (role, values) => setMessages((current) => [...current, newMessage(role, values)]);
-  const setAction = (messageId, actionId, change) => setMessages((current) => current.map((message) => (message.id !== messageId ? message
-    : { ...message, actions: message.actions.map((action) => (action.id === actionId ? { ...action, ...change } : action)) })));
-
-  const confirm = async (messageId, action) => {
-    setAction(messageId, action.id, { status: 'RUNNING', error: '' });
-    try {
-      const text = await runAction(action, profile);
-      setAction(messageId, action.id, { status: 'DONE' });
-      add('assistant', { text });
-    } catch (err) {
-      setAction(messageId, action.id, { status: 'PENDING', error: describeError(err, 'This did not work, so nothing was changed.') });
-    }
-  };
-  const cancel = (messageId, action) => setAction(messageId, action.id, { status: 'CANCELLED' });
-
-  const ask = async (wanted, shown = wanted) => {
-    const text = wanted.trim();
-    if (!text || waitingFor) return;
+  const ask = (text, options) => {
     setInput('');
-
-    const pending = messages.flatMap(({ id, actions = [] }) => actions.filter(({ status }) => status === 'PENDING').map((action) => ({ id, action })));
-    const answer = pending.length === 1 && readAnswer(text);
-    if (answer) {
-      add('user', { text: shown });
-      if (answer === 'yes') await confirm(pending[0].id, pending[0].action);
-      else cancel(pending[0].id, pending[0].action);
-      return;
-    }
-
-    const isResearch = RESEARCH.test(text);
-    const question = text.replace(RESEARCH, '');
-    if (isResearch && !question) {
-      add('assistant', { text: 'Write what to look for, for example `/research How do other teams plan sprints?`' });
-      return;
-    }
-    const mine = newMessage('user', { text: shown, sent: text });
-    const history = [...messages.filter(({ isError }) => !isError), mine];
-    setMessages((current) => [...current, mine]);
-    setWaitingFor(isResearch ? 'research' : 'answer');
-    const current = chat.current;
-    try {
-      const result = isResearch ? await copilotApi.research(question) : await copilotApi.ask(history.map((message) => asTurn({ ...message, text: message.sent || message.text })));
-      if (current === chat.current) add('assistant', { ...result, isResearch });
-    } catch (err) {
-      if (current !== chat.current) return;
-      if (err.code === 'AI_SETUP_NEEDED') await loadSettings();
-      add('assistant', { text: describeError(err, 'The Copilot could not answer.'), isError: true, retry: { text, shown } });
-    } finally {
-      if (current === chat.current) setWaitingFor(null);
-    }
+    send(text, { ...options, onSetupNeeded: loadSettings });
   };
-
-  const reset = () => {
-    chat.current += 1;
-    setMessages([]);
-    setWaitingFor(null);
-  };
+  const pick = ({ questionId, question }, person) => ask(question.text, { shown: `${person.name} (${person.detail})`, again: { questionId, picked: [...question.picked, person.id] } });
   const startSetup = () => {
     onClose();
     navigate('/settings', { state: { copilotSetup: pathname } });
@@ -244,42 +207,44 @@ const AICopilotDrawer = ({ isOpen, onClose }) => {
         {settings && !isReady && <Setup hasKeys={settings.keys.length > 0} onStart={startSetup} />}
         {isReady && (
           <>
-            <CopilotAiPicker settings={settings} onChange={setSettings} disabled={Boolean(waitingFor)} />
+            <div className="border-b border-neutral-800 px-4 py-2.5"><AiPicker settings={settings} onChange={setSettings} disabled={Boolean(running)} hasWorkspace={settings.workspace.inCopilot} /></div>
             <div className="flex-1 space-y-3.5 overflow-y-auto p-4" role="log" aria-label="Chat with the Copilot">
               {!messages.length && (
                 <div className="space-y-2 pt-6 text-center">
-                  <p className="text-sm font-bold text-white">What do you want to know, {profile?.full_name?.split(' ')[0]}?</p>
-                  <p className="mx-auto max-w-sm text-xs leading-relaxed text-neutral-400">I look up tasks, projects, people, meetings, tickets and bug reports you can see. I can prepare changes, and you confirm them. Start with <code className="text-neutral-200">/research</code> to search the web.</p>
+                  <p className="text-sm font-bold text-white">What can I do for you, {profile?.full_name?.split(' ')[0]}?</p>
+                  <p className="mx-auto max-w-sm text-xs leading-relaxed text-neutral-400">I look things up and do them for you: send messages, create and change tasks, projects, meetings and bug reports, with the same rights as you. I ask first when it reaches several people or is not clear. Start with <code className="text-neutral-200">/research</code> to search the web.</p>
                 </div>
               )}
-              {messages.map((message) => {
+              {messages.map((message, index) => {
                 if (message.role === 'user') return <div key={message.id} className="flex justify-end"><p className="max-w-[92%] whitespace-pre-wrap break-words rounded-2xl rounded-br-sm border border-neutral-700 bg-neutral-800 px-3.5 py-2.5 text-xs text-white">{message.text}</p></div>;
-                if (!message.isError) return <Answer key={message.id} message={message} onConfirm={confirm} onCancel={cancel} />;
+                if (!message.isError) return <Answer key={message.id} message={message} isLast={index === messages.length - 1} isBusy={Boolean(running)} onDecide={decide} onPick={pick} />;
                 return (
                   <div key={message.id} role="alert" className="max-w-[92%] rounded-2xl rounded-bl-sm border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs leading-relaxed text-red-300">
                     {message.text}
-                    <button type="button" onClick={() => ask(message.retry.text, message.retry.shown)} disabled={Boolean(waitingFor)} className="ml-1 font-semibold text-white underline underline-offset-4 disabled:opacity-50">Try again</button>
+                    <button type="button" onClick={() => ask(message.retry.text, message.retry)} disabled={Boolean(running)} className="ml-1 font-semibold text-white underline underline-offset-4 disabled:opacity-50">Try again</button>
+                    {message.actions.map((action) => <ActionCard key={action.id} action={action} onDecide={decide} />)}
                   </div>
                 );
               })}
-              {waitingFor && <p role="status" className="flex items-center gap-2 text-xs text-neutral-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> {waitingFor === 'research' ? 'Searching the web. This can take up to a minute.' : 'Looking it up'}</p>}
+              {running && <Steps running={running} />}
               <div ref={endRef} />
             </div>
 
             <div className="border-t border-neutral-800 p-3">
               <div className="mb-2.5 flex gap-1.5 overflow-x-auto [scrollbar-width:none]">
                 {suggestions.map(({ label, prompt }) => (
-                  <button key={label} type="button" onClick={() => ask(prompt, label)} disabled={Boolean(waitingFor)} className="shrink-0 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:border-neutral-600 hover:text-white disabled:opacity-50">{label}</button>
+                  <button key={label} type="button" onClick={() => ask(prompt, { shown: label })} disabled={Boolean(running)} className="shrink-0 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:border-neutral-600 hover:text-white disabled:opacity-50">{label}</button>
                 ))}
-                <button type="button" onClick={() => { setInput('/research '); inputRef.current?.focus(); }} disabled={Boolean(waitingFor)} className="shrink-0 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:border-neutral-600 hover:text-white disabled:opacity-50">Search the web</button>
+                <button type="button" onClick={() => { setInput('/research '); inputRef.current?.focus(); }} disabled={Boolean(running)} className="shrink-0 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1.5 text-[11px] font-medium text-neutral-300 transition hover:border-neutral-600 hover:text-white disabled:opacity-50">Search the web</button>
               </div>
-              <form onSubmit={(e) => { e.preventDefault(); ask(input); }} className="flex items-end gap-2">
+              <form onSubmit={(e) => { e.preventDefault(); if (!running) ask(input); }} className="flex items-end gap-2">
                 <textarea
-                  ref={inputRef} rows={1} value={input} onChange={(e) => setInput(e.target.value)} maxLength={8000} aria-label="Question for the Copilot" placeholder="Ask about your workspace"
-                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); ask(input); } }}
+                  ref={inputRef} rows={1} value={input} onChange={(e) => setInput(e.target.value)} maxLength={8000} aria-label="Message to the Copilot" placeholder="Ask, or say what to do"
+                  onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); if (!running) ask(input); } }}
                   className="max-h-32 min-h-[42px] flex-1 resize-none rounded-xl border border-neutral-800 bg-neutral-900 px-3.5 py-2.5 text-sm text-white placeholder-neutral-500 outline-none transition [field-sizing:content] focus:border-white"
                 />
-                <button type="submit" disabled={!input.trim() || Boolean(waitingFor)} aria-label="Send" className="shrink-0 rounded-xl bg-white p-3 text-black transition hover:bg-neutral-200 disabled:opacity-40"><Send className="h-4 w-4" aria-hidden="true" /></button>
+                {running ? <button type="button" onClick={stop} aria-label="Stop" title="Stop" className="shrink-0 rounded-xl border border-neutral-700 p-3 text-white transition hover:bg-neutral-900"><Square className="h-4 w-4" aria-hidden="true" /></button>
+                  : <button type="submit" disabled={!input.trim()} aria-label="Send" className="shrink-0 rounded-xl bg-white p-3 text-black transition hover:bg-neutral-200 disabled:opacity-40"><Send className="h-4 w-4" aria-hidden="true" /></button>}
               </form>
             </div>
           </>

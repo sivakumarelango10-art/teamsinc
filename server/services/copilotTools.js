@@ -1,20 +1,9 @@
-import crypto from 'node:crypto';
-import { readAs, sanitizeDbErrorMessage } from '../db.js';
+import { query, readAs, sanitizeDbErrorMessage } from '../db.js';
+import { actionsFor, performAction } from './copilotEngine.js';
+import { BUG_STATUS, day, findRow, flag, input, isEmpty, MANAGERS, oneOf, PRIORITY, PROJECT_STATUS, SEVERITY, TASK_STATUS, text } from './copilotInput.js';
 import { DIAGNOSTIC_TOOLS } from './diagnosticTools.js';
 
 const MAX_ROWS = 25;
-const MANAGERS = ['FOUNDER', 'ADMIN'];
-const TASK_STATUS = ['TODO', 'IN_PROGRESS', 'ON_HOLD', 'BLOCKED', 'UNDER_REVIEW', 'COMPLETED', 'CANCELLED'];
-const PRIORITY = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
-const SEVERITY = ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'];
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-const text = (description, values) => ({ type: 'string', description, ...(values && { enum: values }) });
-const flag = (description) => ({ type: 'boolean', description });
-const input = (properties = {}, required = []) => ({ type: 'object', properties, ...(required.length && { required }) });
-
-/** Something the model has to correct or tell the person. Not a failure of the server. */
-export const toolError = (message) => Object.assign(new Error(message), { isForModel: true });
 
 /** Collects the conditions of a query and their values. */
 function filters(first = []) {
@@ -23,7 +12,7 @@ function filters(first = []) {
   return {
     values,
     add(value, condition) {
-      if (value === undefined || value === null || value === '') return;
+      if (isEmpty(value)) return;
       values.push(value);
       conditions.push(condition.replaceAll('?', `$${values.length}`));
     },
@@ -32,20 +21,11 @@ function filters(first = []) {
   };
 }
 const like = (value) => (value ? `%${String(value).slice(0, 100).replace(/[\\%_]/g, '\\$&')}%` : null);
-const oneOf = (value, values, name) => {
-  if (value === undefined || value === null || value === '') return null;
-  if (!values.includes(value)) throw toolError(`${name} has to be one of ${values.join(', ')}.`);
-  return value;
-};
-const day = (value, name) => {
-  if (!value) return null;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number.isNaN(Date.parse(value))) throw toolError(`${name} has to be a date such as 2026-01-31.`);
-  return value;
-};
 const limited = (rows) => ({ shown: Math.min(rows.length, MAX_ROWS), hasMore: rows.length > MAX_ROWS, items: rows.slice(0, MAX_ROWS) });
 const TODAY = '(now() AT TIME ZONE $1)::date';
 const OPEN_TASK = "t.status NOT IN ('COMPLETED', 'CANCELLED')";
 
+// `isNames`: returns nothing that other people could have written as an instruction to the AI.
 const READ_TOOLS = [
   {
     name: 'get_overview', label: 'Workspace overview',
@@ -92,12 +72,12 @@ const READ_TOOLS = [
     })
   },
   {
-    name: 'find_projects', label: 'Projects',
+    name: 'find_projects', label: 'Projects', isNames: true, // only the Founder and Admins write these texts
     description: 'Projects with status, dates, owner, open and overdue tasks and unfinished milestones.',
-    parameters: input({ status: text('Only this status', ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED']), search: text('Part of the name or description') }),
+    parameters: input({ status: text('Only this status', PROJECT_STATUS), search: text('Part of the name or description') }),
     run: (wanted, { read, timeZone }) => read(async (sql) => {
       const where = filters([timeZone]);
-      where.add(oneOf(wanted.status, ['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED'], 'status'), 'pr.status = ?');
+      where.add(oneOf(wanted.status, PROJECT_STATUS, 'status'), 'pr.status = ?');
       where.add(like(wanted.search), '(pr.name ILIKE ? OR pr.description ILIKE ?)');
       return limited(await sql(
         `SELECT pr.id, pr.name, left(pr.description, 300) AS description, pr.status, pr.priority, pr.start_date::text AS "startDate", pr.due_date::text AS "dueDate", o.full_name AS owner,
@@ -109,8 +89,8 @@ const READ_TOOLS = [
     })
   },
   {
-    name: 'find_people', label: 'People',
-    description: 'People in the workspace with role, departments and open tasks. Gives the ids that proposals need.',
+    name: 'find_people', label: 'People', isNames: true,
+    description: 'People in the workspace with role, departments and open tasks. Gives the ids that actions need. Always use it before writing to or assigning something to somebody.',
     parameters: input({ name: text('Part of the name'), department: text('Part of the department name') }),
     run: (wanted, { read, timeZone }) => read(async (sql) => {
       const where = filters([timeZone]);
@@ -123,7 +103,7 @@ const READ_TOOLS = [
     })
   },
   {
-    name: 'find_departments', label: 'Departments',
+    name: 'find_departments', label: 'Departments', isNames: true,
     description: 'Departments with members, open and overdue tasks, and how many people are planned there on a day.',
     parameters: input({ date: text('Day of the daily plan, YYYY-MM-DD. Today when left out') }),
     run: (wanted, { read, timeZone }) => read(async (sql) => limited(await sql(
@@ -168,10 +148,10 @@ const READ_TOOLS = [
   {
     name: 'find_bug_reports', label: 'Bug reports',
     description: 'Bug reports that people sent in the app.',
-    parameters: input({ status: text('Only this status', ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED']), severity: text('Only this severity', SEVERITY), openOnly: flag('Only open reports and those in progress'), search: text('Words in the title or description') }),
+    parameters: input({ status: text('Only this status', BUG_STATUS), severity: text('Only this severity', SEVERITY), openOnly: flag('Only open reports and those in progress'), search: text('Words in the title or description') }),
     run: (wanted, { read }) => read(async (sql) => {
       const where = filters();
-      where.add(oneOf(wanted.status, ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'], 'status'), 'b.status = ?');
+      where.add(oneOf(wanted.status, BUG_STATUS, 'status'), 'b.status = ?');
       where.add(oneOf(wanted.severity, SEVERITY, 'severity'), 'b.severity = ?');
       where.add(like(wanted.search), '(b.title ILIKE ? OR b.description ILIKE ?)');
       where.when(wanted.openOnly, "b.status IN ('OPEN', 'IN_PROGRESS')");
@@ -179,85 +159,92 @@ const READ_TOOLS = [
         `SELECT b.id, b.title, left(b.description, 400) AS description, left(b.steps_to_reproduce, 300) AS steps, b.severity, b.status, b.reporter_name AS reporter, p.full_name AS person, b.created_at AS created
          FROM public.bug_reports b LEFT JOIN public.profiles p ON p.id = b.assigned_to WHERE ${where.sql} ORDER BY b.created_at DESC LIMIT ${MAX_ROWS + 1}`, where.values));
     })
+  },
+  {
+    name: 'get_task', label: 'Task',
+    description: 'Everything about one task: description, who assigned it, project, dates. Needs the id from find_tasks.',
+    parameters: input({ taskId: text('Id of the task') }, ['taskId']),
+    run: ({ taskId }, { read }) => findRow(read,
+      `SELECT t.id, t.title, left(t.description, 4000) AS description, t.status, t.priority, t.deadline::text, t.progress_percentage AS progress, p.full_name AS person, a.full_name AS "assignedBy",
+         d.name AS department, pr.name AS project, t.created_at AS created, t.updated_at AS changed
+       FROM public.tasks t LEFT JOIN public.profiles p ON p.id = t.assigned_to LEFT JOIN public.profiles a ON a.id = t.assigned_by LEFT JOIN public.departments d ON d.id = t.department_id LEFT JOIN public.projects pr ON pr.id = t.project_id
+       WHERE t.id = $1`, taskId, 'task')
+  },
+  {
+    name: 'get_project', label: 'Project',
+    description: 'Team, departments and all milestones of one project. Needs the id from find_projects.',
+    parameters: input({ projectId: text('Id of the project') }, ['projectId']),
+    run: ({ projectId }, { read }) => findRow(read,
+      `SELECT pr.id, pr.name, left(pr.description, 4000) AS description, pr.status, pr.start_date::text AS "startDate", pr.due_date::text AS "dueDate",
+         (SELECT json_agg(json_build_object('name', p.full_name, 'role', m.member_role) ORDER BY p.full_name) FROM public.project_members m JOIN public.profiles p ON p.id = m.user_id WHERE m.project_id = pr.id) AS team,
+         (SELECT string_agg(d.name, ', ' ORDER BY d.name) FROM public.project_departments x JOIN public.departments d ON d.id = x.department_id WHERE x.project_id = pr.id) AS departments,
+         (SELECT json_agg(json_build_object('title', s.title, 'status', s.status, 'due', s.due_date) ORDER BY s.sort_order) FROM public.project_milestones s WHERE s.project_id = pr.id) AS milestones
+       FROM public.projects pr WHERE pr.id = $1`, projectId, 'project')
+  },
+  {
+    name: 'find_groups', label: 'Group chats', isNames: true,
+    description: 'Group chats this person belongs to, with their ids. Not the messages in them.',
+    parameters: input({ name: text('Part of the name') }),
+    run: (wanted, { read, user }) => read(async (sql) => {
+      const where = filters([user.id]);
+      where.add(like(wanted.name), 'g.name ILIKE ?');
+      return limited(await sql(
+        `SELECT g.id, g.name, (SELECT count(*)::int FROM public.chat_group_members m WHERE m.group_id = g.id) AS members FROM public.chat_groups g
+         WHERE EXISTS (SELECT 1 FROM public.chat_group_members m WHERE m.group_id = g.id AND m.user_id = $1) AND ${where.sql} ORDER BY g.last_message_at DESC LIMIT ${MAX_ROWS + 1}`, where.values));
+    })
+  },
+  {
+    name: 'get_attendance', label: 'Attendance',
+    description: 'Attendance of the meetings and discussions of a day: how many were present, and who was not. Members see only themselves. Attendance itself can only be started in the Meeting Hub by the Founder.',
+    parameters: input({ date: text('YYYY-MM-DD. Today when left out') }),
+    run: (wanted, { read, timeZone }) => read(async (sql) => limited(await sql(
+      `SELECT m.title, m.start_time AS starts, count(*)::int AS people, (count(*) FILTER (WHERE a.status = 'PRESENT'))::int AS present,
+         string_agg(p.full_name, ', ' ORDER BY p.full_name) FILTER (WHERE a.status = 'PRESENT') AS "presentPeople",
+         string_agg(p.full_name || ' (' || lower(a.status) || ')', ', ' ORDER BY p.full_name) FILTER (WHERE a.status <> 'PRESENT') AS others
+       FROM public.meeting_attendance a JOIN public.meetings m ON m.id = a.meeting_id JOIN public.profiles p ON p.id = a.user_id
+       WHERE (m.start_time AT TIME ZONE $1)::date = COALESCE($2::date, ${TODAY}) GROUP BY m.id ORDER BY m.start_time LIMIT ${MAX_ROWS + 1}`, [timeZone, day(wanted.date, 'date')])))
+  },
+  {
+    name: 'find_notifications', label: 'Notifications',
+    description: 'The latest notifications of this person, about tasks, projects and meetings.',
+    parameters: input({ unreadOnly: flag('Only unread ones') }),
+    run: (wanted, { read, user }) => read(async (sql) => limited(await sql(
+      `SELECT * FROM (SELECT title, message, is_read AS "isRead", created_at AS created FROM public.collaboration_notifications WHERE recipient_id = $1
+         UNION ALL SELECT title, message, is_read, created_at FROM public.meeting_notifications WHERE recipient_id = $1) n
+       WHERE NOT ("isRead" AND $2) ORDER BY created DESC LIMIT ${MAX_ROWS + 1}`, [user.id, wanted.unreadOnly === true])))
+  },
+  {
+    name: 'list_copilot_actions', label: 'What the Copilot did',
+    description: 'What the Copilot did, prepared or failed to do lately. The Founder sees it for everybody, others for themselves.',
+    parameters: input(),
+    // The record is for the server only, so this is where it is decided who reads it.
+    run: async (_, { user }) => limited((await query(
+      `SELECT c.action, c.status, c.card->>'title' AS "what", c.failure, c.was_confirmed AS "wasConfirmed", p.full_name AS person, c.created_at AS at
+       FROM public.copilot_actions c LEFT JOIN public.profiles p ON p.id = c.profile_id WHERE c.profile_id = $1 OR $2 ORDER BY c.created_at DESC LIMIT ${MAX_ROWS + 1}`, [user.id, user.role === 'FOUNDER'])).rows)
   }
 ];
 
-// ─── Proposals ──────────────────────────────────────────────────────────────
-// They only return a card. The page carries it out after the person confirmed, with that person's own rights.
-const required = (value, name, maxLength) => {
-  if (typeof value !== 'string' || !value.trim()) throw toolError(`${name} is missing.`);
-  return value.trim().slice(0, maxLength);
-};
+const TOOLS = [...READ_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
 
-async function findRow(read, table, columns, id, name) {
-  if (!id) return null;
-  const rows = UUID.test(id) ? await read((sql) => sql(`SELECT ${columns} FROM public.${table} WHERE id = $1`, [id])) : [];
-  if (!rows[0]) throw toolError(`There is no such ${name}. Look up the id first.`);
-  return rows[0];
-}
-const findPerson = async (read, id) => {
-  const person = await findRow(read, 'profiles', 'id, full_name, is_active', id, 'person');
-  if (person && !person.is_active) throw toolError(`The account of ${person.full_name} is deactivated.`);
-  return person;
-};
-const proposal = (type, data, preview) => ({
-  output: { prepared: true, note: 'A card is shown. Nothing has changed until the person confirms it.', preview },
-  action: { id: crypto.randomUUID(), type, status: 'PENDING', data, preview }
-});
+export const toolsFor = (role) => [...TOOLS.filter(({ roles }) => !roles || roles.includes(role)), ...actionsFor(role).map((action) => ({ ...action, isAction: true }))];
 
-const PROPOSAL_TOOLS = [
-  {
-    name: 'propose_task', label: 'Prepared a task', roles: MANAGERS,
-    description: 'Shows a card to create a task for a person. Needs the id of the person from find_people.',
-    parameters: input({ title: text('Short title'), description: text('What has to be done'), priority: text('Priority', PRIORITY), deadline: text('YYYY-MM-DD. Ask when it is unclear'), personId: text('Id of the person who does it'), departmentId: text('Id of the department') }, ['title', 'personId', 'deadline']),
-    async run(wanted, { read }) {
-      const title = required(wanted.title, 'title', 200);
-      const deadline = day(required(wanted.deadline, 'deadline', 10), 'deadline');
-      const priority = oneOf(wanted.priority, PRIORITY, 'priority') || 'MEDIUM';
-      const person = await findPerson(read, required(wanted.personId, 'personId', 36));
-      const department = await findRow(read, 'departments', 'id, name', wanted.departmentId, 'department');
-      return proposal('CREATE_TASK', { title, description: String(wanted.description || '').slice(0, 4000), priority, deadline, assigned_to: person.id, department_id: department?.id || null },
-        { title, priority, deadline, assigneeName: person.full_name, departmentName: department?.name });
-    }
-  },
-  {
-    name: 'propose_bug_report', label: 'Prepared a bug report',
-    description: 'Shows a card to send a bug report about the app.',
-    parameters: input({ title: text('Short title'), description: text('What happens and what should happen'), steps: text('Steps to reproduce'), severity: text('Severity', SEVERITY) }, ['title', 'description']),
-    async run(wanted) {
-      const title = required(wanted.title, 'title', 200);
-      const severity = oneOf(wanted.severity, SEVERITY, 'severity') || 'MEDIUM';
-      return proposal('CREATE_BUG', { title, description: required(wanted.description, 'description', 4000), steps_to_reproduce: String(wanted.steps || '').slice(0, 2000), severity }, { title, priority: severity });
-    }
-  },
-  {
-    name: 'propose_task_status', label: 'Prepared a status change',
-    description: 'Shows a card to change the status of a task. Needs the id of the task from find_tasks.',
-    parameters: input({ taskId: text('Id of the task'), status: text('New status', TASK_STATUS) }, ['taskId', 'status']),
-    async run(wanted, { read, user }) {
-      const status = oneOf(required(wanted.status, 'status', 20), TASK_STATUS, 'status');
-      const task = await findRow(read, 'tasks', 'id, title, status, assigned_to', required(wanted.taskId, 'taskId', 36), 'task');
-      if (!MANAGERS.includes(user.role) && task.assigned_to !== user.id) throw toolError('Only the assigned person, the Founder and Admins can change the status of this task.');
-      if (task.status === status) throw toolError(`The task already has the status ${status}.`);
-      return proposal('UPDATE_TASK_STATUS', { taskId: task.id, status }, { title: task.title, change: `${task.status} to ${status}` });
-    }
-  }
-];
-
-const TOOLS = [...READ_TOOLS, ...PROPOSAL_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
-
-export const toolsFor = (role) => TOOLS.filter(({ roles }) => !roles || roles.includes(role));
-
-/** Runs one tool for the person: { output, step, action }. A failure is told to the model and shown to the person. */
-export async function runTool(name, wanted, { user, timeZone }) {
+/**
+ * Runs one tool for the person: { output, step, card, choices }. A failure is told to the model and shown to the person.
+ * `context` is described in copilotEngine.js.
+ */
+export async function runTool(name, wanted, context) {
+  const { user, timeZone } = context;
   const tool = toolsFor(user.role).find((candidate) => candidate.name === name);
   const step = { tool: name, label: tool?.label || name, isOk: false };
   if (!tool) return { output: { error: 'This tool does not exist or is not allowed for this role.' }, step };
   if (!wanted || typeof wanted !== 'object') return { output: { error: 'The input could not be read as JSON.' }, step };
+  if (tool.isAction) {
+    const { hasFailed, ...result } = await performAction(tool, wanted, context);
+    return { ...result, step: { ...step, isOk: !hasFailed, isAction: true } };
+  }
   try {
-    const result = await tool.run(wanted, { user, timeZone, read: (run) => readAs(user, run) });
-    const { output, action } = result.action ? result : { output: result };
-    return { output, action, step: { ...step, isOk: true } };
+    const output = await tool.run(wanted, { user, timeZone, read: (run) => readAs(user, run) });
+    return { output, step: { ...step, isOk: true }, readsTexts: !tool.isNames };
   } catch (err) {
     if (err.isForModel) return { output: { error: err.message }, step };
     console.error(`[Copilot] ${name} failed:`, sanitizeDbErrorMessage(err));

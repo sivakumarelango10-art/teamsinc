@@ -19,13 +19,21 @@ async function send(url, init) {
   }
 }
 
-/** Calls the TeamSync server as the signed-in person. Failures throw the server's own message. */
-export async function apiRequest(path, { method = 'GET', body, headers } = {}) {
+/** An error with the message, status and code the server sent. */
+export function serverError(result, status) {
+  const text = result?.error || 'The server could not complete this request. Please try again.';
+  const reference = result?.requestId;
+  return Object.assign(new Error(status >= 500 && reference ? `${text} Reference: ${reference}` : text), { status, code: result?.code, reference });
+}
+
+/** Sends a request as the signed-in person and returns the response itself. */
+export async function openRequest(path, { method = 'GET', body, headers, signal } = {}) {
   const { data, error } = await supabase.auth.getSession();
   if (error) throw error;
 
-  const response = await send(`/api/v1${path}`, {
+  return send(`/api/v1${path}`, {
     method,
+    signal,
     headers: {
       ...(data.session && { Authorization: `Bearer ${data.session.access_token}` }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -33,15 +41,12 @@ export async function apiRequest(path, { method = 'GET', body, headers } = {}) {
     },
     body: body && JSON.stringify(body)
   });
+}
+
+/** Calls the TeamSync server as the signed-in person. Failures throw the server's own message. */
+export async function apiRequest(path, options) {
+  const response = await openRequest(path, options);
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result) {
-    const text = result?.error || 'The server could not complete this request. Please try again.';
-    const reference = result?.requestId;
-    const failure = new Error(response.status >= 500 && reference ? `${text} Reference: ${reference}` : text);
-    failure.status = response.status;
-    failure.code = result?.code;
-    failure.reference = reference;
-    throw failure;
-  }
+  if (!response.ok || !result) throw serverError(result, response.status);
   return result;
 }

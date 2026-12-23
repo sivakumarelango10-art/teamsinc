@@ -1,5 +1,5 @@
 import React, { Suspense } from 'react';
-import { Routes, Route, Navigate } from 'react-router-dom';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { getRolePath } from '../utils/roles';
@@ -9,6 +9,7 @@ import ChunkErrorBoundary from '../components/common/ChunkErrorBoundary';
 import DashboardLayout from '../components/layout/DashboardLayout';
 import ProtectedRoute from '../components/common/ProtectedRoute';
 import LoadingSpinner from '../components/common/LoadingSpinner';
+import Legal from '../pages/legal/LegalPages'; // not loaded later: its HTML is already on the screen when the app starts
 
 // Lightweight fallback for fast page transitions
 const PageLoadingFallback = () => (
@@ -40,14 +41,17 @@ const MyReportedBugs = lazyWithRetry(() => import('../pages/bugs/MyReportedBugs'
 const MeetingHub = lazyWithRetry(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
 const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile');
 const Settings = lazyWithRetry(() => import('../pages/settings/Settings'), 'Settings');
-const Legal = lazyWithRetry(() => import('../pages/legal/LegalPages'), 'LegalPages');
+const PublicPage = lazyWithRetry(() => import('../pages/public/PublicPage'), 'PublicPage');
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
 const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
-export const AppRoutes = () => {
-  const { profile, loading } = useAuth();
+const OPEN_TO_ALL = ['/terms', '/privacy', '/cookies'];
 
-  if (loading) {
+export const AppRoutes = () => {
+  const { profile, loading, error } = useAuth();
+  const { pathname } = useLocation();
+
+  if (loading && !OPEN_TO_ALL.includes(pathname)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-black">
         <LoadingSpinner text="Starting TeamSinc..." size="large" />
@@ -61,7 +65,7 @@ export const AppRoutes = () => {
     <Suspense fallback={<PageLoadingFallback />}>
       <Routes>
       {/* Root Route Redirect */}
-      <Route path="/" element={goTo('dashboard')} />
+      <Route path="/" element={profile || error ? goTo('dashboard') : <PublicPage path="/" />} />
 
       {/* Top-Level User Directory Redirect for all roles */}
       <Route path="/users" element={goTo('users')} />
@@ -73,6 +77,7 @@ export const AppRoutes = () => {
       />
 
       {/* Open to everybody, signed in or not */}
+      {['/features', '/help', '/about'].map((path) => <Route key={path} path={path} element={<PublicPage path={path} />} />)}
       <Route path="/terms" element={<Legal page="terms" />} />
       <Route path="/privacy" element={<Legal page="privacy" />} />
       <Route path="/cookies" element={<Legal page="cookies" />} />

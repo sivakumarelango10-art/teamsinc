@@ -12,9 +12,9 @@ export const aiKeysApi = {
   change: (id, changes) => apiRequest(`/ai/keys/${id}`, { method: 'PATCH', body: changes }),
   test: (id) => apiRequest(`/ai/keys/${id}/test`, { method: 'POST' }),
   remove: (id) => apiRequest(`/ai/keys/${id}`, { method: 'DELETE' }),
-  /** `preferred` is 'workspace' or the id of a key. */
-  choose: ({ preferred, fallback }) => apiRequest('/ai/preferences', { method: 'PUT', body: { preferred, fallback } }),
-  /** What the provider offers right now, for { keyId } or for { provider, key } before the key is saved. */
-  getModels: async (source) => (await apiRequest('/ai/models', { method: 'POST', body: source })).models,
+  /** `preferred` is 'workspace' or the id of a key. Leadership can add `workspaceModel` (null for automatic) and `workspaceMode`. */
+  choose: (choice) => apiRequest('/ai/preferences', { method: 'PUT', body: choice }),
+  /** The models of { keyId }, { provider } or { provider, key }: { models, fetchedAt, problem, needsKey }. `refresh` asks the provider again. */
+  getModels: (source) => apiRequest('/ai/models', { method: 'POST', body: source }),
   getUsage: () => apiRequest(`/ai/usage?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`)
 };

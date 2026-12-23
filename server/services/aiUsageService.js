@@ -31,16 +31,18 @@ export async function getUsage(profileId, timeZone = 'UTC') {
     `SELECT to_char(date_trunc('${unit}', created_at AT TIME ZONE $2), 'YYYY-MM-DD') AS start, ${COUNTS}, ${AMOUNTS}
      FROM public.ai_usage WHERE profile_id = $1 AND created_at >= now() - interval '${since}' GROUP BY 1 ORDER BY 1`, [profileId, timeZone]
   );
-  const [totals, days, months, models, failures] = await Promise.all([
+  const lastMonth = `FROM public.ai_usage u LEFT JOIN public.ai_keys k ON k.id = u.key_id WHERE u.profile_id = $1 AND u.created_at >= now() - interval '30 days'`;
+  const [totals, days, months, models, failures, providers, keys] = await Promise.all([
     query(`SELECT ${COUNTS}, ${AMOUNTS}, min(created_at) AS since FROM public.ai_usage WHERE profile_id = $1`, [profileId]),
     per('day', '30 days'),
     per('month', '12 months'),
     query(
       `SELECT u.provider, u.model, u.is_workspace AS "isWorkspace", k.label AS "keyLabel", ${COUNTS}, ${AMOUNTS}, max(u.created_at) AS "lastUsed"
-       FROM public.ai_usage u LEFT JOIN public.ai_keys k ON k.id = u.key_id
-       WHERE u.profile_id = $1 AND u.created_at >= now() - interval '30 days' GROUP BY 1, 2, 3, u.key_id, 4 ORDER BY requests DESC LIMIT 50`, [profileId]
+       ${lastMonth} GROUP BY 1, 2, 3, u.key_id, 4 ORDER BY requests DESC LIMIT 50`, [profileId]
     ),
-    query(`SELECT outcome, count(*)::int AS requests FROM public.ai_usage WHERE profile_id = $1 AND outcome <> 'ok' AND created_at >= now() - interval '30 days' GROUP BY 1 ORDER BY 2 DESC`, [profileId])
+    query(`SELECT outcome, count(*)::int AS requests FROM public.ai_usage WHERE profile_id = $1 AND outcome <> 'ok' AND created_at >= now() - interval '30 days' GROUP BY 1 ORDER BY 2 DESC`, [profileId]),
+    query(`SELECT u.provider, ${COUNTS}, ${AMOUNTS} ${lastMonth} GROUP BY 1 ORDER BY requests DESC`, [profileId]),
+    query(`SELECT k.label AS "keyLabel", u.is_workspace AS "isWorkspace", ${COUNTS}, ${AMOUNTS} ${lastMonth} GROUP BY u.key_id, 1, 2 ORDER BY requests DESC, 2 DESC, 1`, [profileId])
   ]);
-  return { totals: totals.rows[0], days: days.rows, months: months.rows, models: models.rows, failures: failures.rows };
+  return { totals: totals.rows[0], days: days.rows, months: months.rows, models: models.rows, failures: failures.rows, providers: providers.rows, keys: keys.rows };
 }

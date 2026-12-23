@@ -19,6 +19,7 @@ export default defineConfig([
     languageOptions: { globals: globals.browser },
     rules: { 'react-hooks/rules-of-hooks': 'error', 'react-hooks/exhaustive-deps': 'error' }
   },
+  { files: ['public/start.js'], languageOptions: { globals: globals.browser } },
   { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
-  { files: ['api/**', 'server/**', 'tests/**', '*.js'], languageOptions: { globals: globals.node } }
+  { files: ['api/**', 'server/**', 'tests/**', 'build/**', '*.js'], languageOptions: { globals: globals.node } }
 ]);

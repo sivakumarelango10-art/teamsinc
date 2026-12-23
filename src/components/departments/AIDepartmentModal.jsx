@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { geminiApi } from '../../api/geminiApi';
 import { departmentsApi } from '../../api/departmentsApi';
+import { AiChoice } from '../ai/AiPicker';
 
 const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated }) => {
   const [prompt, setPrompt] = useState('');
@@ -175,6 +176,8 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
               ))}
             </div>
           </div>
+
+          <AiChoice disabled={loading} />
 
           <div className="flex justify-end">
             <button

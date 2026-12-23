@@ -22,8 +22,8 @@ Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` 
 - Chat roles (owner, admin, member of one group) are separate from workspace roles (Founder, Admin, Founding Advisor, Member).
 - Deleting a record must also remove its files: extend the triggers in 024 and call `cleanUpDeletedFiles()`.
 - Do not hide failures: no silent fallback data, show them with `showError`.
-- AI requests go through `askAi()` or `answerQuestion()`; a new Copilot tool reads with `readAs()`, and anything that changes data is only proposed and confirmed by the person (`docs/copilot.md`).
-- A new top-level page address also goes into `vercel.json` (`docs/operations.md`). Something new stored in the browser goes on the `/cookies` page.
+- AI requests go through `askAi()` or `answerQuestion()`. A Copilot lookup reads with `readAs()`. An action goes into `copilotActionTools.js` and runs through `copilotEngine.js` with the rights of the person; it needs a confirmation when it reaches several people, takes something away or changes access (`docs/copilot.md`).
+- A new top-level page address also goes into `vercel.json`, a public one also into `pageList.js` and the sitemap (`docs/operations.md`). Something new stored in the browser goes on the `/cookies` page.
 - Dialogs use `useDialog` or `FormDialog`; people are shown with `PersonLink`.
 - Database tests use `tests/helpers/testDatabase.js` (in-memory Postgres with every migration), API tests also `testApi.js`. Tests exercise the real code, not a copy of it.
 

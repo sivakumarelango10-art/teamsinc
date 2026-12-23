@@ -5,6 +5,7 @@ import { Building2, Camera, ExternalLink, FileText, Loader2, Mail, MessageSquare
 import { departmentsApi } from '../../api/departmentsApi';
 import { validatePicture } from '../../api/pictureApi';
 import { profileApi, RESUME_ACCEPT } from '../../api/profileApi';
+import { AiChoice } from '../../components/ai/AiPicker';
 import Avatar from '../../components/common/Avatar';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
@@ -224,9 +225,10 @@ const Profile = () => {
               <p role="status" className="w-full text-xs text-neutral-500">
                 {busy === 'reading'
                   ? 'Reading your resume. This can take up to a minute.'
-                  : 'Google Gemini, Groq or the AI you chose in Settings reads your resume to fill in your profile. You check everything before it is saved.'}
+                  : 'The AI chosen here reads your resume to fill in your profile. You check everything before it is saved.'}
               </p>
             )}
+            {isOwn && <div className="w-full max-w-md"><AiChoice disabled={Boolean(busy)} /></div>}
             {isOwn && readProblem && <p role="alert" className="w-full text-sm text-red-400">{readProblem}</p>}
           </Row>
         )}

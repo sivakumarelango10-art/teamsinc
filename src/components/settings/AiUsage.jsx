@@ -63,12 +63,10 @@ const DailyRequests = ({ days }) => {
   );
 };
 
-const byProvider = (models) => Object.values(models.reduce((sums, { provider, requests, failed, limited }) => {
-  const sum = sums[provider] || { provider, requests: 0, failed: 0, limited: 0 };
-  return { ...sums, [provider]: { provider, requests: sum.requests + requests, failed: sum.failed + failed, limited: sum.limited + limited } };
-}, {})).sort((a, b) => b.requests - a.requests);
-
 const sourceOf = ({ isWorkspace, keyLabel }) => (isWorkspace ? 'Workspace AI' : keyLabel || 'Key test or removed key');
+
+const AMOUNTS = ['Requests', 'Failed', 'Limit reached', 'Tokens sent', 'Tokens received', 'Cost'];
+const amountsOf = ({ requests, failed, limited, inputTokens, outputTokens, costUsd }) => [requests, failed, limited, count(inputTokens), count(outputTokens), money(costUsd)];
 
 export const AiUsage = () => {
   const [usage, setUsage] = useState(null);
@@ -109,7 +107,8 @@ export const AiUsage = () => {
             <Figure label="Reported cost" value={money(usage.totals.costUsd)} hint="Only OpenRouter reports costs" />
           </dl>
           <DailyRequests days={usage.days} />
-          <Table caption="By provider, last 30 days" head={['Provider', 'Requests', 'Failed', 'Limit reached']} rows={byProvider(usage.models).map(({ provider, requests, failed, limited }) => ({ key: provider, cells: [PROVIDERS[provider] || provider, requests, failed, limited] }))} />
+          <Table caption="By key, last 30 days" head={['Key', ...AMOUNTS]} rows={usage.keys.map((row, index) => ({ key: index, cells: [sourceOf(row), ...amountsOf(row)] }))} />
+          <Table caption="By provider, last 30 days" head={['Provider', ...AMOUNTS]} rows={usage.providers.map((row) => ({ key: row.provider, cells: [PROVIDERS[row.provider] || row.provider, ...amountsOf(row)] }))} />
           <Table
             caption="By model, last 30 days" head={['Model', 'Used through', 'Requests', 'Failed', 'Tokens sent', 'Tokens received', 'Cost']}
             rows={usage.models.map((row, index) => ({ key: index, cells: [row.model, sourceOf(row), row.requests, row.failed, count(row.inputTokens), count(row.outputTokens), money(row.costUsd)] }))}

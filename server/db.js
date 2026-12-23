@@ -99,13 +99,28 @@ export function setTestDatabasePool(customPool) {
 
 export const query = (text, params) => activePool.query(text, params);
 
-/** Reads as a signed-in person: row level security decides what they see, and nothing can be changed. */
-export const readAs = ({ auth_user_id: sub, email }, run) => transaction(async (client) => {
-  await client.query('SET TRANSACTION READ ONLY');
+/** From here on, row level security and the triggers see the signed-in person, as for a request of their browser. */
+async function becomePerson(client, { auth_user_id: sub, email }) {
   await client.query("SELECT set_config('statement_timeout', '5000', true), set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub, email, role: 'authenticated' })]);
   await client.query('SET LOCAL ROLE authenticated');
-  return run((sql, params) => client.query(sql, params).then(({ rows }) => rows));
+}
+const rowsWith = (client) => (sql, params) => client.query(sql, params).then(({ rows }) => rows);
+
+/** Reads as a signed-in person: row level security decides what they see, and nothing can be changed. */
+export const readAs = (person, run) => transaction(async (client) => {
+  await client.query('SET TRANSACTION READ ONLY');
+  await becomePerson(client, person);
+  return run(rowsWith(client));
 });
+
+/** Changes data as a signed-in person, inside a transaction of the server. Afterwards the server has its own rights again. */
+export async function writeAs(client, person, run) {
+  await becomePerson(client, person);
+  const result = await run(rowsWith(client));
+  await client.query('RESET ROLE');
+  await client.query("SELECT set_config('request.jwt.claims', '', true)");
+  return result;
+}
 
 /** Runs `run(client)` in one transaction: everything it writes is saved, or nothing is. */
 export async function transaction(run) {

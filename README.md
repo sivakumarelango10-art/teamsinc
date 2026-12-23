@@ -15,8 +15,8 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Profiles:** Photo, bio, links, international phone number, education, skills, experience and resume, with the owner choosing who sees them. A resume can fill in the profile after review.
 - **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
 - **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
-- **AI Copilot:** Answers questions with live workspace data the person may see, prepares changes that they confirm, searches the web with `/research`, and helps Founders and Admins find problems of the app.
-- **Personal AI keys:** Everyone can use their own Gemini, Groq and OpenRouter keys, with their own models, limits and usage.
+- **AI Copilot:** Answers questions with live workspace data the person may see, sends messages and creates or changes tasks, projects, meetings and bug reports with their rights, searches the web with `/research`, and helps Founders and Admins find problems of the app.
+- **Personal AI keys:** Everyone can use their own Gemini, Groq and OpenRouter keys, with their own models, limits and usage. The model lists come from the providers.
 - **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
 - **Progressive Web App:** Service worker and installable workspace shell.
 

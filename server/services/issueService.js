@@ -39,8 +39,8 @@ export function watchSlowRequests(req, res, next) {
   next();
 }
 
-export async function resolveIssue(id, profileId) {
-  const { rows } = await query(
+export async function resolveIssue(id, profileId, run = query) {
+  const { rows } = await run(
     'UPDATE public.system_issues SET resolved_at = now(), resolved_by = $2 WHERE id = $1 AND resolved_at IS NULL RETURNING id, source, message', [id, profileId]
   );
   if (!rows[0]) throw httpError(404, 'This problem does not exist or is already marked as solved.');

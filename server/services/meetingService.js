@@ -128,18 +128,20 @@ function notify(client, meetingId, actor, type, title, message) {
     WHERE m.id = $1 AND viewer.is_active AND viewer.id <> $2 AND ${IS_VISIBLE}`, [meetingId, actor.id, type, title, message]);
 }
 
-const formatTime = ({ startTime, timezone }) => new Date(startTime).toLocaleString('en-US', {
+export const formatTime = ({ startTime, timezone }) => new Date(startTime).toLocaleString('en-US', {
   timeZone: timezone || 'UTC', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
 });
 
+// The three functions with a client are for a transaction of the caller, who has checked the role.
+export async function saveNewMeeting(client, input, creator) {
+  const id = await insertMeeting(client, input, creator);
+  await notify(client, id, creator, 'NEW_MEETING', `New meeting: ${input.title.trim()}`,
+    `${creator.full_name} scheduled "${input.title.trim()}" for ${formatTime(input)}.`);
+  return id;
+}
+
 export async function createMeeting(input, creator) {
-  const id = await transaction(async (client) => {
-    const meetingId = await insertMeeting(client, input, creator);
-    await notify(client, meetingId, creator, 'NEW_MEETING', `New meeting: ${input.title.trim()}`,
-      `${creator.full_name} scheduled "${input.title.trim()}" for ${formatTime(input)}.`);
-    return meetingId;
-  });
-  return getMeetingById(id, creator);
+  return getMeetingById(await transaction((client) => saveNewMeeting(client, input, creator)), creator);
 }
 
 /** Schedules several sessions, or the dates of a recurring meeting. Either all of them are saved or none. */
@@ -186,6 +188,13 @@ function zoneOffset(date, timeZone) {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(date.getTime() / 1000) * 1000;
 }
 
+/** The moment a clock in a time zone shows this time, e.g. '2026-01-31T16:00'. */
+export function atLocalTime(local, timeZone) {
+  const wall = new Date(`${local}Z`);
+  const guess = new Date(wall.getTime() - zoneOffset(wall, timeZone));
+  return new Date(wall.getTime() - zoneOffset(guess, timeZone));
+}
+
 /** The dates of a recurring meeting. Weekdays and the time of day are those of the meeting's own time zone. */
 export function expandRecurrence({ frequency, daysOfWeek, count, initialStartTime, initialEndTime }, timeZone = 'UTC') {
   const [start, end] = [initialStartTime, initialEndTime].map((time) => new Date(time ?? NaN));
@@ -200,16 +209,15 @@ export function expandRecurrence({ frequency, daysOfWeek, count, initialStartTim
   const sessions = [];
   for (const day = new Date(first); sessions.length < wanted; day.setUTCDate(day.getUTCDate() + 1)) {
     if (!matches(day)) continue;
-    const guess = new Date(day.getTime() - zoneOffset(day, timeZone));
-    const startTime = new Date(day.getTime() - zoneOffset(guess, timeZone));
+    const startTime = atLocalTime(day.toISOString().slice(0, -1), timeZone);
     sessions.push({ startTime: startTime.toISOString(), endTime: new Date(startTime.getTime() + (end - start)).toISOString() });
   }
   return sessions;
 }
 
 /** The meeting, or a 404 that does not tell whether it exists. */
-export async function getMeetingById(id, viewer) {
-  const { rows: [meeting] } = await query(`${SELECT_MEETINGS} AND m.id = $2`, [viewer.id, id]);
+export async function getMeetingById(id, viewer, run = query) {
+  const { rows: [meeting] } = await run(`${SELECT_MEETINGS} AND m.id = $2`, [viewer.id, id]);
   if (!meeting) throw httpError(404, 'Meeting not found or you lack permission to view it.');
   return withStatus(meeting);
 }
@@ -240,37 +248,42 @@ export async function getMeetingStats(viewer, timezone = 'UTC') {
 }
 
 /** Who a meeting is for is settled when it is scheduled. */
-export async function updateMeeting(id, { visibility: _visibility, departmentId: _departmentId, ...changes }, user) {
-  const current = await getMeetingById(id, user);
+export async function saveMeetingChanges(client, current, { visibility: _visibility, departmentId: _departmentId, ...changes }, user) {
+  const { id } = current;
   const columns = toColumns({ ...current, ...changes }, { needsLink: Boolean(current.meetingLink) });
   const names = Object.keys(columns);
-  await transaction(async (client) => {
-    await client.query(
-      `UPDATE public.meetings SET ${names.map((name, i) => `${name} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
-      [id, ...Object.values(columns)]
-    );
-    const moved = [[current.startTime, columns.start_time], [current.endTime, columns.end_time]].some(([a, b]) => new Date(a).getTime() !== new Date(b).getTime());
-    if (moved) {
-      await notify(client, id, user, 'TIME_CHANGED', `Meeting rescheduled: ${columns.title}`,
-        `"${columns.title}" now starts ${formatTime({ startTime: columns.start_time, timezone: columns.timezone })}.`);
-    } else if (columns.meeting_link !== current.meetingLink) {
-      await notify(client, id, user, 'LINK_CHANGED', `Meeting link updated: ${columns.title}`, `"${columns.title}" has a new meeting link.`);
-    }
-  });
+  await client.query(
+    `UPDATE public.meetings SET ${names.map((name, i) => `${name} = $${i + 2}`).join(', ')}, updated_at = now() WHERE id = $1`,
+    [id, ...Object.values(columns)]
+  );
+  const moved = [[current.startTime, columns.start_time], [current.endTime, columns.end_time]].some(([a, b]) => new Date(a).getTime() !== new Date(b).getTime());
+  if (moved) {
+    await notify(client, id, user, 'TIME_CHANGED', `Meeting rescheduled: ${columns.title}`,
+      `"${columns.title}" now starts ${formatTime({ startTime: columns.start_time, timezone: columns.timezone })}.`);
+  } else if (columns.meeting_link !== current.meetingLink) {
+    await notify(client, id, user, 'LINK_CHANGED', `Meeting link updated: ${columns.title}`, `"${columns.title}" has a new meeting link.`);
+  }
+}
+
+export async function updateMeeting(id, changes, user) {
+  const current = await getMeetingById(id, user);
+  await transaction((client) => saveMeetingChanges(client, current, changes, user));
   return getMeetingById(id, user);
+}
+
+export async function saveCancellation(client, meeting, reason, user) {
+  const why = typeof reason === 'string' ? reason.trim() : '';
+  await client.query(`
+    UPDATE public.meetings SET status = 'CANCELLED', cancellation_reason = $2, cancelled_at = now(), cancelled_by = $3, updated_at = now()
+    WHERE id = $1`, [meeting.id, why || null, user.id]);
+  await notify(client, meeting.id, user, 'CANCELLED', `Meeting cancelled: ${meeting.title}`,
+    `"${meeting.title}" on ${formatTime(meeting)} was cancelled.${why ? ` Reason: ${why}` : ''}`);
 }
 
 export async function cancelMeeting(id, reason, user) {
   const meeting = await getMeetingById(id, user);
   if (meeting.status === 'CANCELLED') return meeting;
-  const why = typeof reason === 'string' ? reason.trim() : '';
-  await transaction(async (client) => {
-    await client.query(`
-      UPDATE public.meetings SET status = 'CANCELLED', cancellation_reason = $2, cancelled_at = now(), cancelled_by = $3, updated_at = now()
-      WHERE id = $1`, [id, why || null, user.id]);
-    await notify(client, id, user, 'CANCELLED', `Meeting cancelled: ${meeting.title}`,
-      `"${meeting.title}" on ${formatTime(meeting)} was cancelled.${why ? ` Reason: ${why}` : ''}`);
-  });
+  await transaction((client) => saveCancellation(client, meeting, reason, user));
   return getMeetingById(id, user);
 }
 
@@ -280,14 +293,14 @@ export async function deleteMeeting(id) {
   if (!rowCount) throw httpError(404, 'Meeting not found.');
 }
 
-export async function respondToInvitation(meetingId, user, response) {
+export async function respondToInvitation(meetingId, user, response, run = query) {
   if (!RESPONSES.includes(response)) throw httpError(400, `The answer must be one of: ${RESPONSES.join(', ')}.`);
-  const { status } = await getMeetingById(meetingId, user);
+  const { status } = await getMeetingById(meetingId, user, run);
   if (status !== 'SCHEDULED') throw httpError(409, 'This meeting is over or was cancelled.');
-  await query(`
+  await run(`
     INSERT INTO public.meeting_participants (meeting_id, profile_id, status) VALUES ($1, $2, $3)
     ON CONFLICT (meeting_id, profile_id) DO UPDATE SET status = EXCLUDED.status, updated_at = now()`, [meetingId, user.id, response]);
-  return getMeetingById(meetingId, user);
+  return getMeetingById(meetingId, user, run);
 }
 
 export async function listNotifications(user) {

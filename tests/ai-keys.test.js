@@ -355,7 +355,7 @@ describe('Models and limits from the provider', () => {
     const ids = { gemini: await newKey(ann, 'gemini'), groq: await newKey(ann, 'groq'), openrouter: await newKey(ann, 'openrouter') };
     const expected = {
       gemini: [['gemini-9-flash', 3], ['gemini-2.5-pro', 1]], groq: [['llama-new', 1], ['openai/gpt-oss-120b', 3]],
-      openrouter: [['openrouter/free', 1], ['openrouter/auto', 1], ['maker/thinks', 3]]
+      openrouter: [['openrouter/free', 1], ['openrouter/auto', 1], ['maker/chat', 1], ['maker/thinks', 3]]
     };
     for (const provider of Object.keys(KEYS)) {
       answers[provider] = () => Response.json(LISTS[provider]);
@@ -403,6 +403,9 @@ describe('Usage of AI', () => {
     assert.deepEqual([requests, failed, limited, inputTokens, outputTokens, costUsd], [4, 1, 1, 20, 10, 0.004]);
     assert.deepEqual([body.days.length, body.days[0].requests, body.months[0].requests, body.failures], [1, 4, 4, [{ outcome: 'limited', requests: 1 }]]);
     assert.deepEqual(body.models.map((row) => [row.provider, row.isWorkspace, row.keyLabel, row.requests, row.costUsd]), [['openrouter', false, 'Paid', 2, 0.002], ['gemini', true, null, 1, null], ['openrouter', false, null, 1, 0.002]]); // the last is the test before it was saved
+    const facts = ({ requests: count, inputTokens: tokens, costUsd: cost }) => [count, tokens, cost];
+    assert.deepEqual(body.providers.map((row) => [row.provider, ...facts(row)]), [['openrouter', 3, 20, 0.004], ['gemini', 1, null, null]]);
+    assert.deepEqual(body.keys.map((row) => [row.keyLabel, row.isWorkspace, ...facts(row)]), [['Paid', false, 2, 10, 0.002], [null, true, 1, null, null], [null, false, 1, 10, 0.002]]);
     const { rows } = await query('SELECT * FROM public.ai_usage WHERE profile_id = $1', [ann.id]);
     assert.doesNotMatch(JSON.stringify(rows), /secret answer|Hello/);
     assert.equal((await api.request(ann, 'GET', '/api/v1/ai/usage?timeZone=Nowhere')).status, 400);

@@ -64,9 +64,9 @@ describe('TeamSync Chunk Loading & Safe Recovery Test Suite', () => {
     assert.ok(assetsCache, 'assets must have Cache-Control header');
     assert.match(assetsCache.value, /immutable/, 'Hashed assets must be immutable');
 
-    // Check rewrite rule does not rewrite /assets/ to /index.html
-    const spaRewrite = config.rewrites.find(r => r.destination === '/index.html');
-    assert.ok(spaRewrite, 'Must have SPA rewrite to index.html');
+    // Check rewrite rule does not rewrite /assets/ to the page of the app
+    const spaRewrite = config.rewrites.find(r => r.destination === '/app.html');
+    assert.ok(spaRewrite, 'Must have SPA rewrite to app.html');
     assert.ok(
       !new RegExp(`^${spaRewrite.source}$`).test('/assets/index-old.js'),
       'SPA rewrite must exclude /assets/ so missing JS assets return 404 instead of HTML'

@@ -24,7 +24,18 @@ Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the
 
 ## Addresses
 
-`vercel.json` lists the pages of the app. **A new top-level route has to be added there**, otherwise it answers 404 with `public/404.html`; `tests/public-pages.test.js` checks this. Search engines may list only the sign-in and legal pages.
+`vercel.json` lists the pages of the app. **A new top-level route has to be added there**, otherwise it answers 404 with `public/404.html`; `tests/public-pages.test.js` checks this.
+
+## Public pages and search engines
+
+The start page, `/features`, `/help`, `/about` and the legal pages can be read without an account. `build/publicPages.js` writes each one as a complete HTML file at the end of `npm run build`, so crawlers need no JavaScript; the app itself is `app.html`. `src/pages/public/pageList.js` holds their titles and descriptions. A new public page also goes into `public/sitemap.xml`, `public/llms.txt` and `vercel.json`; `tests/public-pages.test.js` checks that they agree.
+
+- The start page has none of the code of the app. `public/start.js` sends people who are signed in, or return from the Google sign-in, on to `/login`.
+- Every other address answers with `X-Robots-Tag: noindex`, and their data needs a sign-in anyway.
+- `public/robots.txt` lets search crawlers in and asks crawlers that collect training data to stay out. To allow training, delete that group.
+- Look at the built pages with `npm run build` and `npm run preview`.
+
+Search engines find the pages faster when the owner registers the site, once. In Google Search Console, add the property `https://team.sincommunity.in`, confirm it with the DNS record it shows, open **Sitemaps** and send `sitemap.xml`. Then use **URL inspection** and **Request indexing** for the start page. In Bing Webmaster Tools, import the property from Search Console, or do the same steps. Neither step guarantees that a page is listed.
 
 ## Secrets
 

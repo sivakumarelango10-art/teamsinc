@@ -1,13 +1,13 @@
 import { query, transaction } from '../db.js';
 import { httpError } from '../utils/httpError.js';
 import { canStoreKeys, decryptKey, encryptKey, requireSecret } from './aiKeyCipher.js';
-import { AI_PROVIDERS, explainFailure } from './aiProviders.js';
+import { forgetModelList, getModelList, sharedListKey, sourceOfKey } from './aiModelLists.js';
+import { AI_PROVIDERS, explainFailure, MODES } from './aiProviders.js';
 import { askRecorded } from './aiUsageService.js';
-import { openWorkspaceAi, workspaceKeys } from './workspaceAi.js';
+import { openWorkspaceAi, WORKSPACE_MODEL, workspaceKeys } from './workspaceAi.js';
 
 const WORKSPACE = 'workspace';
 const FALLBACKS = ['all', 'keys', WORKSPACE, 'none'];
-const MODES = ['low', 'normal', 'high'];
 const MAX_KEYS = 10;
 const CHECK_MS = 20_000;
 const LAST_START_MS = 40_000; // a later attempt could run into the time limit of the server
@@ -34,10 +34,10 @@ async function findKey(profileId, id) {
 
 /** Which AI answers first ('workspace' or the id of a key) and what happens when it fails. */
 async function loadChoice(profileId, keys) {
-  const { rows: [saved = {}] } = await query('SELECT ai_provider, ai_key_id, ai_fallback FROM public.user_settings WHERE profile_id = $1', [profileId]);
+  const { rows: [saved = {}] } = await query('SELECT ai_provider, ai_key_id, ai_fallback, ai_workspace_model, ai_workspace_mode FROM public.user_settings WHERE profile_id = $1', [profileId]);
   const usable = keys.filter(({ enabled }) => enabled);
   const first = usable.find(({ id }) => id === saved.ai_key_id) || usable[0];
-  return { preferred: saved.ai_provider === WORKSPACE || !first ? WORKSPACE : first.id, fallback: saved.ai_fallback || 'all' };
+  return { preferred: saved.ai_provider === WORKSPACE || !first ? WORKSPACE : first.id, fallback: saved.ai_fallback || 'all', workspaceModel: saved.ai_workspace_model || null, workspaceMode: saved.ai_workspace_mode || null };
 }
 
 function openKey({ profile_id: profileId, provider, encrypted_key: stored }) {
@@ -62,12 +62,38 @@ async function explained(provider, name, model, run) {
   }
 }
 
-/** A tiny request: only a real answer shows that the key, the model, the mode and the quota work. */
-async function checkKey(profileId, { id: keyId, provider, model, mode }, key) {
-  const { name } = getProvider(provider);
-  const request = { model, key, mode, prompt: 'Reply with OK.', maxTokens: 16, timeoutMs: CHECK_MS };
-  return explained(provider, name, model, () => askRecorded({ profileId, keyId, provider, feature: 'key test' }, request));
+const TEST_TOOL = { name: 'test', description: 'Only for a test. Do not use it.', parameters: { type: 'object', properties: {} } };
+
+/** What is known about a model: from the list of the key, or the general one. Without a list, only what is known without it. */
+async function findModelInfo({ id: keyId, provider, model }, key) {
+  try {
+    const { models } = await (keyId ? getModelList({ source: sourceOfKey(keyId), keyId }, () => loadModels(provider, key)) : { models: await loadModels(provider, key) });
+    return { models, info: models.find(({ id }) => id === model) || null };
+  } catch (err) {
+    if (!err.statusCode) throw err;
+    return { models: null, info: null }; // the test request says what is wrong with the key
+  }
 }
+
+/**
+ * A tiny request: only a real answer shows that the key, the model, the mode and the quota work. When the provider does not
+ * say whether the model can use tools, the request has one. Returns the answer and `tools`.
+ */
+async function checkKey(profileId, { id: keyId, provider, model, mode }, key, info) {
+  const { name } = getProvider(provider);
+  const ask = (more) => askRecorded({ profileId, keyId, provider, feature: 'key test' }, { model, key, mode, prompt: 'Reply with OK.', maxTokens: 16, timeoutMs: CHECK_MS, ...more });
+  return explained(provider, name, model, async () => {
+    if ((info?.tools ?? null) !== null) return { answer: await ask(), tools: info.tools };
+    try {
+      return { answer: await ask({ tools: [TEST_TOOL] }), tools: true };
+    } catch (err) {
+      if (err.kind !== 'model') throw err;
+      return { answer: await ask(), tools: false };
+    }
+  });
+}
+
+const loadModels = (provider, key) => explained(provider, AI_PROVIDERS[provider].name, 'its models', () => AI_PROVIDERS[provider].listModels(key));
 
 /** What the provider itself says is left, from the answer or from its page about the key. Never an estimate. */
 async function readQuota(provider, key, answer) {
@@ -89,13 +115,20 @@ const saveStatus = ({ id, encrypted_key: stored }, status, quota) => query(
 export async function getAiSettings({ id: profileId, role }) {
   const keys = await loadKeys(profileId);
   const { gemini, groq } = workspaceKeys(role);
+  const { workspaceModel, workspaceMode, ...choice } = await loadChoice(profileId, keys);
+  const gone = new Set((await query(
+    "SELECT k.id FROM public.ai_keys k JOIN public.ai_model_lists l ON l.key_id = k.id WHERE k.profile_id = $1 AND NOT l.models @> jsonb_build_array(jsonb_build_object('id', k.model))", [profileId])).rows.map(({ id }) => id));
   return {
     available: canStoreKeys(),
-    workspace: { isReady: Boolean(gemini || groq), inCopilot: Boolean(gemini || groq) && mayUseWorkspaceCopilot(role) },
-    ...(await loadChoice(profileId, keys)),
+    workspace: {
+      isReady: Boolean(gemini || groq), inCopilot: Boolean(gemini || groq) && mayUseWorkspaceCopilot(role),
+      // Without Gemini there is only one shared model.
+      canChoose: Boolean(gemini) && mayUseWorkspaceCopilot(role), model: workspaceModel, mode: workspaceMode || 'normal', modes: AI_PROVIDERS.gemini.modesOf(workspaceModel || WORKSPACE_MODEL), defaultModel: WORKSPACE_MODEL
+    },
+    ...choice,
     providers: Object.entries(AI_PROVIDERS).map(([id, { name, keyPage, defaultModel, quotaNote }]) => ({ id, name, keyPage, defaultModel, quotaNote })),
     keys: keys.map((key) => ({
-      id: key.id, provider: key.provider, label: key.label, lastFour: key.last_four, model: key.model, mode: key.mode, modes: AI_PROVIDERS[key.provider].modesOf(key.model),
+      id: key.id, provider: key.provider, label: key.label, lastFour: key.last_four, model: key.model, mode: key.mode, modes: modesOf(key.provider, key.model, key.model_info), info: key.model_info, isModelGone: gone.has(key.id),
       isEnabled: key.enabled, status: key.status, checkedAt: key.checked_at, quota: key.quota, quotaAt: key.quota_at
     }))
   };
@@ -105,26 +138,27 @@ function readInput({ key, model, label, mode, isEnabled } = {}) {
   if (key !== undefined && (typeof key !== 'string' || !/^[\x21-\x7e]{16,500}$/.test(key.trim()))) {
     throw httpError(400, 'This is not a complete API key. Copy it again from the page of the provider.');
   }
-  if (model !== undefined && (typeof model !== 'string' || !/^[\w~][\w.:~/-]{0,99}$/.test(model.trim()))) {
+  if (model !== undefined && (typeof model !== 'string' || !/^(?!.*\.\.)[\w~][\w.:~/-]{0,99}$/.test(model.trim()))) {
     throw httpError(400, 'Choose a model from the list of the provider.');
   }
   if (label !== undefined && (typeof label !== 'string' || !label.trim() || label.trim().length > 40)) throw httpError(400, 'Enter a name with at most 40 characters.');
-  if (mode !== undefined && !MODES.includes(mode)) throw httpError(400, 'Choose low, normal or high.');
+  if (mode !== undefined && !MODES.includes(mode)) throw httpError(400, 'Choose one of the levels of effort.');
   if (isEnabled !== undefined && typeof isEnabled !== 'boolean') throw httpError(400, 'A key is either switched on or off.');
   return { key: key?.trim(), model: model?.trim(), label: label?.trim(), mode, isEnabled };
 }
 
 /** Changing the model can leave a mode it does not have. */
-const fitMode = (provider, model, mode) => (AI_PROVIDERS[provider].modesOf(model).includes(mode) ? mode : 'normal');
+const modesOf = (provider, model, info) => info?.modes || AI_PROVIDERS[provider].modesOf(model);
+const fitMode = (provider, model, mode, info) => (modesOf(provider, model, info).includes(mode) ? mode : 'normal');
 
 /** The status and limits to save after a check. A reached limit is no reason to refuse a key: the key itself is fine. */
-async function verify(profileId, row, key) {
+async function verify(profileId, row, key, info) {
   try {
-    const answer = await checkKey(profileId, row, key);
-    return { status: 'connected', quota: await readQuota(row.provider, key, answer) };
+    const { answer, tools } = await checkKey(profileId, row, key, info);
+    return { status: 'connected', quota: await readQuota(row.provider, key, answer), info: info && { ...info, tools } };
   } catch (err) {
     if (err.kind !== 'limited') throw err;
-    return { status: 'limited', quota: null };
+    return { status: 'limited', quota: null, info };
   }
 }
 
@@ -138,15 +172,18 @@ export async function addKey(profileId, input = {}) {
   const others = await loadKeys(profileId);
   if (others.length >= MAX_KEYS) throw httpError(400, `You can save ${MAX_KEYS} keys. Remove one first.`);
 
-  const row = { provider, model, mode: fitMode(provider, model, mode) };
-  const { status, quota } = await verify(profileId, row, key);
+  const { models, info } = await findModelInfo({ provider, model }, key);
+  const row = { provider, model, mode: fitMode(provider, model, mode, info) };
+  const { status, quota, info: checkedInfo } = await verify(profileId, row, key, info);
   const sameProvider = others.filter((other) => other.provider === provider).length;
   const { rows } = await query(
-    `INSERT INTO public.ai_keys (profile_id, provider, encrypted_key, last_four, model, status, label, mode, quota, quota_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, CASE WHEN $9::jsonb IS NULL THEN NULL ELSE now() END) RETURNING id`,
-    [profileId, provider, encryptKey(key, { profileId, provider }), key.slice(-4), model, status, label || (sameProvider ? `${name} ${sameProvider + 1}` : name), row.mode, quota ? JSON.stringify(quota) : null]
+    `INSERT INTO public.ai_keys (profile_id, provider, encrypted_key, last_four, model, status, label, mode, quota, quota_at, model_info)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, CASE WHEN $9::jsonb IS NULL THEN NULL ELSE now() END, $10) RETURNING id`,
+    [profileId, provider, encryptKey(key, { profileId, provider }), key.slice(-4), model, status, label || (sameProvider ? `${name} ${sameProvider + 1}` : name), row.mode, quota ? JSON.stringify(quota) : null, checkedInfo && JSON.stringify(checkedInfo)]
   );
-  return rows[0].id;
+  const [{ id }] = rows;
+  if (models) await getModelList({ source: sourceOfKey(id), keyId: id }, async () => models);
+  return id;
 }
 
 /** Changes the name or the switch at once, and the key, model or mode only if the provider accepts them. */
@@ -155,15 +192,18 @@ export async function changeKey(profileId, id, input) {
   const saved = await findKey(profileId, id);
   const { provider } = saved;
   const model = changes.model || saved.model;
-  const mode = fitMode(provider, model, changes.mode || saved.mode);
+  const isOtherModel = model !== saved.model;
+  const newKey = changes.key || (isOtherModel ? openKey(saved) : null);
+  const { models, info } = newKey ? await findModelInfo({ id: changes.key ? null : saved.id, provider, model }, newKey) : { info: saved.model_info };
+  const mode = fitMode(provider, model, changes.mode || saved.mode, info);
   const encrypted = changes.key ? encryptKey(changes.key, { profileId, provider }) : saved.encrypted_key;
-  const needsCheck = Boolean(changes.key) || model !== saved.model || mode !== saved.mode;
-  const checked = needsCheck ? await verify(profileId, { id: saved.id, provider, model, mode }, changes.key || openKey(saved)) : { status: saved.status };
+  const needsCheck = Boolean(changes.key) || isOtherModel || mode !== saved.mode;
+  const checked = needsCheck ? await verify(profileId, { id: saved.id, provider, model, mode }, newKey || openKey(saved), info) : { status: saved.status, info };
   await transaction(async (client) => {
     const { rowCount } = await client.query(
-      `UPDATE public.ai_keys SET encrypted_key = $3, last_four = $4, model = $5, mode = $6, label = $7, enabled = $8, status = $9, checked_at = CASE WHEN $10 THEN now() ELSE checked_at END
+      `UPDATE public.ai_keys SET encrypted_key = $3, last_four = $4, model = $5, mode = $6, label = $7, enabled = $8, status = $9, checked_at = CASE WHEN $10 THEN now() ELSE checked_at END, model_info = $12
        WHERE id = $1 AND profile_id = $2 AND encrypted_key = $11`,
-      [saved.id, profileId, encrypted, changes.key ? changes.key.slice(-4) : saved.last_four, model, mode, changes.label ?? saved.label, changes.isEnabled ?? saved.enabled, checked.status, needsCheck, saved.encrypted_key]
+      [saved.id, profileId, encrypted, changes.key ? changes.key.slice(-4) : saved.last_four, model, mode, changes.label ?? saved.label, changes.isEnabled ?? saved.enabled, checked.status, needsCheck, saved.encrypted_key, checked.info && JSON.stringify(checked.info)]
     );
     if (!rowCount) throw httpError(409, 'This key was changed or removed in the meantime. Try again.');
     // Limits of the old key say nothing about the new one.
@@ -171,13 +211,16 @@ export async function changeKey(profileId, id, input) {
       await client.query('UPDATE public.ai_keys SET quota = $2::jsonb, quota_at = CASE WHEN $2::jsonb IS NULL THEN NULL ELSE now() END WHERE id = $1', [saved.id, checked.quota ? JSON.stringify(checked.quota) : null]);
     }
   });
+  if (!changes.key) return;
+  await forgetModelList(saved.id);
+  if (models) await getModelList({ source: sourceOfKey(saved.id), keyId: saved.id }, async () => models);
 }
 
 export async function testKey(profileId, id) {
   const saved = await findKey(profileId, id);
   try {
     const key = openKey(saved);
-    const answer = await checkKey(profileId, saved, key);
+    const { answer } = await checkKey(profileId, saved, key, saved.model_info || { tools: true });
     await saveStatus(saved, 'connected', await readQuota(saved.provider, key, answer));
   } catch (err) {
     if (err.kind) await saveStatus(saved, err.kind);
@@ -190,28 +233,44 @@ export async function removeKey(profileId, id) {
   if (!rowCount) throw httpError(404, 'You have no such key.');
 }
 
-/** The models this key can use right now, asked from the provider: with a saved key, or one that is being added. */
-export async function listModels(profileId, { keyId, provider, key: typedKey } = {}) {
-  if (keyId !== undefined) {
-    const saved = await findKey(profileId, keyId);
-    const { name, listModels: list } = getProvider(saved.provider);
-    const key = typedKey === undefined ? openKey(saved) : readInput({ key: typedKey }).key;
-    return explained(saved.provider, name, saved.model, () => list(key));
-  }
-  const { name, listModels: list, defaultModel } = getProvider(provider);
+/**
+ * The models a person can choose from: { models, fetchedAt, problem }, asked from the provider and kept for some hours.
+ * With `keyId` those of a saved key, with `key` those of a key that is being added, otherwise the general list of the
+ * provider. `needsKey` says that the provider shows its list only to a key.
+ */
+export async function listModels({ id: profileId, role }, { keyId, provider, key: typedKey, refresh } = {}) {
+  const saved = keyId === undefined ? null : await findKey(profileId, keyId);
+  const id = saved?.provider || provider;
+  const { defaultModel } = getProvider(id);
   const { key } = readInput({ key: typedKey });
-  if (!key) throw httpError(400, 'Enter your API key.');
-  return explained(provider, name, defaultModel.id, () => list(key));
+  if (key) return { models: await loadModels(id, key), fetchedAt: new Date() };
+  if (saved) return getModelList({ source: sourceOfKey(saved.id), keyId: saved.id, refresh: refresh === true }, () => loadModels(id, openKey(saved)));
+  const sharedKey = sharedListKey(id, role);
+  if (sharedKey === null) return { models: [defaultModel], needsKey: true };
+  return getModelList({ source: `shared:${id}`, refresh: refresh === true }, () => loadModels(id, sharedKey));
 }
 
-export async function saveChoice(profileId, { preferred, fallback } = {}) {
+async function readWorkspaceChoice(user, { workspaceModel: model, workspaceMode: mode }) {
+  if (model === undefined) return null;
+  if (!mayUseWorkspaceCopilot(user.role)) throw httpError(403, 'Only the Founder, Admins and Founding Advisors choose the model of the workspace AI.');
+  if (model === null) return { model, mode: null };
+  const { models } = await listModels(user, { provider: 'gemini' });
+  const known = models.find(({ id }) => id === model);
+  if (!known || (mode && !known.modes.includes(mode))) throw httpError(400, 'Choose a model and an effort from the list.');
+  return { model, mode: mode || 'normal' };
+}
+
+/** Saves which AI answers first, what happens when it fails, and for leadership the model of the workspace AI. */
+export async function saveChoice(user, { preferred, fallback, ...workspace } = {}) {
   const isWorkspace = preferred === WORKSPACE;
-  const isOwn = (await loadKeys(profileId)).some(({ id, enabled }) => enabled && id === preferred);
+  const isOwn = (await loadKeys(user.id)).some(({ id, enabled }) => enabled && id === preferred);
   if ((!isWorkspace && !isOwn) || !FALLBACKS.includes(fallback)) throw httpError(400, 'Choose the workspace AI or one of your keys that is switched on, and what happens when it fails.');
+  const chosen = await readWorkspaceChoice(user, workspace);
   await query(
-    `INSERT INTO public.user_settings (profile_id, ai_provider, ai_key_id, ai_fallback) VALUES ($1, $2, $3, $4)
-     ON CONFLICT (profile_id) DO UPDATE SET ai_provider = EXCLUDED.ai_provider, ai_key_id = EXCLUDED.ai_key_id, ai_fallback = EXCLUDED.ai_fallback`,
-    [profileId, isWorkspace ? WORKSPACE : 'own', isWorkspace ? null : preferred, fallback]
+    `INSERT INTO public.user_settings (profile_id, ai_provider, ai_key_id, ai_fallback, ai_workspace_model, ai_workspace_mode) VALUES ($1, $2, $3, $4, $6, $7)
+     ON CONFLICT (profile_id) DO UPDATE SET ai_provider = EXCLUDED.ai_provider, ai_key_id = EXCLUDED.ai_key_id, ai_fallback = EXCLUDED.ai_fallback,
+       ai_workspace_model = CASE WHEN $5 THEN EXCLUDED.ai_workspace_model ELSE user_settings.ai_workspace_model END, ai_workspace_mode = CASE WHEN $5 THEN EXCLUDED.ai_workspace_mode ELSE user_settings.ai_workspace_mode END`,
+    [user.id, isWorkspace ? WORKSPACE : 'own', isWorkspace ? null : preferred, fallback, Boolean(chosen), chosen?.model ?? null, chosen?.mode ?? null]
   );
 }
 
@@ -232,19 +291,23 @@ const failureOf = (err, name, feature) => {
  * Answers with the person's own keys and the workspace AI, in the order that person chose.
  *
  * `answer({ provider, name, readsPdf, model, ask })` returns the result; `ask` already knows the key, the model
- * and the mode. `withWorkspace(startedAt)` does the same with the shared keys; without it, only own keys are used.
+ * and the mode. `withWorkspace(startedAt, choice)` does the same with the shared keys; without it, only own keys are used.
  * When a later AI answered, `notice` tells the person why. When none did, the error names every reason.
  */
 export async function askAi({ id: profileId, role }, feature, answer, { withWorkspace, allowWorkspace = true } = {}) {
   const startedAt = Date.now();
   const keys = await loadKeys(profileId);
-  const order = planOrder(keys, await loadChoice(profileId, keys), allowWorkspace);
+  const choice = await loadChoice(profileId, keys);
+  const order = planOrder(keys, choice, allowWorkspace);
   if (!order.length) throw Object.assign(httpError(409, 'Add an AI key in Settings to use this.'), { code: 'AI_SETUP_NEEDED' });
 
-  const askWorkspace = withWorkspace || (() => answer({ ...openWorkspaceAi({ id: profileId, role }, feature, startedAt), model: null }));
+  const askWorkspace = withWorkspace || (() => answer({ ...openWorkspaceAi({ id: profileId, role }, feature, startedAt, choice), model: null }));
   const askOwn = async (saved, name) => {
     const { id: keyId, provider } = saved;
     const model = (feature === 'research' && AI_PROVIDERS[provider].searchModel) || saved.model;
+    if (feature === 'copilot' && saved.model_info?.tools === false) {
+      throw httpError(409, `${saved.model} cannot use tools, and the Copilot needs them to look things up and do things. Choose another model for ${name}.`);
+    }
     const key = openKey(saved);
     let quota = null;
     const ask = async (request) => {
@@ -265,8 +328,8 @@ export async function askAi({ id: profileId, role }, feature, answer, { withWork
     const hasSeveral = saved && keys.filter(({ provider }) => provider === saved.provider).length > 1;
     const name = saved ? `${AI_PROVIDERS[saved.provider].name}${hasSeveral ? ` (${saved.label})` : ''}` : 'The workspace AI';
     try {
-      const result = await (saved ? askOwn(saved, name) : askWorkspace(startedAt));
-      return failures.length ? { ...result, notice: `${failures.map(({ message }) => message).join(' ')} ${name} answered instead.` } : result;
+      const result = await (saved ? askOwn(saved, name) : askWorkspace(startedAt, choice));
+      return failures.length ? { ...result, notice: [...failures.map(({ message }) => message), `${name} answered instead.`, result.notice].filter(Boolean).join(' ') } : result;
     } catch (err) {
       if (!err.statusCode) throw err;
       // A web search has limits of its own, which say nothing about the key.

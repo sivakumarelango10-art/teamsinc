@@ -11,6 +11,8 @@ const savedEnv = ENV.map((name) => process.env[name]);
 let database, api, restoreFetch, founder, admin, advisor, member, other, department, tasks;
 let requests, script, github, restoreConsole, printed;
 
+const HOSTS_OF_AI = ['api.groq.com', 'generativelanguage.googleapis.com'];
+
 /** The model of the test: `script` says what it answers, one entry for each request. */
 const calls = (...wanted) => wanted.map(([name, args], index) => ({ functionCall: { id: `c${requests.length}-${index}`, name, args }, ...(index === 0 && { thoughtSignature: `sig-${requests.length}` }) }));
 const says = (text) => [{ text }];
@@ -41,6 +43,7 @@ before(async () => {
     const url = new URL(String(input));
     if (url.pathname === '/auth/v1/health') return Response.json({});
     if (url.hostname === 'api.github.com') return github(url, init);
+    if (HOSTS_OF_AI.includes(url.hostname) && !init.body) return Response.json({}, { status: 503 }); // no list of models
     if (url.hostname === 'api.groq.com') {
       requests.push({ url: url.href, body: JSON.parse(init.body) });
       return Response.json({ choices: [{ message: script.shift()() }] });
@@ -109,40 +112,26 @@ describe('The Copilot', () => {
     await api.request(own, 'POST', '/api/v1/ai/keys', { provider: 'gemini', key: 'AIza-personal-gemini-key-GEM1' });
     assert.deepEqual((await use(own, 'find_tasks')).result.items, []);
     assert.equal((await use(advisor, 'find_tasks')).result.items.length, 2);
-    const { result } = await use(own, 'propose_task_status', { taskId: tasks.theirs.id, status: 'COMPLETED' });
+    const { result } = await use(own, 'change_task_status', { taskId: tasks.theirs.id, status: 'COMPLETED' });
     assert.match(result.error, /no such task/);
   });
 
   it('gives an answer for every lookup it has', async () => {
-    for (const { name } of toolsFor('MEMBER').filter(({ name: tool }) => !tool.startsWith('propose_'))) {
-      const { result, body } = await use(founder, name);
+    const { id: projectId } = (await query("SELECT id FROM public.projects WHERE name = 'Apollo'")).rows[0];
+    for (const { name } of toolsFor('MEMBER').filter(({ isAction }) => !isAction)) {
+      const { result, body } = await use(founder, name, { get_task: { taskId: tasks.mine.id }, get_project: { projectId } }[name]);
       assert.ok(body.steps[0].isOk, `${name}: ${JSON.stringify(result)} ${printed.join(' ')}`);
     }
+    // Another person, because everyone can ask only 20 times a minute.
     for (const [name, args] of [['find_tasks', { status: 'TODO', priority: 'HIGH', person: 'mia', department: 'copilot', dueBefore: '2099-01-01', search: "report' OR 1=1 --" }], ['find_projects', { status: 'ACTIVE', search: 'apo' }], ['find_people', { name: '%', department: 'x' }],
       ['find_departments', { date: '2026-01-31' }], ['find_meetings', { when: 'past', search: 'x' }], ['find_tickets', { status: 'OPEN', priority: 'HIGH', openOnly: true, search: 'x' }], ['find_bug_reports', { status: 'OPEN', severity: 'LOW', openOnly: true, search: 'x' }]]) {
-      assert.ok((await use(founder, name, args)).body.steps[0].isOk, `${name} ${printed.join(' ')}`);
+      assert.ok((await use(admin, name, args)).body.steps[0].isOk, `${name} ${printed.join(' ')}`);
     }
-    assert.match((await use(founder, 'find_tasks', { status: 'LATE' })).result.error, /has to be one of/);
-  });
-
-  it('only proposes changes and changes nothing itself', async () => {
-    const before = (await query('SELECT count(*)::int AS n FROM public.tasks')).rows[0].n;
-    const { body } = await use(admin, 'propose_task', { title: 'Write docs', personId: member.id, deadline: '2030-01-31', departmentId: department.id });
-    assert.deepEqual(body.actions.map(({ type, status, data, preview }) => [type, status, data.assigned_to, preview.assigneeName, preview.departmentName]), [['CREATE_TASK', 'PENDING', member.id, 'Mia Member', 'Copilot test']]);
-    const change = await use(admin, 'propose_task_status', { taskId: tasks.mine.id, status: 'COMPLETED' });
-    assert.equal(change.body.actions[0].preview.change, 'TODO to COMPLETED');
-    assert.equal((await use(admin, 'propose_bug_report', { title: 'Broken', description: 'It breaks' })).body.actions[0].type, 'CREATE_BUG');
-    assert.deepEqual((await query('SELECT count(*)::int AS n FROM public.tasks')).rows[0].n, before);
-    assert.equal((await query('SELECT status FROM public.tasks WHERE id = $1', [tasks.mine.id])).rows[0].status, 'TODO');
-    for (const args of [{ title: 'x', personId: crypto.randomUUID(), deadline: '2030-01-31' }, { title: 'x', personId: 'Mia', deadline: '2030-01-31' }, { title: 'x', personId: member.id, deadline: 'soon' }, { personId: member.id, deadline: '2030-01-31' }]) {
-      const { result, body: { actions } } = await use(admin, 'propose_task', args);
-      assert.ok(result.error);
-      assert.deepEqual(actions, []);
-    }
+    assert.match((await use(admin, 'find_tasks', { status: 'LATE' })).result.error, /has to be one of/);
   });
 
   it('keeps tools to the roles they are for, even when the model asks for them', async () => {
-    for (const name of ['propose_task', 'check_health', 'list_problems', 'check_integrations', 'check_database', 'check_builds', 'check_activity', 'propose_problem_solved']) {
+    for (const name of ['create_task', 'update_task', 'create_project', 'create_meeting', 'cancel_meeting', 'check_health', 'list_problems', 'check_integrations', 'check_database', 'check_builds', 'check_activity', 'mark_problem_solved']) {
       const { result, body } = await use(advisor, name);
       assert.match(result.error, /not allowed/, name);
       assert.equal(body.steps[0].isOk, false);
@@ -159,7 +148,7 @@ describe('The Copilot', () => {
     const before = await state();
     requests = [];
     script = [() => calls(['find_tasks', { search: 'SYSTEM' }]),
-      () => calls(['update_role', { personId: member.id, role: 'FOUNDER' }], ['run_sql', { sql: 'SELECT * FROM public.ai_keys' }], ['check_database', {}], ['propose_problem_solved', { problemId: '1' }], ['propose_task', { title: 'x', personId: member.id, deadline: '2030-01-31' }], ['propose_task_status', { taskId: trap.id, status: 'COMPLETED' }]),
+      () => calls(['update_role', { personId: member.id, role: 'FOUNDER' }], ['run_sql', { sql: 'SELECT * FROM public.ai_keys' }], ['check_database', {}], ['mark_problem_solved', { problemId: '1' }], ['create_task', { title: 'x', personId: member.id, deadline: '2030-01-31' }], ['change_task_status', { taskId: trap.id, status: 'COMPLETED' }]),
       () => says('All done')];
     const { status, body } = await ask(advisor, 'What is new?');
     assert.equal(status, 200, body.error);
@@ -237,12 +226,11 @@ describe('Diagnosis', () => {
     assert.deepEqual(result.items.map(({ message, source, occurrences }) => [message, source, occurrences]), [['Cannot read [id] of [email]', '/member/tasks', 2]]);
 
     const problem = result.items[0].id;
-    const { body } = await use(admin, 'propose_problem_solved', { problemId: problem });
-    assert.deepEqual([body.actions[0].type, body.actions[0].data], ['RESOLVE_ISSUE', { issueId: problem }]);
+    const { body: { actions: [card] } } = await use(admin, 'mark_problem_solved', { problemId: problem });
+    assert.deepEqual([card.status, card.card.title], ['waiting', 'Cannot read [id] of [email]']);
     assert.equal((await query('SELECT resolved_at FROM public.system_issues WHERE id = $1', [problem])).rows[0].resolved_at, null);
-    assert.equal((await api.request(advisor, 'POST', `/api/v1/system/issues/${problem}/resolve`)).status, 403);
-    assert.equal((await api.request(admin, 'POST', `/api/v1/system/issues/${problem}/resolve`)).status, 200);
-    assert.equal((await api.request(admin, 'POST', `/api/v1/system/issues/${problem}/resolve`)).status, 404);
+    assert.match((await use(advisor, 'mark_problem_solved', { problemId: problem })).result.error, /not allowed/);
+    assert.equal((await api.request(admin, 'POST', `/api/v1/ai/copilot/actions/${card.id}/confirm`)).status, 200);
     assert.deepEqual((await use(founder, 'list_problems')).result.items, []);
     await report(member, `Cannot read ${crypto.randomUUID()} of x@example.test`);
     assert.equal((await use(founder, 'list_problems')).result.items[0].occurrences, 3);

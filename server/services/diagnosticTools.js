@@ -1,4 +1,3 @@
-import crypto from 'node:crypto';
 import { query } from '../db.js';
 import { getServerEnv } from '../env.js';
 import { canStoreKeys } from './aiKeyCipher.js';
@@ -139,20 +138,6 @@ export const DIAGNOSTIC_TOOLS = [
       const sources = [['peopleSeen', 'profiles', 'last_seen_at'], ['generalMessages', 'messages', 'created_at'], ['directMessages', 'direct_messages', 'created_at'], ['calls', 'call_history', 'started_at'],
         ['meetingsCreated', 'meetings', 'created_at'], ['tickets', 'tickets', 'created_at'], ['bugReports', 'bug_reports', 'created_at'], ['tasksCreated', 'tasks', 'created_at'], ['aiRequests', 'ai_usage', 'created_at']];
       return rowsOf(sources.map(([name, table, column]) => `SELECT '${name}' AS what, (count(*) FILTER (WHERE ${column} > now() - interval '1 day'))::int AS "last24Hours", count(*)::int AS "last7Days" FROM public.${table} WHERE ${column} > now() - interval '7 days'`).join(' UNION ALL '));
-    }
-  },
-  {
-    name: 'propose_problem_solved', label: 'Prepared marking a problem as solved',
-    description: 'Shows a card to mark a recorded problem as solved. It opens again by itself when it happens again. Needs an id from list_problems.',
-    parameters: input({ problemId: { type: 'string', description: 'Id of the problem' } }, ['problemId']),
-    async run({ problemId }) {
-      const [problem] = await rowsOf('SELECT id, source, message FROM public.system_issues WHERE id::text = $1 AND resolved_at IS NULL', [String(problemId)]);
-      if (!problem) return { error: 'There is no such open problem. Look it up first.' };
-      const preview = { title: problem.message, category: problem.source };
-      return {
-        output: { prepared: true, note: 'A card is shown. Nothing has changed until the person confirms it.', preview },
-        action: { id: crypto.randomUUID(), type: 'RESOLVE_ISSUE', status: 'PENDING', data: { issueId: problem.id }, preview }
-      };
     }
   }
 ];

@@ -5,6 +5,7 @@ import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { bugsApi, describeBugForTask } from '../../api/bugsApi';
 import { geminiApi } from '../../api/geminiApi';
+import { AiChoice } from '../ai/AiPicker';
 import { useAuth } from '../../hooks/useAuth';
 import { describeError, showNotice } from '../../utils/notices';
 import { FIELD, Field, FormDialog } from '../common/FormDialog';
@@ -29,30 +30,39 @@ const ConvertBugToTaskModal = ({ bug, onClose, onSuccess }) => {
 
   const activeMembersOf = (departmentId, memberships) => (memberships[departmentId] || []).filter((person) => person.is_active);
 
+  const suggest = async ({ departments, memberships }, isCurrent = () => true) => {
+    setTriage({ isLoading: true });
+    try {
+      const { department, rootCauseSummary } = await geminiApi.classifyAndRouteBug({
+        bugTitle: bug.title, bugDescription: bug.description, stepsToReproduce: bug.steps_to_reproduce, departments, severity: bug.severity
+      });
+      if (!isCurrent()) return;
+      setTriage({ department, cause: rootCauseSummary });
+      // What somebody chose while the AI was thinking stays.
+      setTask((prev) => ({
+        ...prev,
+        department_id: prev.department_id || department?.id || '',
+        assigned_to: prev.assigned_to || (!prev.department_id && activeMembersOf(department?.id, memberships)[0]?.id) || ''
+      }));
+    } catch (error) {
+      const fallback = 'The AI could not suggest a department. Choose the person yourself.';
+      console.error(fallback, error);
+      if (isCurrent()) setTriage({ error: describeError(error, fallback) });
+    }
+  };
+
   useEffect(() => {
     let isCurrent = true;
     const load = async () => {
-      let fallback = 'People and departments could not be loaded.';
       try {
         const [people, departments, memberships] = await Promise.all([
           usersApi.getUsers(), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()
         ]);
         if (!isCurrent) return;
         setOptions({ people: people.filter((person) => person.is_active), departments, memberships });
-
-        fallback = 'The AI could not suggest a department. Choose the person yourself.';
-        const { department, rootCauseSummary } = await geminiApi.classifyAndRouteBug({
-          bugTitle: bug.title, bugDescription: bug.description, stepsToReproduce: bug.steps_to_reproduce, departments, severity: bug.severity
-        });
-        if (!isCurrent) return;
-        setTriage({ department, cause: rootCauseSummary });
-        // What somebody chose while the AI was thinking stays.
-        setTask((prev) => ({
-          ...prev,
-          department_id: prev.department_id || department?.id || '',
-          assigned_to: prev.assigned_to || (!prev.department_id && activeMembersOf(department?.id, memberships)[0]?.id) || ''
-        }));
+        await suggest({ departments, memberships }, () => isCurrent);
       } catch (error) {
+        const fallback = 'People and departments could not be loaded.';
         console.error(fallback, error);
         if (isCurrent) setTriage({ error: describeError(error, fallback) });
       }
@@ -82,6 +92,10 @@ const ConvertBugToTaskModal = ({ bug, onClose, onSuccess }) => {
           {!triage.isLoading && !triage.error && <span className="block font-semibold text-white">{triage.department ? `The AI suggests ${triage.department.name}` : 'The AI found no matching department'}</span>}
           {triage.cause && <span className="block">{triage.cause}</span>}
         </span>
+      </div>
+      <div className="space-y-2">
+        <AiChoice disabled={triage.isLoading} />
+        {!triage.isLoading && options.departments.length > 0 && <button type="button" onClick={() => suggest(options)} className="text-xs font-semibold text-white underline underline-offset-4">Ask the AI again</button>}
       </div>
       <Field label="Title"><input required maxLength={200} value={task.title} onChange={(e) => change({ title: e.target.value })} className={FIELD} /></Field>
       <div className="grid gap-4 sm:grid-cols-2">

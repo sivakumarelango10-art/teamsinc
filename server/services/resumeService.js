@@ -193,14 +193,14 @@ async function readWithOwnKey(document, { provider, name, readsPdf, ask }) {
 /** Reads a resume with the first provider that gives a usable answer: { values, email, provider, notice }. */
 export async function readResume(file, person) {
   const document = await openDocument(file);
-  return askAi(person, 'resume', (own) => readWithOwnKey(document, own), { withWorkspace: (startedAt) => readWithWorkspace(document, person, startedAt) });
+  return askAi(person, 'resume', (own) => readWithOwnKey(document, own), { withWorkspace: (startedAt, choice) => readWithWorkspace(document, person, startedAt, choice) });
 }
 
-async function readWithWorkspace(document, { id: profileId, role }, startedAt) {
+async function readWithWorkspace(document, { id: profileId, role }, startedAt, { workspaceModel: chosen }) {
   const keys = workspaceKeys(role);
   if (!keys.gemini && !keys.groq) throw httpError(503, 'Reading resumes is not set up for the workspace AI.');
   // Groq reads text only, so a scanned resume needs Gemini.
-  const attempts = ATTEMPTS.filter(({ provider }) => keys[provider] && (AI_PROVIDERS[provider].readsPdf || document.text));
+  const attempts = [...(chosen ? [{ provider: 'gemini', model: chosen }] : []), ...ATTEMPTS.filter(({ model }) => model !== chosen)].filter(({ provider }) => keys[provider] && (AI_PROVIDERS[provider].readsPdf || document.text));
   if (!attempts.length) throw httpError(422, 'This resume is a scan without text, which cannot be read. Upload a PDF exported from a document.');
 
   const failures = [];
@@ -208,7 +208,8 @@ async function readWithWorkspace(document, { id: profileId, role }, startedAt) {
     if (Date.now() - startedAt > LAST_START_MS) break;
     try {
       const { text } = await askRecorded({ profileId, isWorkspace: true, provider, feature: 'resume' }, { ...askFor(document), model, key: keys[provider], maxTokens: maxTokensOf(provider) });
-      return toResult(text, AI_PROVIDERS[provider].name, document);
+      const result = toResult(text, AI_PROVIDERS[provider].name, document);
+      return { ...result, ...(chosen && model !== chosen && { notice: `The model ${chosen} did not answer, so ${model} did.` }) };
     } catch (err) {
       // Messages of a provider may quote the resume, so only the kind of failure is logged.
       console.error(`[Resume] ${model} failed:`, err.status || err.reason || err.name);

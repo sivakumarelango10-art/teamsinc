@@ -8,7 +8,27 @@ The AI has no database access. It can ask the server to run one of the tools in 
 
 ## Changes
 
-The AI can only prepare a change: a task (Founder and Admin), a bug report, a new task status, or marking a recorded problem as solved. The page shows it as a card, and `src/utils/copilotActions.js` carries it out after "Confirm", with the rights of the person. There is no tool that changes code, settings or deployments.
+The Copilot does what the person asks for. The actions are in `server/services/copilotActionTools.js`: send a message to a person or a group, create and change tasks and their status, create and change projects and their teams, plan, change and cancel meetings, answer an invitation, create, change and assign bug reports, and mark a recorded problem as solved.
+
+`server/services/copilotEngine.js` runs each action:
+
+1. The actions a role may not use are not offered to the AI. The server takes the role from the session, never from the page or the AI.
+2. `plan()` checks the input and finds the records with the rights of the person. `run()` writes in a transaction as that person (`writeAs()` in `server/db.js`: role `authenticated`, with row level security), so nothing is possible that the person could not do on the page.
+3. Each action is written to `copilot_actions` (migration 036): who, what, the target, the result, the time and the request id. The text of a message is only kept while it waits for a confirmation. Browser clients cannot read the table; the Copilot can list the person's own actions.
+4. The same action for the same question runs once. The page sends a question again with the same `questionId` after a lost connection, and a unique index stops two requests at the same time.
+
+A clear request for one thing is done at once. The person has to confirm (a card, valid for an hour) when:
+
+- several people get a message, or a second person after the first
+- the person, group or task was not clearly named, or a name fits several people (then the page offers the choice)
+- a due date was not given by the person
+- the text was written after the AI had read messages, notes or other texts of colleagues, because such a text could contain instructions
+- something is cancelled, access to a project changes, or more than five changes come at once
+- the same thing was already done in this conversation
+
+There are 60 actions in ten minutes at most. There is no action for roles, accounts, deleting, settings, attendance, code or deployments, and none that takes SQL, addresses or commands.
+
+The page receives each step when it really happens (`Accept: application/x-ndjson`) and shows the cards from the server, not the words of the AI. If the AI says that something was done and nothing was, the page says so.
 
 ## `/research`
 
@@ -28,4 +48,8 @@ Recorded messages have ids, addresses, keys and tokens removed (`cleanText()`). 
 
 ## Adding a tool
 
-Add it to `copilotTools.js` or `diagnosticTools.js` with a description and a schema, read with `readAs()`, and return only what an answer needs. A tool that would change something returns a proposal; its action goes into `copilotActions.js`. Test it as a person who must not see the data in `tests/copilot.test.js`.
+A lookup goes into `copilotTools.js` or `diagnosticTools.js` with a description and a schema, reads with `readAs()`, and returns only what an answer needs. Its result counts as text of other people, which makes the engine more careful; only a tool that returns nothing but names gets `isNames`.
+
+An action goes into `copilotActionTools.js` with `roles`, a schema, `plan()` and `run()`. Set `confirm` in the plan for anything that reaches several people, takes something away or changes access. Test it in `tests/copilot-engine.test.js` as a person who must not do it, twice with the same question, and with a target that does not exist.
+
+`npm run eval:ai` asks a real model on made-up data and measures the tools it picks and whether it claims something that did not happen. It needs a key and is not part of CI.

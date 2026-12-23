@@ -8,8 +8,13 @@ Without a key, the shared keys of the server answer. In the Copilot they are for
 
 ## Models, effort, limits and usage
 
-- The model list is asked from the provider with the person's key each time. Only the model a new key starts with is written in the code (`defaultModel`).
-- Low, Normal and High are translated to the setting of the provider (`thinkingLevel` for Gemini 3 and newer, `reasoning_effort` for Groq's gpt-oss models, `reasoning.effort` for OpenRouter). Models without one offer no choice.
+- The model lists come from the providers, so a new model appears without a new release. `aiModelLists.js` keeps each list for six hours in `ai_model_lists` (migration 036), one for each key and one general list for each provider; **Refresh** asks again. If the provider does not answer, the old list is shown with its age and the reason. Only the model a new key starts with is written in the code (`defaultModel`).
+- Before a key is entered, OpenRouter shows its public list, Gemini the list of the workspace key, and Groq nothing, because it lists models only for a key.
+- A model has only the facts its provider reports. Google and Groq report no prices, and Google does not say which models can use tools. Then a request with a tool is part of the test when the key or model is saved. What is not reported is `null` and is not shown.
+- The levels of effort are Minimal, Low, Normal, High, Extra high and Maximum. Only those a model has are offered. OpenRouter reports them. For Google (`GEMINI_MODES`) and Groq (`GROQ_MODES`) they are copied from their documentation into `aiProviders.js`, because the lists do not contain them. A wrong level is refused by the test before it is saved.
+- The Copilot needs a model with tools. With another one it goes on as chosen under "If that fails", or says so.
+- Leadership can choose the model and effort of the workspace AI for their own requests (`user_settings.ai_workspace_model`). When another model answers, the answer says so.
+- The same choice (`AiPicker.jsx`) is in the Copilot, the department suggestions, the bug routing and the resume reader.
 - "Left" is only shown when the provider reports it: Groq in the headers of its answers, OpenRouter through its key page. Google reports nothing, and Settings says so.
 - Every request is counted in `ai_usage` with provider, model, outcome, tokens and cost as reported, never with its content. Only OpenRouter reports costs. Nothing is estimated.
 
@@ -27,9 +32,9 @@ Without a key, the shared keys of the server answer. In the Copilot they are for
 | `POST /keys` | Add `{ provider, key, label, model, mode }`. Saved only if the provider accepts it or only its limit is reached |
 | `PATCH /keys/:id` | Change `key`, `label`, `model`, `mode` or `isEnabled`. A new key or model is tested first |
 | `POST /keys/:id/test`, `DELETE /keys/:id` | Test, remove |
-| `POST /models` | The live models for `{ keyId }`, or for `{ provider, key }` before saving |
-| `PUT /preferences` | `{ preferred, fallback }`: `workspace` or the id of a key; `all`, `keys`, `workspace` or `none` |
-| `GET /usage?timeZone=` | The person's own totals, days, months, models and failures |
+| `POST /models` | The models for `{ keyId }`, `{ provider, key }` or `{ provider }`, with `refresh` to ask again |
+| `PUT /preferences` | `{ preferred, fallback, workspaceModel, workspaceMode }`: `workspace` or the id of a key; `all`, `keys`, `workspace` or `none` |
+| `GET /usage?timeZone=` | The person's own totals, days, months, keys, providers, models and failures |
 
 ## Security
 

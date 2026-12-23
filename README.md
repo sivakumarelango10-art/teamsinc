@@ -2,7 +2,7 @@
 
 TeamSync is a role-aware collaboration workspace for coordinating people, meetings, tasks, communication, and operational work.
 
-**Production workspace:** https://teamsync-fawn.vercel.app  
+**Production workspace:** https://team.sincommunity.in  
 **Repository:** https://github.com/sivakumarelango10-art/teamsinc
 
 ## What is included

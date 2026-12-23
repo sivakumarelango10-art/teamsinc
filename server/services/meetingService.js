@@ -276,6 +276,11 @@ export async function saveCancellation(client, meeting, reason, user) {
   await client.query(`
     UPDATE public.meetings SET status = 'CANCELLED', cancellation_reason = $2, cancelled_at = now(), cancelled_by = $3, updated_at = now()
     WHERE id = $1`, [meeting.id, why || null, user.id]);
+  // Open attendance ends here. Left to expire, it would record everybody who had not answered as absent.
+  await client.query(`
+    WITH ended AS (
+      UPDATE public.meeting_attendance_sessions SET status = 'CLOSED', closed_at = now() WHERE meeting_id = $1 AND status = 'OPEN' RETURNING id)
+    UPDATE public.meeting_attendance a SET updated_at = now() FROM ended WHERE a.attendance_session_id = ended.id`, [meeting.id]); // tells their open pages
   await notify(client, meeting.id, user, 'CANCELLED', `Meeting cancelled: ${meeting.title}`,
     `"${meeting.title}" on ${formatTime(meeting)} was cancelled.${why ? ` Reason: ${why}` : ''}`);
 }

@@ -11,7 +11,7 @@ export const ActiveAttendanceBanner = () => {
   const { role } = useAuth();
   const isExpected = role === 'ADMIN' || role === 'MEMBER';
   const [session, setSession] = useState(null);
-  const [isCapturing, setIsCapturing] = useState(false);
+  const [answering, setAnswering] = useState(null); // the session the dialog is open for; the banner may move on to another
 
   const refresh = useCallback(async () => {
     try {
@@ -24,12 +24,10 @@ export const ActiveAttendanceBanner = () => {
   useEffect(() => { if (isExpected) refresh(); }, [isExpected, refresh]);
   useRealtime('meeting_attendance', refresh, { enabled: isExpected });
 
-  const { seconds, label } = useCountdown(session?.secondsLeft ?? 0, session?.id, () => {
-    setIsCapturing(false);
-    refresh();
-  });
+  const { seconds, label } = useCountdown(session?.secondsLeft ?? 0, session?.id, refresh);
   const isWaiting = session?.status === 'UNMARKED' && seconds > 0;
-  if (!isWaiting && !isCapturing) return null;
+  if (!isWaiting && !answering) return null;
+  const isRecorded = session?.id === answering?.id && session?.status !== 'UNMARKED';
 
   return (
     <>
@@ -39,12 +37,12 @@ export const ActiveAttendanceBanner = () => {
             <p className="truncate text-sm font-bold">Attendance is open for {session.meetingTitle}</p>
             <p className="text-xs text-neutral-700"><span role="timer" className="font-semibold tabular-nums">{label}</span> left to mark yourself present with a photo</p>
           </div>
-          <button type="button" onClick={() => setIsCapturing(true)} className="flex items-center gap-2 rounded-xl bg-black px-4 py-2.5 text-xs font-bold text-white transition hover:bg-neutral-800">
+          <button type="button" onClick={() => setAnswering({ ...session, secondsLeft: seconds })} className="flex items-center gap-2 rounded-xl bg-black px-4 py-2.5 text-xs font-bold text-white transition hover:bg-neutral-800">
             <Camera className="h-4 w-4" /> Mark attendance
           </button>
         </section>
       )}
-      {isCapturing && <AttendanceCaptureModal session={session} timeLeft={label} onClose={() => setIsCapturing(false)} onMarked={refresh} />}
+      {answering && <AttendanceCaptureModal session={answering} isRecorded={isRecorded} isStopped={!session} onClose={() => setAnswering(null)} onAnswered={refresh} />}
     </>
   );
 };

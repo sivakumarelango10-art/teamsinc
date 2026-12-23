@@ -65,7 +65,7 @@ const Privacy = () => (
         ['Profile', 'what you choose to add, such as a picture, phone number, education, experience and resume. You decide who sees each part.'],
         ['Work', 'tasks, daily plans, projects, bug reports, meetings, notes and polls.'],
         ['Messages', 'chats, voice messages and files, which the members of that chat can open.'],
-        ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Photos are looked at by people. No software compares faces.'],
+        ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Only the Founder can open the photo after you have marked your attendance. No software compares faces.'],
         ['Notifications', 'the address your browser gives us for push messages, with the name of the browser, if you turn them on.'],
         ['AI use', 'which model answered, when, and how much was used. Copilot chats are not saved. What the Copilot did for you is recorded: the kind of action, its target, the result and the time, but not the text of messages. Your own AI keys are stored encrypted and never shown again.'],
         ['Problems', 'errors and slow requests, after e-mail addresses, ids and tokens were removed.']

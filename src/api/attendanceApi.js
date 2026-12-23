@@ -4,7 +4,7 @@ import { supabase } from './supabase';
 const photos = () => supabase.storage.from('weekly-attendance-photos');
 const PHOTO_LINK_SECONDS = 60 * 60;
 
-/** Adds a temporary link to every photo in a list of { photoPath }. Only its owner and the Founder get one. */
+/** Adds a temporary link to every photo in a list of { photoPath }. Only the Founder gets one. */
 async function withPhotoLinks(rows) {
   const paths = rows.map((row) => row.photoPath).filter(Boolean);
   if (!paths.length) return rows;
@@ -30,7 +30,10 @@ export const attendanceApi = {
     if (!user) throw new Error('Sign in again to mark your attendance.');
     const photoPath = `${user.id}/${meetingId}/${id}/${crypto.randomUUID()}.jpg`;
     const { error } = await photos().upload(photoPath, photo, { contentType: 'image/jpeg' });
-    if (error) throw new Error('The photo could not be uploaded. Check your connection and try again.');
+    if (error) {
+      // Storage refuses a photo once this person is no longer waited for.
+      throw new Error(error.statusCode === '403' ? 'This attendance is closed, or it is already recorded.' : 'The photo could not be uploaded. Check your connection and try again.', { cause: error });
+    }
     try {
       await apiRequest(`/attendance/sessions/${id}/submit`, { method: 'POST', body: { photoPath, consent: true } });
     } catch (err) {
@@ -47,10 +50,7 @@ export const attendanceApi = {
   /** records: [{ userId, status, note }] */
   markAttendance: (meetingId, records) => apiRequest(`/attendance/meetings/${meetingId}/mark`, { method: 'POST', body: { records } }),
 
-  async getMyAttendance() {
-    const result = await apiRequest('/attendance/mine');
-    return { ...result, history: await withPhotoLinks(result.history) };
-  },
+  getMyAttendance: () => apiRequest('/attendance/mine'),
 
   /** Dates are local days (YYYY-MM-DD); both are included. */
   getReports({ fromDay, toDay }) {

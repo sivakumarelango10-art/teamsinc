@@ -129,7 +129,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 
 | Migrations | Feature | More |
 | --- | --- | --- |
-| 006, 023 | Photo attendance | [docs/attendance.md](docs/attendance.md) |
+| 006, 023, 037 | Photo attendance, with photos only the Founder can open | [docs/attendance.md](docs/attendance.md) |
 | 010, 011 | Project Management Hub | [docs/project-management-hub.md](docs/project-management-hub.md) |
 | 014 to 021 | Group chat, mentions, private realtime, push | [docs/group-chat.md](docs/group-chat.md) |
 | 022 | Extended profiles and their privacy settings | |

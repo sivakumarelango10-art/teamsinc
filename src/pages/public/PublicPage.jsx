@@ -34,7 +34,7 @@ const FEATURES = [
   ]],
   ['attendance', 'Photo attendance', [
     'The Founder chooses who is expected: everybody, single people or whole departments. Each of them has five minutes to answer with a photo from the camera.',
-    'People look at the photos. No software compares faces. Everybody can see their own history, and the Founder and Admins can export reports.'
+    'Only the Founder can see the photos. No software compares faces. Everybody can see their own history, and the Founder and Admins can export reports.'
   ]],
   ['chat', 'Chat', [
     'One-to-one chats, channels, and private groups that have their own owner, admins and rules. Messages can carry files, voice messages, polls, shared notes and mentions.'
@@ -90,7 +90,7 @@ const QUESTIONS = [
   ]],
   ['Attendance', [
     ['The camera does not open. What can I do?', 'Allow the camera for this site in the settings of your browser, close other apps that use it, and try again. The page says what is wrong. If the five minutes are over, the Founder or an Admin can correct your entry with a note.'],
-    ['Who sees my photo?', 'You and the Founder. People review it. No software compares faces.']
+    ['Who sees my photo?', 'Only the Founder. Once you have marked your attendance, not even you can open it again. No software compares faces.']
   ]],
   ['Notifications', [
     ['I get no push messages.', 'Allow notifications for this site in your browser and in the settings of your device. On an iPhone or iPad, first add TeamSinc to the home screen, because Safari sends push messages only to installed web apps.']

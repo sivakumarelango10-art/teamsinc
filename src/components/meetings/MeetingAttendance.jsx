@@ -46,7 +46,7 @@ export const MeetingAttendance = ({ meetingId }) => {
   const [editing, setEditing] = useState(null); // { person, status, note }
   const [saving, setSaving] = useState(false);
   const [dialog, setDialog] = useState(null); // 'start' | 'add' | 'stop'
-  const [photoIndex, setPhotoIndex] = useState(null);
+  const [photoOf, setPhotoOf] = useState(null); // a person id: the list changes while photos come in
 
   const load = useCallback(async () => {
     try {
@@ -95,6 +95,7 @@ export const MeetingAttendance = ({ meetingId }) => {
     if (await save(() => attendanceApi.markAttendance(meetingId, [{ userId: person.id, status, note }]), 'The change could not be saved.')) setEditing(null);
   };
   const { counts, meeting } = data;
+  const photoIndex = photos.findIndex((photo) => photo.id === photoOf);
 
   return (
     <div className="space-y-5">
@@ -139,7 +140,7 @@ export const MeetingAttendance = ({ meetingId }) => {
             <li key={person.id} className="py-3">
               <div className="flex flex-wrap items-center gap-3 sm:flex-nowrap">
                 {index >= 0
-                  ? <button type="button" onClick={() => setPhotoIndex(index)} aria-label={`Open the photo of ${person.full_name}`} className="shrink-0"><img src={person.photoUrl} alt="" className="h-12 w-16 rounded-lg object-cover" /></button>
+                  ? <button type="button" onClick={() => setPhotoOf(person.id)} aria-label={`Open the photo of ${person.full_name}`} className="shrink-0"><img src={person.photoUrl} alt="" className="h-12 w-16 rounded-lg object-cover" /></button>
                   : <Avatar src={person.avatar_url} name={person.full_name} rounded="rounded-full" />}
                 <div className="min-w-[60%] flex-1 sm:min-w-0">
                   <PersonLink person={person} className="block truncate text-sm font-semibold text-white">{person.full_name}</PersonLink>
@@ -175,7 +176,7 @@ export const MeetingAttendance = ({ meetingId }) => {
       {dialog === 'start' && <StartAttendanceModal meeting={{ id: meetingId, title: meeting.title, people: data.people }} onClose={() => setDialog(null)} onStarted={load} />}
       {dialog === 'add' && <AddPeopleDialog sessionId={session.id} listed={data.people.map((p) => p.id)} onAdded={load} onClose={() => setDialog(null)} />}
       <ConfirmModal isOpen={dialog === 'stop'} title="Stop attendance now?" message={counts.unmarked ? `${counts.unmarked === 1 ? 'One person has' : `${counts.unmarked} people have`} not answered yet and will be recorded as absent. You can still correct single people afterwards.` : 'Everyone has a result already.'} confirmText="Stop attendance" onConfirm={stop} onCancel={() => setDialog(null)} loading={saving} />
-      {photoIndex !== null && <MediaViewer items={photos} index={photoIndex} label={`Attendance photo of ${photos[photoIndex]?.name}`} onIndexChange={setPhotoIndex} onClose={() => setPhotoIndex(null)} />}
+      {photoIndex >= 0 && <MediaViewer items={photos} index={photoIndex} label={`Attendance photo of ${photos[photoIndex].name}`} onIndexChange={(next) => setPhotoOf(photos[next].id)} onClose={() => setPhotoOf(null)} />}
     </div>
   );
 };

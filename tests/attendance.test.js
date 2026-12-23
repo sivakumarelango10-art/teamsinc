@@ -1,7 +1,9 @@
 import { before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { query } from '../server/db.js';
 import { attendanceRate, attendanceService } from '../server/services/attendanceService.js';
+import { cancelMeeting } from '../server/services/meetingService.js';
 import { useTestDatabase } from './helpers/testDatabase.js';
 
 const VERIFIED = { verifiedAt: new Date().toISOString(), method: 'SUPABASE_TOTP_MFA' };
@@ -31,11 +33,18 @@ describe('Attendance', () => {
   };
   const upload = async (user, { meetingId, session }, metadata = { mimetype: 'image/jpeg', size: 5000 }, name = 'photo.jpg') => {
     const path = `${user.auth_user_id}/${meetingId}/${session.id}/${name}`;
-    await query("INSERT INTO storage.objects (bucket_id, name, metadata) VALUES ('weekly-attendance-photos', $1, $2)", [path, metadata]);
+    await query("INSERT INTO storage.objects (bucket_id, name, metadata, owner_id) VALUES ('weekly-attendance-photos', $1, $2, $3)", [path, metadata, user.auth_user_id]);
     return path;
   };
   const expire = (session) => query(`
     UPDATE public.meeting_attendance_sessions SET started_at = started_at - interval '6 minutes', expires_at = expires_at - interval '6 minutes' WHERE id = $1`, [session.id]);
+  const submit = async (user, started, name) => {
+    const photoPath = await upload(user, started, undefined, name);
+    await attendanceService.submitPhoto(started.session.id, user, { consent: true, photoPath });
+    return photoPath;
+  };
+  const sees = async (user, name) => (await t.as(user, 'SELECT 1 FROM storage.objects WHERE name = $1', [name])).rows.length === 1;
+  const waitingForRemoval = async (user) => (await t.as(user, 'SELECT name FROM public.get_pending_file_deletions()')).rows.map((file) => file.name);
   const statusOf = async (meetingId, person) => (await attendanceService.getMeetingAttendance(meetingId, founder)).people.find((p) => p.id === person.id);
 
   it('starts for any meeting, once, and only by a verified Founder while it is on', async () => {
@@ -98,6 +107,77 @@ describe('Attendance', () => {
     const remove = (name) => t.as(ann, 'DELETE FROM storage.objects WHERE name = $1 RETURNING id', [name]).then((r) => r.rows.length);
     assert.equal(await remove(photoPath), 0);
     assert.equal(await remove(photoPath.replace('photo', 'big')), 1);
+  });
+
+  it('shows a photo to the Founder only, once it is marked', async () => {
+    const started = await attendanceService.startSession(await addMeeting(), founder, VERIFIED);
+    const photoPath = await upload(ann, started);
+    assert.equal(await sees(ann, photoPath), true); // needed to take back a photo that was not used
+    assert.deepEqual([await sees(ben, photoPath), await sees(admin, photoPath)], [false, false]);
+
+    await attendanceService.submitPhoto(started.session.id, ann, { consent: true, photoPath });
+    assert.deepEqual([await sees(founder, photoPath), await sees(ann, photoPath), await sees(ben, photoPath), await sees(admin, photoPath)], [true, false, false, false]);
+    const { history: [mine] } = await attendanceService.getMyAttendance(ann);
+    assert.deepEqual([mine.status, 'photoPath' in mine], ['PRESENT', false]);
+
+    const former = await t.createUser('Former Founder', 'FOUNDER');
+    assert.equal(await sees(former, photoPath), true);
+    await t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [former.id]);
+    assert.equal(await sees(former, photoPath), false);
+  });
+
+  it('keeps the photos of a deleted meeting from the Admin who deleted it, and lets the Founder remove them', async () => {
+    const started = await attendanceService.startSession(await addMeeting(), founder, VERIFIED);
+    const photoPath = await submit(ann, started);
+    await t.as(admin, 'DELETE FROM public.meetings WHERE id = $1', [started.meetingId]);
+    assert.deepEqual([await sees(admin, photoPath), await sees(ann, photoPath), (await waitingForRemoval(admin)).includes(photoPath)], [false, false, false]);
+    assert.ok((await waitingForRemoval(founder)).includes(photoPath));
+    assert.equal((await t.as(founder, 'DELETE FROM storage.objects WHERE name = $1 RETURNING id', [photoPath])).rows.length, 1);
+  });
+
+  it('removes the first photo when somebody is reset and answers again', async () => {
+    const started = await attendanceService.startSession(await addMeeting(), founder, VERIFIED);
+    const first = await submit(ann, started);
+    await attendanceService.markAttendance(started.meetingId, [{ userId: ann.id, status: 'UNMARKED' }], admin);
+    const second = await submit(ann, started, 'second.jpg');
+    assert.equal((await statusOf(started.meetingId, ann)).photoPath, second);
+    const waiting = await waitingForRemoval(founder);
+    assert.deepEqual([waiting.includes(first), waiting.includes(second), await sees(ann, first)], [true, false, false]);
+  });
+
+  it('lets somebody answer who was marked before the start and then reset', async () => {
+    const id = await addMeeting();
+    const mark = (status) => attendanceService.markAttendance(id, [{ userId: ann.id, status }], admin);
+    await mark('ABSENT');
+    const { session } = await attendanceService.startSession(id, founder, VERIFIED);
+    await mark('UNMARKED');
+    assert.equal((await attendanceService.getActiveSession(ann))?.id, session.id);
+    await submit(ann, { meetingId: id, session });
+    assert.equal((await statusOf(id, ann)).status, 'PRESENT');
+  });
+
+  it('asks for the attendance that ends first, so a second one does not take its place', async () => {
+    const first = await attendanceService.startSession(await addMeeting({ title: 'First' }), founder, VERIFIED);
+    await query("UPDATE public.meeting_attendance_sessions SET started_at = started_at - interval '1 minute', expires_at = expires_at - interval '1 minute' WHERE id = $1", [first.session.id]);
+    const second = await attendanceService.startSession(await addMeeting({ title: 'Second' }), founder, VERIFIED);
+    assert.equal((await attendanceService.getActiveSession(ann)).id, first.session.id);
+    await submit(ann, first);
+    assert.equal((await attendanceService.getActiveSession(ann)).id, second.session.id);
+  });
+
+  it('ends without marking anybody absent when the meeting is cancelled', async () => {
+    const started = await attendanceService.startSession(await addMeeting(), founder, VERIFIED);
+    await submit(ann, started);
+    await cancelMeeting(started.meetingId, '', founder);
+    assert.equal(await attendanceService.getActiveSession(ben), null);
+    await expire(started.session);
+    const { session, people } = await attendanceService.getMeetingAttendance(started.meetingId, founder);
+    const status = (user) => people.find((p) => p.id === user.id).status;
+    assert.deepEqual([session.status, status(ann), status(ben)], ['CLOSED', 'PRESENT', 'UNMARKED']);
+  });
+
+  it('shows the camera as others see you, not as a mirror', () => {
+    assert.doesNotMatch(readFileSync('src/components/meetings/AttendanceCaptureModal.jsx', 'utf8'), /scale-x|scaleX/);
   });
 
   it('closes after five minutes and marks everyone else absent', async () => {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Camera, CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
+import { useCountdown } from '../../hooks/useCountdown';
 import { useDialog } from '../../hooks/useDialog';
 import { describeError } from '../../utils/notices';
 
@@ -27,14 +28,22 @@ const takePicture = (video) => new Promise((resolve, reject) => {
   canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The photo could not be taken. Please try again.'))), 'image/jpeg', 0.82);
 });
 
-/** Consent, live camera, review, "Mark attendance". The camera runs only while its picture is shown. */
-export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked }) => {
-  const [step, setStep] = useState('consent'); // consent | camera | review | done
+/**
+ * Consent, live camera, review, "Mark attendance". The camera runs only while its picture is shown.
+ * isRecorded, isStopped: somebody else marked this person, or the window is gone, while the dialog was open.
+ */
+export const AttendanceCaptureModal = ({ session, isRecorded, isStopped, onClose, onAnswered }) => {
+  const [chosenStep, setStep] = useState('consent'); // consent | camera | review | done
+  const [isOver, setIsOver] = useState(false);
   const [isReady, setIsReady] = useState(false);
   const [photo, setPhoto] = useState(null); // { blob, url }
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const videoRef = useRef(null);
+  const { label: timeLeft } = useCountdown(session.secondsLeft, session.id, () => setIsOver(true));
+  const isClosed = !saving && chosenStep !== 'done' && (isRecorded || isStopped || isOver);
+  const step = isClosed ? 'closed' : chosenStep;
+  const isFinished = step === 'done' || step === 'closed';
   const close = () => { if (!saving) onClose(); };
   const dialogRef = useDialog(true, close);
 
@@ -98,12 +107,13 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
     setError('');
     try {
       await attendanceApi.submitPhoto(session, photo.blob);
+      setPhoto(null);
       setStep('done');
-      onMarked();
     } catch (err) {
       setError(describeError(err, 'Your attendance could not be saved.'));
     } finally {
       setSaving(false);
+      onAnswered(); // also after an error: the answer may have arrived although the reply did not
     }
   };
 
@@ -112,8 +122,8 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="attendance-title" tabIndex={-1} className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
         <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0">
-            <h2 id="attendance-title" className="text-lg font-bold text-white">{step === 'done' ? 'You are marked present' : 'Mark your attendance'}</h2>
-            <p className="truncate text-xs text-neutral-400">{session.meetingTitle}{step !== 'done' && `, ${timeLeft} left`}</p>
+            <h2 id="attendance-title" className="text-lg font-bold text-white">{step === 'done' ? 'You are marked present' : step === 'closed' ? (isRecorded ? 'Attendance already recorded' : 'Attendance is closed') : 'Mark your attendance'}</h2>
+            <p className="truncate text-xs text-neutral-400">{session.meetingTitle}{!isFinished && `, ${timeLeft} left`}</p>
           </div>
           <button type="button" onClick={close} aria-label="Close" className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-900 hover:text-white"><X className="h-5 w-5" /></button>
         </header>
@@ -122,8 +132,8 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
           {step === 'consent' && (
             <>
               <p className="text-sm leading-relaxed text-neutral-300">
-                Your camera opens and you take one photo of your face. The Founder can see it next to your name and the time.
-                It is stored privately and deleted together with the meeting. No video or sound is recorded.
+                Your camera opens and you take one photo of your face. Only the Founder can see it, next to your name and the time.
+                After you mark your attendance you cannot open it again yourself. It is stored privately and deleted together with the meeting. No video or sound is recorded.
               </p>
               <button type="button" data-autofocus onClick={openCamera} className={`w-full ${PRIMARY}`}><Camera className="h-4 w-4" /> Agree and open camera</button>
               <p className="text-xs text-neutral-500">Prefer no photo? Ask an Admin to mark you present.</p>
@@ -134,12 +144,12 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
             <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border-2 border-neutral-600 bg-black">
               {step === 'review'
                 ? <img src={photo.url} alt="Your photo" className="h-full w-full object-cover" />
-                : <video ref={videoRef} muted playsInline aria-label="Live camera preview" className="h-full w-full -scale-x-100 object-cover" />}
+                : <video ref={videoRef} muted playsInline aria-label="Live camera preview" className="h-full w-full object-cover" />}
               {step === 'camera' && !isReady && !error && <p className="absolute inset-0 flex items-center justify-center text-sm text-neutral-300">Opening the camera...</p>}
             </div>
           )}
 
-          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+          {error && !isFinished && <p role="alert" className="text-sm text-red-300">{error}</p>}
 
           {step === 'camera' && (
             <div className="flex">
@@ -154,9 +164,11 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
               <button type="button" onClick={submit} disabled={saving} className={PRIMARY}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Mark attendance</button>
             </div>
           )}
-          {step === 'done' && (
+          {isFinished && (
             <>
-              <p className="flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 className="h-5 w-5" /> Your photo was saved.</p>
+              {step === 'done'
+                ? <p className="flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 className="h-5 w-5 shrink-0" /> Your photo was saved. Only the Founder can see it.</p>
+                : <p role="status" className="text-sm leading-relaxed text-neutral-300">{isRecorded ? 'Your attendance was recorded in the meantime. You can see it in the Meeting Hub under My Attendance.' : 'It can no longer be answered. If you were at the meeting, ask an Admin to mark you present.'}</p>}
               <button type="button" onClick={onClose} className={`w-full ${PRIMARY}`}>Done</button>
             </>
           )}

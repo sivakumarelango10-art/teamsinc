@@ -19,7 +19,7 @@ const DAY = [
   {
     time: '9:30', title: 'Attendance', shot: { name: 'attendance', alt: 'Dashboard of a member with a bar at the top: attendance is open, 4:55 minutes left, button Mark attendance' },
     text: 'The Founder opens attendance for everybody, for single people or for whole departments. Everybody who is expected sees a bar on every page and has five minutes to answer with a photo from the camera.',
-    points: ['Opening attendance needs a second confirmation from the Founder.', 'If the camera is blocked or missing, the page says what to do.', 'People look at the photos. No software compares faces.', 'Everybody sees their own history. The Founder and Admins see the figures and can download them.']
+    points: ['Opening attendance needs a second confirmation from the Founder.', 'If the camera is blocked or missing, the page says what to do.', 'Only the Founder can see the photos. No software compares faces.', 'Everybody sees their own history. The Founder and Admins see the figures and can download them.']
   },
   {
     time: '9:45', title: 'Daily plan', shot: { name: 'plan', alt: 'Daily plan with one card for each person: their department, their tasks for today and how much is done' },

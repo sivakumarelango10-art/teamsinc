@@ -32,7 +32,6 @@ const MyAttendanceView = () => {
       <ul className="divide-y divide-neutral-900">
         {history.map((record) => (
           <li key={record.meetingId} className="flex items-center gap-3 py-3">
-            {record.photoUrl && <img src={record.photoUrl} alt="Your attendance photo" className="h-12 w-16 shrink-0 rounded-lg object-cover" />}
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-white">{record.title}</p>
               <p className="text-xs text-neutral-500">{[format(parseISO(record.startTime), 'd MMM yyyy, HH:mm'), describeMethod(record)].filter(Boolean).join(', ')}</p>

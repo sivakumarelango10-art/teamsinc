@@ -227,7 +227,7 @@ export const attendanceService = {
     return this.getMeetingAttendance(meetingId, founder);
   },
 
-  /** The open window this person can answer, or null. One that still waits for them comes first. */
+  /** The open window this person can answer, or null. One that still waits for them comes first, then the one that ends first. */
   async getActiveSession(user) {
     const { rows: [session] } = await query(`
       SELECT s.id, ${SECONDS_LEFT} AS "secondsLeft", m.id AS "meetingId", m.title AS "meetingTitle", a.status
@@ -235,7 +235,7 @@ export const attendanceService = {
       JOIN public.meetings m ON m.id = s.meeting_id
       JOIN public.meeting_attendance a ON a.attendance_session_id = s.id AND a.user_id = $1
       WHERE s.status = 'OPEN' AND s.expires_at > now() AND m.status <> 'CANCELLED'
-      ORDER BY (a.status = 'UNMARKED') DESC, s.started_at DESC LIMIT 1`, [user.id]);
+      ORDER BY (a.status = 'UNMARKED') DESC, s.expires_at LIMIT 1`, [user.id]);
     return session || null;
   },
 
@@ -331,11 +331,14 @@ export const attendanceService = {
       for (const { userId, status, note } of changes) {
         const { rows: [previous] } = await client.query(
           'SELECT status FROM public.meeting_attendance WHERE meeting_id = $1 AND user_id = $2 FOR UPDATE', [meetingId, userId]);
+        // Somebody reset while the window is open can answer it, also when they were marked before it started.
         const { rows: [saved] } = await client.query(`
           INSERT INTO public.meeting_attendance (meeting_id, user_id, status, marked_by, marked_at, correction_note, submission_method)
           VALUES ($1, $2, $3, $4, now(), $5, 'ON_BEHALF')
           ON CONFLICT (meeting_id, user_id) DO UPDATE SET status = EXCLUDED.status, marked_by = EXCLUDED.marked_by,
-            marked_at = now(), correction_note = EXCLUDED.correction_note, submission_method = EXCLUDED.submission_method, updated_at = now()
+            marked_at = now(), correction_note = EXCLUDED.correction_note, submission_method = EXCLUDED.submission_method, updated_at = now(),
+            attendance_session_id = COALESCE(meeting_attendance.attendance_session_id, CASE WHEN EXCLUDED.status = 'UNMARKED' THEN (
+              SELECT s.id FROM public.meeting_attendance_sessions s WHERE s.meeting_id = $1 AND s.status = 'OPEN' AND s.expires_at > now()) END)
           RETURNING id`, [meetingId, userId, status, actor.id, note]);
         await client.query(`
           INSERT INTO public.meeting_attendance_history (attendance_id, meeting_id, user_id, previous_status, new_status, changed_by, correction_note)
@@ -356,7 +359,7 @@ export const attendanceService = {
     await closeExpiredSessions();
     const { rows: history } = await query(`
       SELECT m.id AS "meetingId", m.title, m.start_time AS "startTime", a.status, a.marked_at AS "markedAt",
-        a.submission_method AS method, a.correction_note AS note, a.photo_path AS "photoPath", marker.full_name AS "markedBy"
+        a.submission_method AS method, a.correction_note AS note, marker.full_name AS "markedBy"
       FROM public.meeting_attendance a
       JOIN public.meetings m ON m.id = a.meeting_id
       LEFT JOIN public.profiles marker ON marker.id = a.marked_by

@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import './index.css';
+import { inject } from '@vercel/analytics';
 
 // Automated Vite Chunk / Module Preload Error Recovery
 if (typeof window !== 'undefined') {
@@ -32,6 +33,9 @@ if (typeof window !== 'undefined') {
     } catch {}
   }, 30000);
 }
+
+// Initialize Vercel Web Analytics
+inject();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>

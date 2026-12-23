@@ -1,7 +1,12 @@
+import { showNotice } from '../utils/notices.js';
 import { apiRequest } from './apiRequest.js';
 
-/** API keys and request limits stay on the server, which picks a key for the person's role. */
-const callGeminiApi = async (request) => (await apiRequest('/ai/generate', { method: 'POST', body: request })).text;
+/** The server picks the AI: the person's own key, or the workspace key for their role. */
+const callGeminiApi = async (request) => {
+  const { text, notice } = await apiRequest('/ai/generate', { method: 'POST', body: request });
+  if (notice) showNotice(notice); // another AI had to step in
+  return text;
+};
 
 /** Asks for JSON. Models sometimes wrap it in a code block. */
 const askForJson = async (request) => {

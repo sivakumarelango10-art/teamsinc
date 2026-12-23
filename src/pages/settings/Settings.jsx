@@ -1,5 +1,6 @@
 import React from 'react';
 import { Check } from 'lucide-react';
+import { AiKeysSection } from '../../components/settings/AiKeysSection';
 import { useTheme } from '../../context/ThemeContext';
 import { THEMES } from '../../theme/themes';
 
@@ -26,8 +27,9 @@ const Preview = ({ theme }) => (
 
 const Settings = () => {
   const { theme, chooseTheme } = useTheme();
+  // The space below keeps the Copilot button off the last controls.
   return (
-    <div className="mx-auto max-w-4xl">
+    <div className="mx-auto w-full max-w-4xl space-y-6 pb-20">
       <section className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 sm:p-6">
         <h2 id="appearance" className="text-lg font-bold text-white">Appearance</h2>
         <p className="mt-1 text-xs leading-relaxed text-neutral-400">Your choice applies at once, only to you, and on every device you sign in to.</p>
@@ -42,6 +44,7 @@ const Settings = () => {
           ))}
         </div>
       </section>
+      <AiKeysSection />
     </div>
   );
 };

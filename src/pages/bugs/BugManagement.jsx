@@ -344,7 +344,7 @@ const BugManagement = () => {
                       type="button"
                       onClick={() => setConvertingBug(bug)}
                       className="px-3 py-1.5 rounded-xl bg-purple-950/70 hover:bg-purple-900 border border-purple-800/80 text-purple-300 font-bold text-xs flex items-center gap-1.5 transition cursor-pointer shadow-sm"
-                      title="Use Gemini AI to triage and route bug to department"
+                      title="Use AI to triage and route bug to department"
                     >
                       <Bot className="w-3.5 h-3.5 text-purple-400" />
                       <span>AI Route & Convert</span>

@@ -85,11 +85,13 @@ app.use((err, req, res, _next) => {
   const isInvalidInput = INVALID_INPUT_CODES.has(err.code);
   const statusCode = err.statusCode || err.status || (isInvalidInput ? 400 : 500);
   const isProd = process.env.NODE_ENV === 'production';
-  const safeMessage = sanitizeDbErrorMessage(err);
+  // The parser quotes the request, which can contain an AI key.
+  const safeMessage = err.type === 'entity.parse.failed' ? 'The request is not valid JSON.' : sanitizeDbErrorMessage(err);
 
   // Safe logging: never log sensitive headers, connection strings, or passwords
   console.error(`[API Error] ${req.method} ${req.path} - ${statusCode}:`, safeMessage);
 
+  if (err.retryAfter) res.setHeader('Retry-After', err.retryAfter);
   res.status(statusCode).json({
     success: false,
     error: isInvalidInput

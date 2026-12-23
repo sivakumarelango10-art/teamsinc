@@ -16,6 +16,7 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
 - **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
 - **AI Copilot:** Natural-language issue triage and action proposals with human confirmation before supported workspace mutations.
+- **Personal AI keys:** Everyone can use their own Gemini, Groq or OpenRouter key instead of the shared workspace AI.
 - **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
 - **Progressive Web App:** Service worker and installable workspace shell.
 
@@ -27,7 +28,7 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 | API | Node.js 22+, Express 5 |
 | Data | Supabase PostgreSQL, Supabase Auth, Supabase Storage, Row Level Security |
 | Realtime | Supabase Realtime |
-| AI | Google Gemini through the authenticated server API |
+| AI | Google Gemini, Groq and OpenRouter through the authenticated server API |
 | Hosting | Vercel |
 
 ## Requirements
@@ -108,6 +109,7 @@ The `.env.example` file is the canonical template.
 | `GEMINI_API_KEY_MEMBER` | Optional dedicated Gemini key for Member requests |
 | `GEMINI_API_KEY` | Optional global Gemini fallback |
 | `GROQ_API_KEY` | Groq key. Reads resumes when Gemini fails or has no key |
+| `AI_KEYS_SECRET` | Encrypts personal AI keys, at least 32 characters. Keep it unchanged: see [docs/ai-keys.md](docs/ai-keys.md) |
 
 **Security requirements**
 
@@ -136,6 +138,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 029 | Everyone sees all projects with their progress, only the team sees inside, and one group chat per project that follows the team | [docs/project-management-hub.md](docs/project-management-hub.md) |
 | 030 | Project showcase: posts with photos, videos and links for the whole workspace | [docs/project-management-hub.md](docs/project-management-hub.md#showcase) |
 | 031 | Personal settings: the colour theme | [docs/themes.md](docs/themes.md) |
+| 032 | Encrypted personal AI keys and the choice of AI | [docs/ai-keys.md](docs/ai-keys.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 
@@ -145,9 +148,9 @@ The repository also contains `supabase/schema.sql` as a schema reference. Keep t
 
 The browser sends prompts to the authenticated same-origin endpoint `POST /api/v1/ai/generate`.
 
-The server verifies the Supabase session, selects the provider key using the role loaded from the database, applies a per-user request limit, and proxies requests to Gemini. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
+The server verifies the Supabase session, applies a per-user request limit and asks the AI the person chose in Settings with their own key ([docs/ai-keys.md](docs/ai-keys.md)). Without one, it uses the shared Gemini key for the role loaded from the database. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
 
-`POST /api/v1/ai/resume` reads the resume of the signed-in person with Gemini, or with Groq when Gemini fails. The file is sent to that provider. The server checks every value of the answer and saves nothing: the person corrects and approves the result first. Only PDF and `.docx` files can be read; scanned PDFs need Gemini.
+`POST /api/v1/ai/resume` reads the resume of the signed-in person with their own AI key, or with the shared Gemini key, or with Groq when Gemini fails. The file is sent to that provider. The server checks every value of the answer and saves nothing: the person corrects and approves the result first. Only PDF and `.docx` files can be read; scanned PDFs need Gemini.
 
 AI-generated actions should remain subject to explicit user confirmation and the underlying database permissions. A language model response is not an authorization decision.
 

@@ -1,6 +1,8 @@
 import { query } from '../db.js';
 import { getServerEnv } from '../env.js';
 import { httpError } from '../utils/httpError.js';
+import { askAi } from './aiKeyService.js';
+import { AI_PROVIDERS } from './aiProviders.js';
 import { findCountry, splitPhone } from '../../src/utils/phone.js';
 import { checkLink, NETWORKS, profileLink } from '../../src/utils/profileFields.js';
 import { ENTRY_LIMITS, FIRST_GRADUATION_YEAR, joinList, PROFILE_FIELDS, STUDY_YEARS } from '../../src/utils/profileForm.js';
@@ -98,49 +100,21 @@ async function openDocument(file) {
   return { pdf: document.pdf, text, prompt: `Resume:\n${text}\n\nAddresses linked in the resume:\n${links.join('\n') || 'none'}` };
 }
 
-async function post(url, headers, body) {
-  const response = await fetch(url, {
-    method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(ATTEMPT_MS)
-  });
-  if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
-  return response.json();
-}
-
-async function askGemini(model, key, document) {
-  const parts = [{ text: document.prompt }];
-  // The file shows columns and scanned pages that the extracted text loses.
-  if (document.pdf) parts.unshift({ inline_data: { mime_type: 'application/pdf', data: document.pdf.toString('base64') } });
-  const answer = await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { 'x-goog-api-key': key }, {
-    systemInstruction: { parts: [{ text: instructions() }] },
-    contents: [{ role: 'user', parts }],
-    generationConfig: {
-      maxOutputTokens: 8192,
-      thinkingConfig: { thinkingLevel: 'low' },
-      responseFormat: { text: { mimeType: 'APPLICATION_JSON', schema: RESUME_SCHEMA } }
-    }
-  });
-  return answer.candidates?.[0]?.content?.parts?.map((part) => part.text || '').join('');
-}
-
-async function askGroq(model, key, document) {
-  const answer = await post('https://api.groq.com/openai/v1/chat/completions', { Authorization: `Bearer ${key}` }, {
-    model,
-    messages: [{ role: 'system', content: instructions() }, { role: 'user', content: document.prompt }],
-    reasoning_effort: 'low',
-    max_completion_tokens: 6000,
-    response_format: { type: 'json_schema', json_schema: { name: 'resume', strict: true, schema: RESUME_SCHEMA } }
-  });
-  return answer.choices?.[0]?.message?.content;
-}
+const askFor = (document) => ({
+  system: instructions(), prompt: document.prompt,
+  pdf: document.pdf, // shows columns and scanned pages that the extracted text loses
+  schema: RESUME_SCHEMA, lightReasoning: true, timeoutMs: ATTEMPT_MS
+});
+const maxTokensOf = (provider) => (provider === 'groq' ? 6000 : 8192);
 
 // Tried in this order. The light model answers in seconds; the larger ones sometimes stall. Changing the
 // provider comes before another model, because a provider is often down as a whole.
 const ATTEMPTS = [
-  { provider: 'gemini', name: 'Google Gemini', model: 'gemini-3.5-flash-lite', ask: askGemini },
-  { provider: 'groq', name: 'Groq', model: 'openai/gpt-oss-120b', ask: askGroq },
-  { provider: 'gemini', name: 'Google Gemini', model: 'gemini-3.6-flash', ask: askGemini },
-  { provider: 'groq', name: 'Groq', model: 'openai/gpt-oss-20b', ask: askGroq },
-  { provider: 'gemini', name: 'Google Gemini', model: 'gemini-3.8-flash', ask: askGemini }
+  { provider: 'gemini', model: 'gemini-3.5-flash-lite' },
+  { provider: 'groq', model: 'openai/gpt-oss-120b' },
+  { provider: 'gemini', model: 'gemini-3.6-flash' },
+  { provider: 'groq', model: 'openai/gpt-oss-20b' },
+  { provider: 'gemini', model: 'gemini-3.8-flash' }
 ];
 
 const clean = (value, maxLength) => (typeof value === 'string' || typeof value === 'number' ? String(value).replace(/\s+/g, ' ').trim().slice(0, maxLength).trim() : '');
@@ -188,25 +162,47 @@ export function toProfileValues(answer) {
 
 const isBlank = ({ phone, experience, projects, ...texts }) => !phone.number && !experience.length && !projects.length && !Object.values(texts).some(Boolean);
 
-/** Reads a resume with the first provider that gives a usable answer: { values, email, provider }. */
-export async function readResume(file, keys) {
+function toResult(text, provider) {
+  const answer = JSON.parse(text);
+  const values = toProfileValues(answer);
+  if (isBlank(values)) throw Object.assign(new Error('nothing found'), { isBlank: true });
+  return { values, email: clean(answer.email, 254), provider };
+}
+
+async function readWithOwnKey(document, { provider, name, readsPdf, ask }) {
+  if (!readsPdf && !document.text) throw httpError(422, `${name} cannot read scanned files.`);
+  const { text } = await ask({ ...askFor(document), maxTokens: maxTokensOf(provider) });
+  try {
+    return toResult(text, name);
+  } catch (err) {
+    if (err.isBlank) throw httpError(422, `${name} found no profile information in this file.`);
+    throw httpError(502, `The answer of ${name} could not be read.`); // the message of err may quote the resume
+  }
+}
+
+/** Reads a resume with the first provider that gives a usable answer: { values, email, provider, notice }. */
+export async function readResume(file, keys, profileId) {
   const document = await openDocument(file);
+  const startedAt = Date.now();
+  return askAi(profileId, (own) => readWithOwnKey(document, own), () => readWithWorkspace(document, keys, startedAt));
+}
+
+async function readWithWorkspace(document, keys, startedAt) {
+  if (!keys.gemini && !keys.groq) throw httpError(503, 'Reading resumes is not set up for the workspace AI.');
   // Groq reads text only, so a scanned resume needs Gemini.
-  const attempts = ATTEMPTS.filter(({ provider }) => keys[provider] && (provider === 'gemini' || document.text));
+  const attempts = ATTEMPTS.filter(({ provider }) => keys[provider] && (AI_PROVIDERS[provider].readsPdf || document.text));
   if (!attempts.length) throw httpError(422, 'This resume is a scan without text, which cannot be read. Upload a PDF exported from a document.');
 
-  const startedAt = Date.now();
   const failures = [];
-  for (const { provider, name, model, ask } of attempts) {
+  for (const { provider, model } of attempts) {
     if (Date.now() - startedAt > LAST_START_MS) break;
     try {
-      const answer = JSON.parse(await ask(model, keys[provider], document));
-      const values = toProfileValues(answer);
-      if (isBlank(values)) throw Object.assign(new Error('nothing found'), { isBlank: true });
-      return { values, email: clean(answer.email, 254), provider: name };
+      const { name, ask } = AI_PROVIDERS[provider];
+      const { text } = await ask({ ...askFor(document), model, key: keys[provider], maxTokens: maxTokensOf(provider) });
+      return toResult(text, name);
     } catch (err) {
       // Messages of a provider may quote the resume, so only the kind of failure is logged.
-      console.error(`[Resume] ${model} failed:`, err.status || err.name);
+      console.error(`[Resume] ${model} failed:`, err.status || err.reason || err.name);
       failures.push(err);
     }
   }

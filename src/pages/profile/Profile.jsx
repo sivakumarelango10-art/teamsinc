@@ -122,7 +122,9 @@ const Profile = () => {
     setBusy('reading');
     setReadProblem('');
     try {
-      setFound(await profileApi.readResume());
+      const result = await profileApi.readResume();
+      if (result.notice) showNotice(result.notice); // another AI had to step in
+      setFound(result);
     } catch (err) {
       console.error('The resume could not be read.', err);
       setReadProblem(describeError(err, 'The resume could not be read.'));
@@ -222,7 +224,7 @@ const Profile = () => {
               <p role="status" className="w-full text-xs text-neutral-500">
                 {busy === 'reading'
                   ? 'Reading your resume. This can take up to a minute.'
-                  : 'Google Gemini or Groq reads your resume to fill in your profile. You check everything before it is saved.'}
+                  : 'Google Gemini, Groq or the AI you chose in Settings reads your resume to fill in your profile. You check everything before it is saved.'}
               </p>
             )}
             {isOwn && readProblem && <p role="alert" className="w-full text-sm text-red-400">{readProblem}</p>}

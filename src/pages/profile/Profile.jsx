@@ -61,6 +61,7 @@ const Profile = () => {
   const [cropSource, setCropSource] = useState(null);
   const [isPictureOpen, setIsPictureOpen] = useState(false);
   const [found, setFound] = useState(null); // what was read in the resume, to be reviewed
+  const [readProblem, setReadProblem] = useState(''); // stays on the page, a short message is easily missed
   const [confirm, setConfirm] = useState(null); // { title, message, run }
   const shownIdRef = useRef(profileId);
   shownIdRef.current = profileId;
@@ -76,6 +77,7 @@ const Profile = () => {
   useEffect(() => {
     setStatus('loading');
     setIsPictureOpen(false);
+    setReadProblem('');
     load().catch((err) => setStatus(describeError(err, 'The profile could not be loaded.')));
   }, [load]);
 
@@ -118,15 +120,18 @@ const Profile = () => {
   };
   const readResume = async () => {
     setBusy('reading');
+    setReadProblem('');
     try {
       setFound(await profileApi.readResume());
     } catch (err) {
-      showError(err, 'The resume could not be read.');
+      console.error('The resume could not be read.', err);
+      setReadProblem(describeError(err, 'The resume could not be read.'));
     } finally {
       setBusy('');
     }
   };
   const saveResume = async (file) => {
+    setReadProblem('');
     const isSaved = await run('resume', () => profileApi.saveResume(me.id, file), { done: 'Resume saved.', failed: 'The resume could not be saved.' });
     if (isSaved) await readResume();
   };
@@ -208,7 +213,7 @@ const Profile = () => {
                 {person.resume && (
                   <button type="button" aria-label="Delete resume" disabled={Boolean(busy)} className={BUTTON} onClick={() => setConfirm({
                     title: 'Delete your resume?', message: 'The file is removed from storage.',
-                    run: () => run('delete', () => profileApi.removeResume(me.id), { failed: 'The resume could not be deleted.' })
+                    run: () => run('delete', async () => { await profileApi.removeResume(me.id); setReadProblem(''); }, { failed: 'The resume could not be deleted.' })
                   })}><Trash2 className="h-3.5 w-3.5" /></button>
                 )}
               </span>
@@ -220,6 +225,7 @@ const Profile = () => {
                   : 'Google Gemini or Groq reads your resume to fill in your profile. You check everything before it is saved.'}
               </p>
             )}
+            {isOwn && readProblem && <p role="alert" className="w-full text-sm text-red-400">{readProblem}</p>}
           </Row>
         )}
       </dl>

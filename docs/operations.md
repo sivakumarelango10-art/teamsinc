@@ -11,7 +11,7 @@ Every answer of the API has an `X-Request-Id`. A failure also carries it in its 
 - `category`: `invalid_request`, `sign_in_required`, `not_allowed`, `not_found`, `conflict`, `gone`, `too_large`, `too_many_requests`, `unavailable` or `server_error`.
 - `retry` is there when the same request can work later (429 and 5xx). `Retry-After` says when, if it is known.
 - The page shows the reference with server errors. Search the logs in Vercel for it: each failure is one line of JSON with the reference, method, path, status and cleaned message.
-- Repeated problems are counted in `system_issues`. The Founder and Admins ask the Copilot "Which problems does the app have?" ([copilot.md](copilot.md)).
+- Repeated problems are counted in `system_issues`, with the reference of the last one. The Founder and Admins ask the Copilot "Which problems does the app have?" ([copilot.md](copilot.md)).
 
 ## Monitoring
 

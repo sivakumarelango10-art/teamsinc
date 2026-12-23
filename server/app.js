@@ -108,7 +108,7 @@ app.use(async (err, req, res, _next) => {
   console.error(JSON.stringify({ level: 'error', requestId: req.requestId, method: req.method, path: req.path, status: statusCode, message: safeMessage }));
 
   // Awaited, because a server on Vercel can be paused as soon as the answer is sent.
-  if (statusCode === 500) await recordIssue({ kind: 'api_error', source: `${req.method} ${req.originalUrl}`, message: safeMessage });
+  if (statusCode === 500) await recordIssue({ kind: 'api_error', source: `${req.method} ${req.originalUrl}`, message: safeMessage, requestId: req.requestId });
 
   if (err.retryAfter) res.setHeader('Retry-After', err.retryAfter);
   res.status(statusCode).json({

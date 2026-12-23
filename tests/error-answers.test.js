@@ -46,7 +46,8 @@ describe('Error answers of the API', () => {
       const { status, body } = await api.request(member, 'GET', '/api/v1/attendance/mine');
       assert.deepEqual([status, body.category, body.retry], [500, 'server_error', true]);
       assert.doesNotMatch(JSON.stringify(body), /meeting_attendance|relation|SELECT|node_modules/);
-      assert.equal((await query("SELECT 1 FROM public.system_issues WHERE source = 'GET /api/v1/attendance/mine'")).rows.length, 1);
+      const { rows } = await query('SELECT source FROM public.system_issues WHERE last_request_id = $1', [body.requestId]);
+      assert.deepEqual(rows, [{ source: 'GET /api/v1/attendance/mine' }]);
       const logged = JSON.parse(lines.find((line) => line.includes(body.requestId)));
       assert.deepEqual([logged.status, logged.method, logged.path], [500, 'GET', '/api/v1/attendance/mine']);
     } finally {

@@ -143,6 +143,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 032 | Encrypted personal AI keys and the choice of AI | [docs/ai-keys.md](docs/ai-keys.md) |
 | 033 | Deactivated accounts and visitors read nothing; duplicate policies and indexes removed | |
 | 034 | Several AI keys for each person, AI usage, and recorded problems of the app | [docs/copilot.md](docs/copilot.md) |
+| 035 | Ends the sessions of people who lose access, keeps visitors from listing pictures, and saves the reference of an error | [docs/operations.md](docs/operations.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 

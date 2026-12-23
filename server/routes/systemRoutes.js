@@ -11,7 +11,7 @@ router.use(requireUserAuth);
 router.post('/page-errors', limitReports, async (req, res) => {
   const { message, page } = req.body || {};
   if (typeof message !== 'string' || !message.trim() || typeof page !== 'string') throw httpError(400, 'An error report needs a message and a page.');
-  await recordIssue({ kind: 'page_error', source: page.slice(0, 500), message: message.slice(0, 2000) });
+  await recordIssue({ kind: 'page_error', source: page.slice(0, 500), message: message.slice(0, 2000), requestId: req.requestId });
   return res.status(201).json({ success: true, reference: req.requestId });
 });
 

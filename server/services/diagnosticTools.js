@@ -65,7 +65,7 @@ export const DIAGNOSTIC_TOOLS = [
     parameters: input({ kind: { type: 'string', enum: ['api_error', 'slow_request', 'page_error'], description: 'Only this kind' }, includeSolved: { type: 'boolean', description: 'Also those marked as solved' } }),
     async run({ kind, includeSolved }) {
       const items = await rowsOf(
-        `SELECT id, kind, source, message, occurrences, first_seen AS "firstSeen", last_seen AS "lastSeen", resolved_at AS "solvedAt" FROM public.system_issues
+        `SELECT id, kind, source, message, occurrences, first_seen AS "firstSeen", last_seen AS "lastSeen", resolved_at AS "solvedAt", last_request_id AS reference FROM public.system_issues
          WHERE ($1::text IS NULL OR kind = $1) AND ($2 OR resolved_at IS NULL) ORDER BY last_seen DESC LIMIT 30`, [kind || null, Boolean(includeSolved)]);
       return { items, limits: 'Recording began with this version. Requests that never reached the server, or that Vercel stopped, are missing.' };
     }

@@ -6,9 +6,9 @@ const AUTH_URL = 'https://auth.example.test';
 const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 /** Headers of a signed-in session. The server still verifies them as it does in production. */
-export function authHeaders(user) {
+export function authHeaders(user, claims = {}) {
   const now = Math.floor(Date.now() / 1000);
-  return { Authorization: `Bearer ${encode({ alg: 'none' })}.${encode({ sub: user.auth_user_id, iat: now, exp: now + 3600 })}.test` };
+  return { Authorization: `Bearer ${encode({ alg: 'none' })}.${encode({ sub: user.auth_user_id, iat: now, exp: now + 3600, ...claims })}.test` };
 }
 
 /** Starts the app and answers its session lookups locally. Call close() in after(). */
@@ -28,10 +28,10 @@ export async function startTestApi() {
 
   return {
     baseUrl,
-    async request(user, method, path, body) {
+    async request(user, method, path, body, claims) {
       const res = await fetch(baseUrl + path, {
         method,
-        headers: { 'Content-Type': 'application/json', ...(user ? authHeaders(user) : {}) },
+        headers: { 'Content-Type': 'application/json', ...(user ? authHeaders(user, claims) : {}) },
         body: body && JSON.stringify(body)
       });
       return { status: res.status, body: await res.json() };

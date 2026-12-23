@@ -2,7 +2,7 @@
 
 ## How it works
 
-1. The Founder opens attendance for a meeting (from 15 minutes before it starts until it ends), or for a discussion that was never scheduled. This needs a Supabase MFA check from the last five minutes: a passkey, or an authenticator app as fallback.
+1. The Founder opens attendance for a meeting (from 15 minutes before it starts until it ends), or for a discussion that was never scheduled. This needs a second factor confirmed in the last five minutes: an authenticator app, or a passkey or security key where they are switched on. The dialog guides the first set-up; the server checks the role, the active account, the second factor and its age again.
 2. Every active Admin and Member who is expected there gets a notification and a banner in the Meeting Hub. The window stays open for five minutes.
 3. Each person agrees to the use of their photo, sees a live camera preview, takes the picture, reviews it and chooses **Mark attendance**. The page explains what to do when the camera is blocked, missing, busy or not supported.
 4. When the window closes, people who did not answer are recorded as absent.
@@ -24,5 +24,8 @@ A photo is evidence for the Founder to review. TeamSync does not compare faces.
 ## Set-up
 
 - Apply migrations `006_live_weekly_photo_attendance.sql` and `023_attendance_for_any_meeting.sql`. The first one creates the private `weekly-attendance-photos` bucket and, where `pg_cron` is available, a job that closes expired windows. Without that job the API closes them on the next visit.
-- In the Supabase project's Auth settings, enable MFA with an authenticator app (TOTP). For passkeys also enable WebAuthn enrolment and verification, with the relying party ID `teamsync-fawn.vercel.app` and the origin `https://teamsync-fawn.vercel.app`.
+- **Authenticator app:** in Supabase under **Authentication > Multi-Factor**, keep **TOTP (App Authenticator)** enabled for enrolment and verification. This is the default and enough on its own.
+- **Passkeys and security keys (optional):** they need *WebAuthn as a second factor*, the auth settings `mfa_web_authn_enroll_enabled` and `mfa_web_authn_verify_enabled`. This is not the same as the **Passkeys** page, which is for signing in. If the Multi-Factor page does not show WebAuthn, set both to `true` through the Supabase Management API (`PATCH /v1/projects/{ref}/config/auth`) or ask Supabase support. The relying party is the address of the app: ID `team.sincommunity.in`, origin `https://team.sincommunity.in`. Until then the dialog says that passkeys are off and offers the authenticator app.
+- **Lost authenticator app:** somebody with access to the Supabase project deletes the factor (`auth.mfa_factors`, or `auth.admin.mfa.deleteFactor`). The person then sets up a new one. It cannot be done from the app, because it would let a stolen session replace the second factor.
+- Supabase limits the attempts (15 codes per minute by default) and drops a set-up that is not finished within five minutes. The app removes abandoned set-ups when the dialog closes and before a new one starts. The key and QR code are never stored or logged by TeamSync.
 - Decide how long photos are kept. They are removed when their meeting is deleted, not after a fixed time.

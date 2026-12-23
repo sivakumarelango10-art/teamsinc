@@ -154,7 +154,8 @@ describe('Call connections', () => {
     await settle();
     room.offline.delete('b');
     const isAnswered = () => room.pc('a', 'b').remoteDescription && room.pc('a', 'b').signalingState === 'stable';
-    for (let i = 0; i < 500 && !isAnswered(); i += 1) await tick();
+    const deadline = Date.now() + 2000; // the retry runs on a real timer, so count time and not ticks
+    while (!isAnswered() && Date.now() < deadline) await tick();
     assert.ok(isAnswered());
   });
 

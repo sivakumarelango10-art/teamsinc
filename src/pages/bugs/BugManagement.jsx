@@ -1,18 +1,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   Bug,
-  AlertTriangle,
   CheckCircle2,
   Clock,
-  CheckSquare,
   Search,
-  Filter,
-  PlusCircle,
-  ExternalLink,
   Trash2,
   User,
-  Shield,
-  Eye,
   RefreshCw,
   Image as ImageIcon,
   Bot,
@@ -22,13 +15,13 @@ import {
 import { format, parseISO } from 'date-fns';
 import { bugsApi } from '../../api/bugsApi';
 import { useAuth } from '../../hooks/useAuth';
-import { supabase } from '../../api/supabase';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ConvertBugToTaskModal from '../../components/bugs/ConvertBugToTaskModal';
+import { showError } from '../../utils/notices';
 
-export const BugManagement = () => {
-  const { isFounder, isAdmin } = useAuth();
+const BugManagement = () => {
+  const { isFounder } = useAuth();
 
   const [bugs, setBugs] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -38,7 +31,6 @@ export const BugManagement = () => {
 
   // Modals state
   const [convertingBug, setConvertingBug] = useState(null);
-  const [selectedBugDetails, setSelectedBugDetails] = useState(null);
 
   const fetchBugs = useCallback(async (isSilent = false) => {
     try {
@@ -47,9 +39,9 @@ export const BugManagement = () => {
         status: statusFilter,
         severity: severityFilter
       });
-      setBugs(data || []);
+      setBugs(data);
     } catch (err) {
-      console.error('Failed to load bugs:', err);
+      showError(err, 'Bug reports could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -62,8 +54,7 @@ export const BugManagement = () => {
   // Realtime subscription for incoming bug reports
   useRealtime(
     'bug_reports',
-    () => fetchBugs(true),
-    { channelPrefix: 'bug_mgmt', broadcastChannel: 'teamsync_bc_bugs' }
+    () => fetchBugs(true)
   );
 
   const handleUpdateStatus = async (bugId, newStatus) => {
@@ -71,11 +62,10 @@ export const BugManagement = () => {
     setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status: newStatus } : b)));
     try {
       await bugsApi.updateBug(bugId, { status: newStatus });
-      broadcastRealtimeEvent('teamsync_bc_bugs', { bugId, newStatus });
       fetchBugs(true);
     } catch (err) {
       setBugs(prevBugs);
-      console.error('Failed to update bug status:', err);
+      showError(err, 'The status could not be changed.');
     }
   };
 
@@ -85,11 +75,10 @@ export const BugManagement = () => {
     setBugs(prev => prev.filter(b => b.id !== bugId));
     try {
       await bugsApi.deleteBug(bugId);
-      broadcastRealtimeEvent('teamsync_bc_bugs', { bugId, action: 'DELETE' });
       fetchBugs(true);
     } catch (err) {
       setBugs(prevBugs);
-      console.error('Failed to delete bug report:', err);
+      showError(err, 'The bug report could not be deleted.');
     }
   };
 
@@ -435,12 +424,7 @@ export const BugManagement = () => {
       )}
 
       {/* Convert Bug to Task Modal */}
-      <ConvertBugToTaskModal
-        bug={convertingBug}
-        isOpen={!!convertingBug}
-        onClose={() => setConvertingBug(null)}
-        onSuccess={fetchBugs}
-      />
+      {convertingBug && <ConvertBugToTaskModal bug={convertingBug} onClose={() => setConvertingBug(null)} onSuccess={fetchBugs} />}
     </div>
   );
 };

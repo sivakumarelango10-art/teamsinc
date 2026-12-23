@@ -1,165 +1,43 @@
 import express from 'express';
-import attendanceService from '../services/attendanceService.js';
-import liveAttendanceService from '../services/liveAttendanceService.js';
-import { requireUserAuth, requireVerifiedSupabaseUserAuth, requireRecentFounderMfa } from '../middleware/auth.js';
+import { attendanceService } from '../services/attendanceService.js';
+import { requireRecentFounderMfa, requireUserAuth } from '../middleware/auth.js';
 
 const router = express.Router();
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const verification = (req) => ({ verifiedAt: req.attendanceVerifiedAt, method: req.attendanceVerificationMethod });
 
-// All legacy attendance endpoints retain their current authenticated-session guard.
 router.use(requireUserAuth);
+router.param('id', (req, res, next, id) => (UUID.test(id) ? next() : res.status(404).json({ success: false, error: 'Not found.' })));
 
-// Sensitive live-photo attendance endpoints require a Supabase token verified by Auth.
-// The Founder start endpoint additionally requires recent AAL2 WebAuthn or TOTP MFA.
-router.post(
-  '/meetings/:meetingId/live-session',
-  requireVerifiedSupabaseUserAuth,
-  requireRecentFounderMfa,
-  async (req, res, next) => {
-    try {
-      const result = await liveAttendanceService.startSession(
-        req.params.meetingId,
-        req.user,
-        req.attendanceVerifiedAt,
-        req.attendanceVerificationMethod
-      );
-      res.status(201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.get('/active-session', requireVerifiedSupabaseUserAuth, async (req, res, next) => {
-  try {
-    res.status(200).json(await liveAttendanceService.getActiveSessionForUser(req.user));
-  } catch (err) {
-    next(err);
-  }
+router.get('/active-session', async (req, res) => {
+  res.json({ session: await attendanceService.getActiveSession(req.user) });
+});
+router.post('/sessions/:id/submit', async (req, res) => {
+  res.status(201).json(await attendanceService.submitPhoto(req.params.id, req.user, req.body));
+});
+router.get('/mine', async (req, res) => {
+  res.json(await attendanceService.getMyAttendance(req.user));
 });
 
-router.get(
-  '/meetings/:meetingId/live-session',
-  requireVerifiedSupabaseUserAuth,
-  async (req, res, next) => {
-    try {
-      res.status(200).json(await liveAttendanceService.getFounderRoster(req.params.meetingId, req.user));
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-router.post(
-  '/sessions/:sessionId/submit',
-  requireVerifiedSupabaseUserAuth,
-  async (req, res, next) => {
-    try {
-      const result = await liveAttendanceService.submitPhoto(
-        req.params.sessionId,
-        req.user,
-        req.body?.photoPath
-      );
-      res.status(201).json(result);
-    } catch (err) {
-      next(err);
-    }
-  }
-);
-
-
-/**
- * 1. GET /api/v1/attendance/meetings/:meetingId
- * Retrieves the full participant roster and live statistics for a weekly meeting occurrence.
- * Accessible to Founder / Admin.
- */
-router.get('/meetings/:meetingId', async (req, res, next) => {
-  try {
-    const data = await attendanceService.getMeetingAttendance(req.params.meetingId, req.user);
-    res.status(200).json({
-      success: true,
-      ...data
-    });
-  } catch (err) {
-    next(err);
-  }
+// Starting attendance needs a Founder who has just confirmed their second factor.
+router.post('/discussions', requireRecentFounderMfa, async (req, res) => {
+  const { title, departmentId } = req.body || {};
+  if (departmentId && !UUID.test(departmentId)) return res.status(400).json({ success: false, error: 'Choose a department.' });
+  return res.status(201).json(await attendanceService.startDiscussion({ title, departmentId }, req.user, verification(req)));
+});
+router.post('/meetings/:id/session', requireRecentFounderMfa, async (req, res) => {
+  res.status(201).json(await attendanceService.startSession(req.params.id, req.user, verification(req)));
 });
 
-/**
- * 2. POST /api/v1/attendance/meetings/:meetingId/mark
- * Marks or modifies attendance records for members in a weekly meeting.
- * Supports individual and bulk updates with audit history recording.
- * Accessible to Founder / Admin.
- */
-router.post('/meetings/:meetingId/mark', async (req, res, next) => {
-  try {
-    const { records } = req.body;
-    if (!records || !Array.isArray(records)) {
-      return res.status(400).json({
-        success: false,
-        error: 'Request body must contain an array of attendance records.'
-      });
-    }
-
-    const result = await attendanceService.markAttendance(req.params.meetingId, records, req.user);
-    res.status(200).json({
-      success: true,
-      message: 'Attendance recorded successfully.',
-      ...result
-    });
-  } catch (err) {
-    next(err);
-  }
+// Founder and Admins; the service checks the role.
+router.get('/meetings/:id', async (req, res) => {
+  res.json(await attendanceService.getMeetingAttendance(req.params.id, req.user));
 });
-
-/**
- * 3. GET /api/v1/attendance/my-attendance
- * Retrieves the authenticated member's personal weekly meeting attendance history and statistics.
- * Accessible to ANY authenticated member.
- */
-router.get('/my-attendance', async (req, res, next) => {
-  try {
-    const data = await attendanceService.getUserAttendanceHistory(req.user.id);
-    res.status(200).json({
-      success: true,
-      ...data
-    });
-  } catch (err) {
-    next(err);
-  }
+router.post('/meetings/:id/mark', async (req, res) => {
+  res.json(await attendanceService.markAttendance(req.params.id, req.body?.records, req.user));
 });
-
-/**
- * 4. GET /api/v1/attendance/reports
- * Aggregates organization-wide weekly meeting attendance reports and comparisons.
- * Accessible to Founder / Admin.
- */
-router.get('/reports', async (req, res, next) => {
-  try {
-    const reports = await attendanceService.getAttendanceReports(req.query, req.user);
-    res.status(200).json({
-      success: true,
-      ...reports
-    });
-  } catch (err) {
-    next(err);
-  }
-});
-
-/**
- * 5. GET /api/v1/attendance/export
- * Exports attendance records as a downloadable CSV.
- * Accessible to Founder / Admin.
- */
-router.get('/export', async (req, res, next) => {
-  try {
-    const csvData = await attendanceService.exportAttendanceCsv(req.query, req.user);
-    res.setHeader('Content-Type', 'text/csv');
-    res.setHeader('Content-Disposition', `attachment; filename="teamsync-weekly-attendance-${Date.now()}.csv"`);
-    res.status(200).send(csvData);
-  } catch (err) {
-    next(err);
-  }
+router.get('/reports', async (req, res) => {
+  res.json(await attendanceService.getReports(req.query, req.user));
 });
 
 export default router;
-

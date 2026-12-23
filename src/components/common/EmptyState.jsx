@@ -1,7 +1,7 @@
 import React from 'react';
 import { Inbox } from 'lucide-react';
 
-export const EmptyState = ({
+const EmptyState = ({
   icon: Icon = Inbox,
   title = 'No items found',
   description = 'There is currently no data available for this section.',

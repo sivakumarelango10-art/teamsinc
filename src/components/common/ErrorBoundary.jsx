@@ -2,7 +2,7 @@ import React from 'react';
 import { RefreshCw, AlertTriangle, Home, Sparkles } from 'lucide-react';
 import { isChunkLoadError } from '../../utils/lazyWithRetry';
 
-export class ErrorBoundary extends React.Component {
+class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
     this.state = { hasError: false, error: null };
@@ -25,7 +25,9 @@ export class ErrorBoundary extends React.Component {
           }
         });
       }
-    } catch {}
+    } catch {
+      // Storage is blocked, so there are no markers.
+    }
 
     window.location.reload();
   };
@@ -40,7 +42,7 @@ export class ErrorBoundary extends React.Component {
 
       if (isChunk) {
         return (
-          <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center animate-in fade-in duration-200">
+          <div className="min-h-screen bg-black text-white flex flex-col items-center justify-center p-6 text-center animate-fadeIn">
             <div className="w-16 h-16 rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 mb-6 shadow-xl">
               <Sparkles className="w-8 h-8" />
             </div>

@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { ImagePlus } from 'lucide-react';
 import GroupAvatar from './GroupAvatar';
-import { GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX, validateGroupPhoto } from '../../api/groupChatApi';
+import { GROUP_DESCRIPTION_MAX, GROUP_NAME_MAX } from '../../api/groupChatApi';
+import { validatePicture } from '../../api/pictureApi';
 
 const inputClass = 'w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-sm text-white outline-none transition placeholder:text-neutral-500 focus:border-violet-500 disabled:opacity-60';
 
 /** Name, description and photo. value = { name, description, avatarUrl, photo } */
-export const GroupDetailsFields = ({ value, onChange, onError, disabled, autoFocus = false }) => {
+const GroupDetailsFields = ({ value, onChange, onError, disabled, autoFocus = false }) => {
   const fileRef = useRef(null);
   const preview = useMemo(() => (value.photo ? URL.createObjectURL(value.photo) : null), [value.photo]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
@@ -16,7 +17,7 @@ export const GroupDetailsFields = ({ value, onChange, onError, disabled, autoFoc
     const file = event.target.files?.[0];
     event.target.value = '';
     if (!file) return;
-    const problem = validateGroupPhoto(file);
+    const problem = validatePicture(file);
     onError(problem);
     if (!problem) onChange({ ...value, photo: file });
   };

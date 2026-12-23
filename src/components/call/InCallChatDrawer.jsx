@@ -3,7 +3,7 @@ import { X, Send, MessageSquare } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import MarkdownRenderer from '../common/MarkdownRenderer';
 
-export const InCallChatDrawer = ({ messages = [], onSendMessage, onClose, currentUserId }) => {
+const InCallChatDrawer = ({ messages = [], onSendMessage, onClose, currentUserId }) => {
   const [text, setText] = useState('');
   const endRef = useRef(null);
 
@@ -27,7 +27,7 @@ export const InCallChatDrawer = ({ messages = [], onSendMessage, onClose, curren
   };
 
   return (
-    <div className="w-80 md:w-88 h-full bg-neutral-950 border-l border-neutral-800 flex flex-col shrink-0 z-30 shadow-2xl">
+    <div className="absolute inset-0 sm:static sm:w-80 h-full bg-neutral-950 border-l border-neutral-800 flex flex-col shrink-0 z-50 shadow-2xl">
       {/* Drawer Header */}
       <div className="px-4 py-3.5 border-b border-neutral-800 flex items-center justify-between bg-neutral-900/80">
         <div className="flex items-center gap-2 text-white">

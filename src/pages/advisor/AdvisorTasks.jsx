@@ -1,30 +1,21 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import {
-  CheckSquare,
-  Search,
-  Filter,
-  ArrowUpDown,
-  Calendar,
-  Building2,
-  Users,
-  AlertTriangle,
-  Clock,
-  Eye,
-  CheckCircle2,
-  CircleDot
-} from 'lucide-react';
+import { CheckSquare, Search, Calendar, Building2, Eye } from 'lucide-react';
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { supabase } from '../../api/supabase';
 import { useRealtime } from '../../hooks/useRealtime';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import TaskStatusBadge from '../../components/tasks/TaskStatusBadge';
+import { TaskStatusBadge } from '../../components/tasks/TaskStatusBadge';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import Avatar from '../../components/common/Avatar';
-import { format, parseISO, isPast } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { showError } from '../../utils/notices';
+import { isOverdueTask } from '../../utils/projectMetrics';
+import PersonLink from '../../components/common/PersonLink';
 
-export const AdvisorTasks = () => {
+const PRIORITY_WEIGHTS = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+
+const AdvisorTasks = () => {
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
   const [departments, setDepartments] = useState([]);
@@ -46,14 +37,14 @@ export const AdvisorTasks = () => {
       if (!isSilent) setLoading(true);
       const [allTasks, allUsers, allDepts] = await Promise.all([
         tasksApi.getTasks(),
-        usersApi.getUsers(),
+        usersApi.getUsers(isSilent),
         departmentsApi.getDepartments()
       ]);
-      setTasks(allTasks || []);
-      setUsers(allUsers || []);
-      setDepartments(allDepts || []);
+      setTasks(allTasks);
+      setUsers(allUsers);
+      setDepartments(allDepts);
     } catch (err) {
-      console.error('Failed to load tasks for Founding Advisor:', err);
+      showError(err, 'Tasks could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -66,11 +57,9 @@ export const AdvisorTasks = () => {
   // Real-time synchronization for advisor tasks inspection
   useRealtime(
     ['tasks', 'profiles', 'departments'],
-    () => loadData(true),
-    { channelPrefix: 'advisor_tasks', broadcastChannel: 'teamsync_bc_tasks' }
+    () => loadData(true)
   );
 
-  const priorityWeights = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
 
   // Filtered & Sorted Tasks
   const processedTasks = useMemo(() => {
@@ -87,8 +76,7 @@ export const AdvisorTasks = () => {
 
         // Status Filter
         if (statusFilter === 'OVERDUE') {
-          const isOverdue = t.deadline && isPast(parseISO(t.deadline)) && t.status !== 'COMPLETED';
-          if (!isOverdue) return false;
+          if (!isOverdueTask(t)) return false;
         } else if (statusFilter !== 'ALL') {
           if (t.status !== statusFilter) return false;
         }
@@ -126,7 +114,7 @@ export const AdvisorTasks = () => {
           return new Date(b.deadline) - new Date(a.deadline);
         }
         if (sortBy === 'PRIORITY_DESC') {
-          return (priorityWeights[b.priority] || 0) - (priorityWeights[a.priority] || 0);
+          return (PRIORITY_WEIGHTS[b.priority] || 0) - (PRIORITY_WEIGHTS[a.priority] || 0);
         }
         // Default: CREATED_DESC
         return new Date(b.created_at || 0) - new Date(a.created_at || 0);
@@ -187,10 +175,11 @@ export const AdvisorTasks = () => {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
           {/* Status Filter */}
           <div>
-            <label className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
+            <label htmlFor="advisor-status" className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
               Status
             </label>
             <select
+              id="advisor-status"
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition"
@@ -205,10 +194,11 @@ export const AdvisorTasks = () => {
 
           {/* Priority Filter */}
           <div>
-            <label className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
+            <label htmlFor="advisor-priority" className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
               Priority
             </label>
             <select
+              id="advisor-priority"
               value={priorityFilter}
               onChange={(e) => setPriorityFilter(e.target.value)}
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition"
@@ -223,10 +213,11 @@ export const AdvisorTasks = () => {
 
           {/* Assignee Filter */}
           <div>
-            <label className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
+            <label htmlFor="advisor-assigned-to" className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
               Assigned To
             </label>
             <select
+              id="advisor-assigned-to"
               value={assigneeFilter}
               onChange={(e) => setAssigneeFilter(e.target.value)}
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition truncate"
@@ -242,10 +233,11 @@ export const AdvisorTasks = () => {
 
           {/* Department Filter */}
           <div>
-            <label className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
+            <label htmlFor="advisor-department" className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
               Department
             </label>
             <select
+              id="advisor-department"
               value={deptFilter}
               onChange={(e) => setDeptFilter(e.target.value)}
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition"
@@ -261,10 +253,11 @@ export const AdvisorTasks = () => {
 
           {/* Sort By */}
           <div>
-            <label className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
+            <label htmlFor="advisor-sort-by" className="block text-[10px] font-bold text-neutral-500 uppercase tracking-wider mb-1">
               Sort By
             </label>
             <select
+              id="advisor-sort-by"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition"
@@ -330,7 +323,7 @@ export const AdvisorTasks = () => {
             <tbody className="divide-y divide-neutral-850">
               {processedTasks.map((task) => {
                 const isTaskOverdue =
-                  task.deadline && isPast(parseISO(task.deadline)) && task.status !== 'COMPLETED';
+                  isOverdueTask(task);
 
                 return (
                   <tr
@@ -361,7 +354,7 @@ export const AdvisorTasks = () => {
                         />
                         <div>
                           <div className="font-semibold text-neutral-200">
-                            {task.assignee?.full_name || 'Unassigned'}
+                            <PersonLink person={task.assignee}>{task.assignee?.full_name || 'Unassigned'}</PersonLink>
                           </div>
                           <div className="text-[10px] text-neutral-400 truncate max-w-[140px]">
                             {task.assignee?.email}
@@ -431,11 +424,7 @@ export const AdvisorTasks = () => {
       )}
 
       {/* Task Details Modal */}
-      <TaskDetailsModal
-        task={selectedTask}
-        isOpen={Boolean(selectedTask)}
-        onClose={() => setSelectedTask(null)}
-      />
+      {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>
   );
 };

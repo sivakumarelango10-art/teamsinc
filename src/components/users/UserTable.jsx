@@ -2,8 +2,9 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { Shield, ShieldAlert, User, Edit, Power, Trash2, Award, ChevronLeft, ChevronRight, Users as UsersIcon } from 'lucide-react';
 import { usePresence } from '../../context/PresenceContext';
 import Avatar from '../common/Avatar';
+import PersonLink from '../common/PersonLink';
 
-export const UserRoleBadge = ({ role }) => {
+const UserRoleBadge = ({ role }) => {
   const configs = {
     FOUNDER: {
       label: 'Founder',
@@ -41,7 +42,7 @@ export const UserRoleBadge = ({ role }) => {
   );
 };
 
-export const UserTable = ({
+const UserTable = ({
   users = [],
   loading = false,
   canManageUsers = false,
@@ -52,7 +53,6 @@ export const UserTable = ({
   currentUserId
 }) => {
   const { isUserOnline } = usePresence();
-  const isFounderAccount = (email) => (email || '').toLowerCase() === 'sivakumarelango10@gmail.com';
 
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
@@ -133,7 +133,7 @@ export const UserTable = ({
               </tr>
             ) : (
               paginatedUsers.map((u) => {
-                const isTargetFounder = isFounderAccount(u.email);
+                const isTargetFounder = u.role === 'FOUNDER';
                 const isSelf = u.id === currentUserId;
                 const isOnline = isUserOnline(u.email);
 
@@ -144,7 +144,7 @@ export const UserTable = ({
                   >
                     {/* User Column */}
                     <td className="px-6 py-4 whitespace-nowrap">
-                      <div className="flex items-center gap-3">
+                      <PersonLink person={u} className="flex items-center gap-3">
                         <Avatar
                           src={u.avatar_url}
                           name={u.full_name}
@@ -164,7 +164,7 @@ export const UserTable = ({
                           </div>
                           <div className="text-xs text-neutral-400 truncate">{u.email}</div>
                         </div>
-                      </div>
+                      </PersonLink>
                     </td>
 
                     {/* Role Column */}

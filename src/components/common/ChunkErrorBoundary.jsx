@@ -6,7 +6,7 @@ import { isChunkLoadError } from '../../utils/lazyWithRetry';
  * Route-Level Error Boundary for Lazy-Loaded Components & Stale Chunk Recovery.
  * Provides a graceful, localized fallback without crashing the entire app shell.
  */
-export class ChunkErrorBoundary extends React.Component {
+class ChunkErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
     this.state = {
@@ -38,7 +38,9 @@ export class ChunkErrorBoundary extends React.Component {
           }
         });
       }
-    } catch {}
+    } catch {
+      // Storage is blocked, so there are no markers.
+    }
 
     window.location.reload();
   };
@@ -54,7 +56,7 @@ export class ChunkErrorBoundary extends React.Component {
       if (this.state.isChunkError) {
         return (
           <div className="flex-1 min-h-[400px] flex items-center justify-center p-6">
-            <div className="w-full max-w-md p-8 rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl text-center space-y-5 animate-in fade-in zoom-in-95 duration-200">
+            <div className="w-full max-w-md p-8 rounded-2xl bg-neutral-950 border border-neutral-800 shadow-2xl text-center space-y-5 animate-fadeIn">
               <div className="w-14 h-14 mx-auto rounded-2xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 shadow-inner">
                 <Sparkles className="w-7 h-7" />
               </div>

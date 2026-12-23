@@ -30,13 +30,14 @@ const VoiceNotePlayerComponent = ({
   isSelf = false,
   senderAvatar = null,
   senderInitial = 'U',
+  seconds = 0,
   timestamp = '',
   isOptimistic = false,
   status = 'read'
 }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [totalDuration, setTotalDuration] = useState(0);
+  const [totalDuration, setTotalDuration] = useState(seconds);
   const [speed, setSpeed] = useState(1);
   const [hasError, setHasError] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
@@ -66,10 +67,9 @@ const VoiceNotePlayerComponent = ({
     const audio = audioRef.current;
     if (!audio) return;
 
-    const onLoadedMetadata = () => {
-      if (audio.duration && !isNaN(audio.duration) && audio.duration !== Infinity) {
-        setTotalDuration(audio.duration);
-      }
+    // Browser recordings carry no length: it is Infinity until the whole file is loaded.
+    const onDurationChange = () => {
+      if (Number.isFinite(audio.duration)) setTotalDuration(audio.duration);
     };
 
     const onTimeUpdate = () => {
@@ -86,13 +86,13 @@ const VoiceNotePlayerComponent = ({
       setIsPlaying(false);
     };
 
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
+    audio.addEventListener('durationchange', onDurationChange);
     audio.addEventListener('timeupdate', onTimeUpdate);
     audio.addEventListener('ended', onEnded);
     audio.addEventListener('error', onError);
 
     return () => {
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
+      audio.removeEventListener('durationchange', onDurationChange);
       audio.removeEventListener('timeupdate', onTimeUpdate);
       audio.removeEventListener('ended', onEnded);
       audio.removeEventListener('error', onError);
@@ -243,7 +243,7 @@ const VoiceNotePlayerComponent = ({
               <button
                 type="button"
                 onClick={cycleSpeed}
-                className="px-1 py-0.2 rounded bg-neutral-800 hover:bg-neutral-700 text-[9px] font-bold text-neutral-300 border border-neutral-700 transition cursor-pointer"
+                className="px-1 py-0.5 rounded bg-neutral-800 hover:bg-neutral-700 text-[9px] font-bold text-neutral-300 border border-neutral-700 transition cursor-pointer"
                 title="Playback speed"
               >
                 {speed}x
@@ -264,5 +264,5 @@ const VoiceNotePlayerComponent = ({
   );
 };
 
-export const VoiceNotePlayer = React.memo(VoiceNotePlayerComponent);
+const VoiceNotePlayer = React.memo(VoiceNotePlayerComponent);
 export default VoiceNotePlayer;

@@ -17,7 +17,7 @@ import {
   ArrowRight,
   ChevronRight
 } from 'lucide-react';
-import { format, parseISO, isPast } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { usersApi } from '../../api/usersApi';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
@@ -30,8 +30,10 @@ import UserForm from '../../components/users/UserForm';
 import TaskForm from '../../components/tasks/TaskForm';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import { TaskStatusBadge, TaskPriorityBadge } from '../../components/tasks/TaskStatusBadge';
+import { showError } from '../../utils/notices';
+import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
 
-export const FounderDashboard = () => {
+const FounderDashboard = () => {
   const { user } = useAuth();
   const { onlineCount } = usePresence();
   const navigate = useNavigate();
@@ -49,25 +51,23 @@ export const FounderDashboard = () => {
   const [taskModalInitialData, setTaskModalInitialData] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
 
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   const loadDashboardData = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setLoading(true);
-      const [allUsers, allTasks, allDepts] = await Promise.all([
-        usersApi.getUsers(),
+      const [allUsers, allTasks, allDepts, memberMap] = await Promise.all([
+        usersApi.getUsers(isSilent),
         tasksApi.getTasks(),
-        departmentsApi.getDepartments()
+        departmentsApi.getDepartments(),
+        departmentsApi.getAllDepartmentMemberships()
       ]);
-
-      const memberMap = await departmentsApi.getAllDepartmentMemberships(allUsers).catch(() => ({}));
 
       setUsers(allUsers);
       setTasks(allTasks);
       setDepartments(allDepts);
-      setMemberships(memberMap || {});
+      setMemberships(memberMap);
     } catch (err) {
-      console.error('Failed to load dashboard data:', err);
+      showError(err, 'The dashboard could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -79,17 +79,13 @@ export const FounderDashboard = () => {
 
   // Real-time synchronization across all core company data
   useRealtime(
-    ['tasks', 'daily_assignments', 'daily_plans', 'profiles', 'departments', 'department_members', 'bug_reports'],
-    () => loadDashboardData(true),
-    { channelPrefix: 'founder_dash', broadcastChannel: 'teamsync_bc_founder' }
+    ['tasks', 'profiles', 'departments', 'department_members'],
+    () => loadDashboardData(true)
   );
 
   const totalTeamMembers = users.filter(u => u.role === 'MEMBER').length;
   const totalAdmins = users.filter(u => u.role === 'ADMIN').length;
-  const totalTasks = tasks.length;
-  const completedTasks = tasks.filter(t => t.status === 'COMPLETED').length;
-  const inProgressTasks = tasks.filter(t => t.status === 'IN_PROGRESS').length;
-  const pendingTasks = tasks.filter(t => t.status === 'TODO').length;
+  const summary = summarizeTasks(tasks);
 
   const handleCreateUser = async (formData) => {
     await usersApi.createUser(formData);
@@ -184,25 +180,25 @@ export const FounderDashboard = () => {
         />
         <StatCard
           title="Total Tasks"
-          value={totalTasks}
+          value={summary.total}
           subtitle="Across all pipelines"
           icon={CheckSquare}
         />
         <StatCard
           title="In Progress"
-          value={inProgressTasks}
+          value={summary.started}
           subtitle="Currently active"
           icon={Clock}
         />
         <StatCard
           title="Completed"
-          value={completedTasks}
+          value={summary.completed}
           subtitle="Finished deliverables"
           icon={CheckCircle2}
         />
         <StatCard
           title="Pending (Todo)"
-          value={pendingTasks}
+          value={summary.todo}
           subtitle="In queue"
           icon={CircleDot}
         />
@@ -271,7 +267,7 @@ export const FounderDashboard = () => {
           ) : (
             <div className="space-y-2.5">
               {tasks.slice(0, 6).map((t) => {
-                const isOverdue = Boolean(t.deadline && t.status !== 'COMPLETED' && isPast(parseISO(t.deadline)));
+                const isOverdue = isOverdueTask(t);
                 return (
                   <div
                     key={t.id}
@@ -393,11 +389,7 @@ export const FounderDashboard = () => {
         initialData={taskModalInitialData}
       />
 
-      <TaskDetailsModal
-        task={selectedTask}
-        isOpen={Boolean(selectedTask)}
-        onClose={() => setSelectedTask(null)}
-      />
+      {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>
   );
 };

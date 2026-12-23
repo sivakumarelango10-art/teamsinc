@@ -8,7 +8,7 @@ export const isTableSeparatorLine = (line) => {
   return trimmed.includes('|') && /^\|?(\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/.test(trimmed);
 };
 
-export const splitTableCells = (line) => {
+const splitTableCells = (line) => {
   if (!line || typeof line !== 'string') return [];
   let trimmed = line.trim();
   if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
@@ -196,6 +196,9 @@ export const parseMarkdownBlocks = (content) => {
   return blocks;
 };
 
+/** Links people type may only open web pages, mail or a profile; never run a script. */
+const isSafeHref = (href) => /^(https?:\/\/|mailto:|\/profile\/)/i.test(href.trim());
+
 /**
  * Tokenize inline text into tokens:
  * - text
@@ -221,7 +224,7 @@ export const tokenizeInline = (text) => {
       tokens.push({ type: 'code', text: part.slice(1, -1) });
     } else if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
       const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
-      if (match) {
+      if (match && isSafeHref(match[2])) {
         tokens.push({ type: 'link', text: match[1], href: match[2] });
       } else {
         tokens.push({ type: 'text', text: part });

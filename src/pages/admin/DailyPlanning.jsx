@@ -3,16 +3,16 @@ import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
-import { supabase } from '../../api/supabase';
 import { useRealtime } from '../../hooks/useRealtime';
 import DailyTaskAllocation from '../../components/planning/DailyTaskAllocation';
 import TaskForm from '../../components/tasks/TaskForm';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { Calendar, PlusCircle, CheckSquare, Clock } from 'lucide-react';
+import { Calendar, PlusCircle } from 'lucide-react';
 import { format, parseISO, addDays } from 'date-fns';
+import { showError } from '../../utils/notices';
 
-export const DailyPlanning = () => {
-  const { user } = useAuth();
+const DailyPlanning = () => {
+  const { profile } = useAuth();
 
   const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [tasks, setTasks] = useState([]);
@@ -31,20 +31,19 @@ export const DailyPlanning = () => {
   const loadData = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setLoading(true);
-      const [allTasks, allDepts, allUsers] = await Promise.all([
+      const [allTasks, allDepts, allUsers, memberMap] = await Promise.all([
         tasksApi.getTasks(),
         departmentsApi.getDepartments(),
-        usersApi.getUsers()
+        usersApi.getUsers(),
+        departmentsApi.getAllDepartmentMemberships()
       ]);
-
-      const memberMap = await departmentsApi.getAllDepartmentMemberships(allUsers).catch(() => ({}));
 
       setTasks(allTasks);
       setDepartments(allDepts);
       setUsers(allUsers);
-      setMemberships(memberMap || {});
+      setMemberships(memberMap);
     } catch (err) {
-      console.error('Error loading daily task allocation data:', err);
+      showError(err, 'The daily plan could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -56,32 +55,14 @@ export const DailyPlanning = () => {
 
   // Real-time synchronization across tasks, daily plans, assignments, and departments
   useRealtime(
-    ['tasks', 'daily_plans', 'daily_assignments', 'departments', 'department_members'],
-    () => loadData(true),
-    { channelPrefix: 'daily_planning', broadcastChannel: 'teamsync_bc_daily_plans' }
+    ['tasks', 'departments', 'department_members'],
+    () => loadData(true)
   );
 
   const handleCreateTask = async (taskData) => {
-    try {
-      await tasksApi.createTask({
-        ...taskData,
-        assigned_by: user?.id,
-        created_by: user?.id,
-        deadline: taskData.deadline || selectedDate
-      });
-
-      try {
-        const bc = new BroadcastChannel('teamsync_task_updates');
-        bc.postMessage({ type: 'TASK_CREATED' });
-        bc.close();
-      } catch {}
-
-      await loadData(true);
-      setIsTaskModalOpen(false);
-      setTaskModalInitialData(null);
-    } catch (err) {
-      console.error('Failed to create task:', err);
-    }
+    // The form stays open and shows the reason when this fails.
+    await tasksApi.createTask(taskData);
+    await loadData(true);
   };
 
   return (
@@ -176,7 +157,7 @@ export const DailyPlanning = () => {
         onSubmit={handleCreateTask}
         members={users.filter(u => u.is_active)}
         departments={departments}
-        currentUserId={user?.id}
+        currentUserId={profile.id}
         initialData={taskModalInitialData}
       />
     </div>

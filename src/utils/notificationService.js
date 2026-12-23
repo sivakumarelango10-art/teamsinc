@@ -34,13 +34,6 @@ class NotificationService {
       // Wait for the SW to be active
       await navigator.serviceWorker.ready;
 
-      // Set up a message channel to coordinate foreground state
-      navigator.serviceWorker.addEventListener('message', (event) => {
-        if (event.data?.type === 'PONG') {
-          // SW is alive
-        }
-      });
-
       return reg;
     } catch (err) {
       console.warn('[NotificationService] SW registration failed:', err.message || err);
@@ -52,34 +45,22 @@ class NotificationService {
   // Call this on mount/unmount of the chat page and on visibilitychange.
   setForegroundState(isChatVisible) {
     if (!('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
-    try {
-      navigator.serviceWorker.controller.postMessage({
-        type: 'SET_FOREGROUND_STATE',
-        payload: { isChatVisible }
-      });
-    } catch {}
+    navigator.serviceWorker.controller.postMessage({ type: 'SET_FOREGROUND_STATE', payload: { isChatVisible } });
   }
 
-  // ─── Notify SW that a call was answered (close the push notification) ───────
-  notifyCallAnswered(callId) {
-    if (!callId || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
-    try {
-      navigator.serviceWorker.controller.postMessage({
-        type: 'CALL_ANSWERED',
-        payload: { callId }
-      });
-    } catch {}
+  /** Closes the ringing push notification of a call that was answered, declined or ended. */
+  async closeCallNotification(callId) {
+    const registration = await this._swReadyPromise;
+    const shown = await registration?.getNotifications({ tag: `call-${callId}` });
+    shown?.forEach((notification) => notification.close());
   }
 
-  // ─── Notify SW that a call was cancelled (close the push notification) ──────
-  notifyCallCancelled(callId) {
-    if (!callId || !('serviceWorker' in navigator) || !navigator.serviceWorker.controller) return;
-    try {
-      navigator.serviceWorker.controller.postMessage({
-        type: 'CALL_CANCELLED',
-        payload: { callId }
-      });
-    } catch {}
+  /** Runs handler(message) when a push notification is clicked while the app is open. */
+  onNotificationClick(handler) {
+    if (!('serviceWorker' in navigator)) return () => {};
+    const listener = ({ data }) => data?.type === 'NOTIFICATION_CLICK' && handler(data);
+    navigator.serviceWorker.addEventListener('message', listener);
+    return () => navigator.serviceWorker.removeEventListener('message', listener);
   }
 
   // ─── Permission ─────────────────────────────────────────────────────────────
@@ -132,10 +113,8 @@ class NotificationService {
   }
 
   // ─── Called on logout ────────────────────────────────────────────────────────
-  async onLogout(userId) {
-    try {
-      await unsubscribeFromPush(userId);
-    } catch {}
+  onLogout(userId) {
+    return unsubscribeFromPush(userId);
   }
 
   // ─── Request permission + subscribe (for PushPermissionPrompt button) ───────
@@ -183,7 +162,9 @@ class NotificationService {
       gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.4);
       osc2.connect(gain2); gain2.connect(ctx.destination);
       osc2.start(now + 0.08); osc2.stop(now + 0.4);
-    } catch {}
+    } catch (err) {
+      console.warn('[Notifications] The chime could not be played:', err);
+    }
   }
 
   // ─── Incoming Call Ringtone (foreground) ─────────────────────────────────────
@@ -204,7 +185,9 @@ class NotificationService {
           osc.connect(gain); gain.connect(ctx.destination);
           osc.start(now + offset); osc.stop(now + offset + 0.15);
         });
-      } catch {}
+      } catch (err) {
+        console.warn('[Notifications] The ringtone could not be played:', err);
+      }
     };
     playRingCycle();
     this.ringInterval = setInterval(playRingCycle, 1800);
@@ -231,8 +214,8 @@ class NotificationService {
         const preview = content.length > 80 ? content.substring(0, 77) + '...' : content;
         const notification = new Notification(`${senderName || 'Team Member'} · TeamSinc`, {
           body: preview || 'Sent a message in #general',
-          icon: '/logo.jpg',
-          badge: '/logo.jpg',
+          icon: '/logo.png',
+          badge: '/logo.png',
           tag: messageId ? `chat-${messageId}` : 'teamsync-chat-message',
           renotify: Boolean(messageId)
         });
@@ -248,27 +231,27 @@ class NotificationService {
   }
 
   // ─── Incoming Call Notification (foreground-aware) ───────────────────────────
-  notifyIncomingCall({ callerName, callType = 'video', onAccept }) {
+  notifyIncomingCall({ call, onAccept }) {
     this.startIncomingCallRingtone();
-    if (this.hasPermission) {
-      try {
-        const title = `📞 Incoming ${callType === 'voice' ? 'Voice' : 'Video'} Call`;
-        const notification = new Notification(title, {
-          body: `${callerName || 'A team member'} is calling in #general`,
-          icon: '/logo.jpg',
-          tag: 'teamsync-incoming-call',
-          requireInteraction: true
-        });
-        notification.onclick = () => {
-          window.focus();
-          this.stopIncomingCallRingtone();
-          if (onAccept) onAccept();
-          notification.close();
-        };
-      } catch {}
+    if (!this.hasPermission || !document.hidden) return;
+    try {
+      const notification = new Notification(`Incoming ${call.call_type === 'voice' ? 'voice' : 'video'} call`, {
+        body: `${call.caller_name} is calling you`,
+        icon: '/logo.png',
+        tag: `call-${call.id}`,
+        requireInteraction: true
+      });
+      notification.onclick = () => {
+        window.focus();
+        notification.close();
+        onAccept();
+      };
+    } catch (err) {
+      // Phones only allow notifications from the service worker, which shows the pushed one.
+      console.info('[Call] Page notification unavailable:', err.message);
     }
   }
 }
 
-export const notificationService = new NotificationService();
+const notificationService = new NotificationService();
 export default notificationService;

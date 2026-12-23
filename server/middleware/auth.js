@@ -1,18 +1,10 @@
 import crypto from 'node:crypto';
-import fs from 'node:fs';
-
-function getServerEnv(key) {
-  if (process.env[key]) return process.env[key];
-  try {
-    const line = fs.readFileSync('.env', 'utf8').split(/\r?\n/).find((entry) => entry.trim().startsWith(key + '='));
-    if (!line) return '';
-    return line.trim().slice(key.length + 1).replace(/^"/, '').replace(/"$/, '');
-  } catch { return ''; }
-}
+import { query } from '../db.js';
+import { getServerEnv } from '../env.js';
 
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
-export function getConfiguredApiKey() {
+function getConfiguredApiKey() {
   const value = getServerEnv('TEAMSYNC_API_KEY');
   return typeof value === 'string' ? value.trim().replace(/^["']|["']$/g, '') || null : null;
 }
@@ -66,7 +58,6 @@ async function verifySupabaseSession(req) {
     throw authError(401, 'The authenticated session claims are invalid.');
   }
 
-  const { query } = await import('../db.js');
   const profileResult = await query(
     'SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1',
     [authUser.id]
@@ -83,10 +74,6 @@ async function verifySupabaseSession(req) {
 }
 
 // Never derive identity from caller-supplied ID, email, source, or role headers.
-export async function resolveAuthenticatedUser(req) {
-  try { return (await verifySupabaseSession(req)).user; } catch { return null; }
-}
-
 export async function requireUserAuth(req, res, next) {
   try {
     const session = await verifySupabaseSession(req);
@@ -98,8 +85,6 @@ export async function requireUserAuth(req, res, next) {
     return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });
   }
 }
-
-export const requireVerifiedSupabaseUserAuth = requireUserAuth;
 
 // Server-to-server routes require the actual configured API key. WORKSPACE headers are not trusted.
 export function requireApiKey(req, res, next) {
@@ -115,12 +100,6 @@ export function requireApiKey(req, res, next) {
     return res.status(401).json({ success: false, error: 'Invalid API key.' });
   }
   req.authenticatedClient = { source: 'API_CLIENT', authMethod: 'API_KEY', role: 'SYSTEM' };
-  return next();
-}
-
-export function requireAdminOrFounder(req, res, next) {
-  if (!req.user) return res.status(401).json({ success: false, error: 'Authentication required.' });
-  if (!['ADMIN', 'FOUNDER'].includes(req.user.role)) return res.status(403).json({ success: false, error: 'Only Administrators and the Founder can perform this action.' });
   return next();
 }
 
@@ -140,5 +119,3 @@ export function requireRecentFounderMfa(req, res, next) {
   req.attendanceVerificationMethod = ['mfa/webauthn', 'webauthn'].includes(String(factor.method).toLowerCase()) ? 'SUPABASE_WEBAUTHN_MFA' : 'SUPABASE_TOTP_MFA';
   return next();
 }
-
-export default requireApiKey;

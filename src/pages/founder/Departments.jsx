@@ -1,14 +1,28 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { createPortal } from 'react-dom';
 import { departmentsApi } from '../../api/departmentsApi';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
-import { Building2, Plus, Edit2, Trash2, X, AlertCircle, UserPlus, Users, UserMinus, Bot } from 'lucide-react';
+import { useRealtime } from '../../hooks/useRealtime';
+import { Building2, Plus, Edit2, Trash2, X, UserPlus, Users, Bot } from 'lucide-react';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import AIDepartmentModal from '../../components/departments/AIDepartmentModal';
 import DepartmentMembersModal from '../../components/departments/DepartmentMembersModal';
+import { FIELD, Field, FormDialog } from '../../components/common/FormDialog';
+import { showError } from '../../utils/notices';
+import Avatar from '../../components/common/Avatar';
+import PersonLink from '../../components/common/PersonLink';
 
-export const Departments = () => {
+const DepartmentForm = ({ department, onSave, onClose }) => {
+  const [values, setValues] = useState({ name: department?.name || '', description: department?.description || '' });
+
+  return (
+    <FormDialog title={department ? 'Edit department' : 'Create a department'} submitLabel={department ? 'Save changes' : 'Create department'} failure="The department could not be saved." canSubmit={Boolean(values.name.trim())} onSubmit={() => onSave(values)} onClose={onClose}>
+      <Field label="Name"><input data-autofocus required maxLength={120} value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} className={FIELD} /></Field>
+      <Field label="Description" optional><textarea rows={3} placeholder="What this department is responsible for" value={values.description} onChange={(e) => setValues({ ...values, description: e.target.value })} className={FIELD} /></Field>
+    </FormDialog>
+  );
+};
+
+const Departments = () => {
   const [departments, setDepartments] = useState([]);
   const [memberships, setMemberships] = useState({});
   const [loading, setLoading] = useState(true);
@@ -19,8 +33,6 @@ export const Departments = () => {
   const [managingDeptMembers, setManagingDeptMembers] = useState(null);
   const [editingDept, setEditingDept] = useState(null);
   const [deleteConfirmDept, setDeleteConfirmDept] = useState(null);
-  const [formData, setFormData] = useState({ name: '', description: '' });
-  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
   const loadData = useCallback(async (isSilent = false) => {
@@ -30,10 +42,10 @@ export const Departments = () => {
         departmentsApi.getDepartments(),
         departmentsApi.getAllDepartmentMemberships()
       ]);
-      setDepartments(deptList || []);
-      setMemberships(memberMap || {});
+      setDepartments(deptList);
+      setMemberships(memberMap);
     } catch (err) {
-      console.error('Failed to load departments data:', err);
+      showError(err, 'Departments could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -46,47 +58,23 @@ export const Departments = () => {
   // Real-time synchronization for departments and memberships
   useRealtime(
     ['departments', 'department_members'],
-    () => loadData(true),
-    { channelPrefix: 'departments_page', broadcastChannel: 'teamsync_bc_departments' }
+    () => loadData(true)
   );
 
   const handleOpenCreate = () => {
     setEditingDept(null);
-    setFormData({ name: '', description: '' });
-    setError('');
     setIsModalOpen(true);
   };
 
   const handleOpenEdit = (dept) => {
     setEditingDept(dept);
-    setFormData({ name: dept.name, description: dept.description || '' });
-    setError('');
     setIsModalOpen(true);
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    if (!formData.name.trim()) {
-      setError('Department name is required');
-      return;
-    }
-
-    try {
-      setSaving(true);
-      setError('');
-      if (editingDept) {
-        await departmentsApi.updateDepartment(editingDept.id, formData);
-      } else {
-        await departmentsApi.createDepartment(formData);
-      }
-      setIsModalOpen(false);
-      broadcastRealtimeEvent('teamsync_bc_departments');
-      await loadData(true);
-    } catch (err) {
-      setError(err.message || 'Failed to save department');
-    } finally {
-      setSaving(false);
-    }
+  const handleSave = async (values) => {
+    if (editingDept) await departmentsApi.updateDepartment(editingDept.id, values);
+    else await departmentsApi.createDepartment(values);
+    await loadData(true);
   };
 
   const handleDelete = async () => {
@@ -95,10 +83,9 @@ export const Departments = () => {
       setSaving(true);
       await departmentsApi.deleteDepartment(deleteConfirmDept.id);
       setDeleteConfirmDept(null);
-      broadcastRealtimeEvent('teamsync_bc_departments');
       await loadData(true);
     } catch (err) {
-      alert(err.message || 'Failed to delete department');
+      showError(err, 'The department could not be deleted.');
     } finally {
       setSaving(false);
     }
@@ -107,10 +94,9 @@ export const Departments = () => {
   const handleQuickRemoveMember = async (deptId, userId) => {
     try {
       await departmentsApi.removeMemberFromDepartment(deptId, userId);
-      broadcastRealtimeEvent('teamsync_bc_departments');
       await loadData(true);
     } catch (err) {
-      console.error('Failed to remove member:', err);
+      showError(err, 'The member could not be removed.');
     }
   };
 
@@ -187,7 +173,7 @@ export const Departments = () => {
                 <div>
                   {/* Card Top Row */}
                   <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="w-10 h-10 rounded-xl bg-neutral-900 text-white border border-neutral-800 flex items-center justify-center shadow-xs">
+                    <div className="w-10 h-10 rounded-xl bg-neutral-900 text-white border border-neutral-800 flex items-center justify-center shadow-sm">
                       <Building2 className="w-5 h-5 text-neutral-200" />
                     </div>
 
@@ -222,7 +208,7 @@ export const Departments = () => {
                     <div className="flex items-center gap-1.5 text-xs text-neutral-400 font-medium">
                       <Users className="w-3.5 h-3.5 text-neutral-500" />
                       <span>Assigned Members</span>
-                      <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-neutral-900 text-neutral-300 font-bold border border-neutral-800">
+                      <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-neutral-900 text-neutral-300 font-bold border border-neutral-800">
                         {deptMembers.length}
                       </span>
                     </div>
@@ -230,7 +216,7 @@ export const Departments = () => {
                     <button
                       type="button"
                       onClick={() => setManagingDeptMembers(dept)}
-                      className="px-2.5 py-1 text-[11px] font-bold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 hover:border-neutral-700 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-xs"
+                      className="px-2.5 py-1 text-[11px] font-bold text-neutral-200 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 hover:border-neutral-700 rounded-lg transition flex items-center gap-1.5 cursor-pointer shadow-sm"
                       title="Manage department members"
                     >
                       <UserPlus className="w-3.5 h-3.5 text-purple-400" />
@@ -246,29 +232,13 @@ export const Departments = () => {
                           key={m.id}
                           className="flex items-center justify-between p-1.5 rounded-xl bg-neutral-900/60 border border-neutral-850 hover:border-neutral-750 transition text-xs group"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <div className="w-6 h-6 rounded-lg bg-neutral-800 border border-neutral-700 flex items-center justify-center text-[10px] font-bold text-white shrink-0 overflow-hidden">
-                              {m.avatar_url ? (
-                                <img
-                                  src={m.avatar_url}
-                                  alt={m.full_name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-full h-full object-cover"
-                                  onError={(e) => { e.currentTarget.style.display = 'none'; }}
-                                />
-                              ) : (
-                                m.full_name?.charAt(0)?.toUpperCase() || 'U'
-                              )}
-                            </div>
-                            <div className="min-w-0">
-                              <span className="text-white font-medium text-xs truncate block">
-                                {m.full_name || 'Team Member'}
-                              </span>
-                            </div>
-                          </div>
+                          <PersonLink person={m} className="flex min-w-0 items-center gap-2">
+                            <Avatar src={m.avatar_url} name={m.full_name} size="w-6 h-6 text-[10px]" />
+                            <span className="truncate text-xs font-medium text-white">{m.full_name || 'Team Member'}</span>
+                          </PersonLink>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-neutral-800 text-neutral-400 font-semibold uppercase">
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-neutral-800 text-neutral-400 font-semibold uppercase">
                               {m.role}
                             </span>
                             <button
@@ -301,82 +271,7 @@ export const Departments = () => {
         </div>
       )}
 
-      {/* Create / Edit Modal */}
-      {isModalOpen && createPortal(
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setIsModalOpen(false);
-          }}
-        >
-          <div className="w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-3xl shadow-2xl p-6 relative modal-enter">
-            <button
-              onClick={() => setIsModalOpen(false)}
-              className="absolute top-5 right-5 text-neutral-400 hover:text-white transition cursor-pointer"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <h3 className="text-lg font-bold text-white mb-4">
-              {editingDept ? 'Edit Department' : 'Create Department'}
-            </h3>
-
-            {error && (
-              <div className="mb-4 p-3 rounded-xl bg-neutral-900 border border-neutral-700 text-neutral-200 text-xs flex items-center gap-2">
-                <AlertCircle className="w-4 h-4 text-neutral-400 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-400 mb-1.5">
-                  Department Name *
-                </label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Designing"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-black border border-neutral-800 rounded-xl text-white placeholder-neutral-600 focus:outline-none focus:border-white text-sm transition"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-400 mb-1.5">
-                  Description
-                </label>
-                <textarea
-                  rows={3}
-                  placeholder="Describe the department responsibilities..."
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-black border border-neutral-800 rounded-xl text-white placeholder-neutral-600 focus:outline-none focus:border-white text-sm transition"
-                />
-              </div>
-
-              <div className="pt-4 flex items-center justify-end gap-3 border-t border-neutral-850">
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="px-4 py-2 text-xs font-medium text-neutral-400 hover:text-white bg-neutral-900 border border-neutral-800 rounded-xl transition cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="px-5 py-2 text-xs font-bold text-black bg-white hover:bg-neutral-200 rounded-xl transition shadow-md cursor-pointer"
-                >
-                  {saving ? 'Saving...' : editingDept ? 'Save Changes' : 'Create Department'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>,
-        document.body
-      )}
+      {isModalOpen && <DepartmentForm department={editingDept} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
 
       {/* Department Members Management Modal */}
       {managingDeptMembers && (

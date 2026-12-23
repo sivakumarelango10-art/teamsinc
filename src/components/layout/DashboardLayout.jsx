@@ -2,11 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
+import { ActiveAttendanceBanner } from '../meetings/ActiveAttendanceBanner';
 import { useAuth } from '../../hooks/useAuth';
 
 const AICopilotDrawer = React.lazy(() => import('../ai/AICopilotDrawer'));
 
-export const DashboardLayout = ({ title, children }) => {
+const DashboardLayout = ({ title, children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMounted, setCopilotMounted] = useState(false);
@@ -53,6 +54,8 @@ export const DashboardLayout = ({ title, children }) => {
           title={title}
         />
 
+        <div className={isChatPage ? 'px-3 pt-3 empty:hidden' : 'px-3 pt-3 empty:hidden md:px-6 md:pt-6'}><ActiveAttendanceBanner /></div>
+
         <main className={`flex-1 ${isChatPage ? 'p-0 overflow-hidden' : 'p-3 md:p-6 overflow-y-auto'} bg-black flex flex-col page-enter transition-all duration-300`}>
           {children || <Outlet />}
         </main>
@@ -75,12 +78,12 @@ export const DashboardLayout = ({ title, children }) => {
               <img
                 src="/ai-logo.png"
                 alt="AI Copilot"
-                className="w-full h-full object-cover object-center rounded-full group-hover:scale-108 transition-transform duration-300 select-none pointer-events-none"
+                className="w-full h-full object-cover object-center rounded-full group-hover:scale-110 transition-transform duration-300 select-none pointer-events-none"
               />
             </div>
 
             {/* Live Indicator Dot */}
-            <span className="absolute top-0 right-0 w-3 h-3 bg-emerald-400 border-2 border-neutral-950 rounded-full shadow-xs" />
+            <span className="absolute top-0 right-0 w-3 h-3 bg-emerald-400 border-2 border-neutral-950 rounded-full shadow-sm" />
           </button>
         </div>
       )}

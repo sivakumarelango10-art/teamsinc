@@ -1,15 +1,14 @@
-import { describe, it, before, after } from 'node:test';
+import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { getGroupPermissions, validateGroupDetails } from '../src/api/groupChatApi.js';
-import { callApi, isPrivateCallRoom } from '../src/api/callApi.js';
 
 const read = (path) => fs.readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 describe('Group chat in the app', () => {
   it('gives each chat role only its own permissions', () => {
     const can = (role, target) => {
-      const p = getGroupPermissions(role);
+      const p = getGroupPermissions({ my_role: role });
       return [p.canManage, p.canChangeRoles, p.canRemove({ role: target })];
     };
     assert.deepEqual(can('OWNER', 'ADMIN'), [true, true, true]);
@@ -19,23 +18,29 @@ describe('Group chat in the app', () => {
     assert.deepEqual(can('FOUNDER', 'MEMBER'), [false, false, false], 'workspace roles mean nothing here');
   });
 
+  it('follows the group permission settings', () => {
+    const open = { who_can_edit: 'EVERYONE', who_can_send: 'EVERYONE', who_can_add: 'EVERYONE' };
+    const closed = { who_can_edit: 'ADMINS', who_can_send: 'ADMINS', who_can_add: 'ADMINS' };
+    const can = (group) => {
+      const p = getGroupPermissions(group);
+      return [p.canEdit, p.canSend, p.canAdd, p.canDelete];
+    };
+    assert.deepEqual(can({ my_role: 'MEMBER', ...open }), [true, true, true, false]);
+    assert.deepEqual(can({ my_role: 'MEMBER', ...closed }), [false, false, false, false]);
+    assert.deepEqual(can({ my_role: 'ADMIN', ...closed }), [true, true, true, false]);
+    assert.deepEqual(can({ my_role: 'OWNER', ...closed }), [true, true, true, true]);
+    assert.deepEqual(can(null), [false, false, false, false]);
+  });
+
   it('validates names before sending', () => {
     assert.match(validateGroupDetails({ name: '   ' }), /at least 2/);
     assert.equal(validateGroupDetails({ name: 'Launch team' }), '');
   });
 
-  it('treats direct and group calls as private', async () => {
-    assert.equal(isPrivateCallRoom('dm_1'), true);
-    assert.equal(isPrivateCallRoom('group_1'), true);
-    assert.equal(isPrivateCallRoom('general'), false);
-    assert.equal(await callApi.resolvePrivateCall({ room_id: 'group_not-a-uuid' }), null);
-  });
-
-  it('never announces private call details on the shared topic', () => {
+  it('announces calls only through records protected by row level security', () => {
     const source = read('src/context/CallNotificationContext.jsx');
-    const announcement = source.slice(source.indexOf("broadcastGlobal('incoming_call', isPrivateCallRoom"));
-    const privatePayload = announcement.slice(announcement.indexOf('{'), announcement.indexOf('}'));
-    assert.doesNotMatch(privatePayload, /name|email|title/);
+    assert.match(source, /'postgres_changes'/);
+    assert.doesNotMatch(source, /'broadcast'/);
   });
 
   it('sends pushes only to people in the room', () => {

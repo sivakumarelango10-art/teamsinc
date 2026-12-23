@@ -14,38 +14,43 @@ import {
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { planningApi } from '../../api/planningApi';
-import { supabase } from '../../api/supabase';
 import { useRealtime } from '../../hooks/useRealtime';
-import { BarChart3, CheckCircle2, Clock, Users, Building2, AlertTriangle, ArrowUpRight } from 'lucide-react';
-import { format, isPast, parseISO } from 'date-fns';
+import { BarChart3, CheckCircle2, Clock, Users, Building2, AlertTriangle } from 'lucide-react';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import StatCard from '../../components/common/StatCard';
+import { showError } from '../../utils/notices';
+import { isOpenTask, summarizeTasks, TASK_STATUSES } from '../../utils/projectMetrics';
+import { useAuth } from '../../hooks/useAuth';
+import { StorageCheckCard } from '../../components/reports/StorageCheckCard';
 
-export const Reports = () => {
+const STATUS_COLORS = {
+  TODO: '#525252', IN_PROGRESS: '#a3a3a3', ON_HOLD: '#fcd34d', BLOCKED: '#f87171', UNDER_REVIEW: '#7dd3fc', COMPLETED: '#ffffff', CANCELLED: '#262626'
+};
+
+const Reports = () => {
+  const { isFounder } = useAuth();
   const [loading, setLoading] = useState(true);
   const [tasks, setTasks] = useState([]);
   const [users, setUsers] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [todayAssignments, setTodayAssignments] = useState([]);
+  const [memberships, setMemberships] = useState({});
 
   const fetchData = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setLoading(true);
-      const todayStr = format(new Date(), 'yyyy-MM-dd');
-      const [allTasks, allUsers, allDepts, todayPlan] = await Promise.all([
+      const [allTasks, allUsers, allDepts, memberMap] = await Promise.all([
         tasksApi.getTasks(),
-        usersApi.getUsers(),
+        usersApi.getUsers(isSilent),
         departmentsApi.getDepartments(),
-        planningApi.getDailyAllocations(todayStr)
+        departmentsApi.getAllDepartmentMemberships()
       ]);
 
-      setTasks(allTasks || []);
-      setUsers(allUsers || []);
-      setDepartments(allDepts || []);
-      setTodayAssignments(todayPlan.assignments || []);
+      setTasks(allTasks);
+      setUsers(allUsers);
+      setDepartments(allDepts);
+      setMemberships(memberMap);
     } catch (err) {
-      console.error('Error fetching analytics data:', err);
+      showError(err, 'The reports could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -57,38 +62,17 @@ export const Reports = () => {
 
   // Real-time synchronization for workforce analytics
   useRealtime(
-    ['tasks', 'daily_assignments', 'profiles', 'departments'],
-    () => fetchData(true),
-    { channelPrefix: 'reports_realtime' }
+    ['tasks', 'department_members', 'profiles', 'departments'],
+    () => fetchData(true)
   );
 
   // 1. Task Status Distribution (Memoized)
-  const { completedCount, inProgressCount, todoCount, completionRate, statusData } = useMemo(() => {
-    let completed = 0;
-    let inProgress = 0;
-    let todo = 0;
-
-    tasks.forEach(t => {
-      if (t.status === 'COMPLETED') completed++;
-      else if (t.status === 'IN_PROGRESS') inProgress++;
-      else if (t.status === 'TODO') todo++;
-    });
-
-    const rate = tasks.length > 0 ? Math.round((completed / tasks.length) * 100) : 0;
-    const data = [
-      { name: 'Completed', value: completed, color: '#ffffff' },
-      { name: 'In Progress', value: inProgress, color: '#a3a3a3' },
-      { name: 'Pending (Todo)', value: todo, color: '#404040' }
-    ];
-
-    return {
-      completedCount: completed,
-      inProgressCount: inProgress,
-      todoCount: todo,
-      completionRate: rate,
-      statusData: data
-    };
-  }, [tasks]);
+  const { summary, statusData } = useMemo(() => ({
+    summary: summarizeTasks(tasks),
+    statusData: TASK_STATUSES
+      .map(({ value, label }) => ({ name: label, value: tasks.filter((t) => t.status === value).length, color: STATUS_COLORS[value] }))
+      .filter(({ value }) => value > 0)
+  }), [tasks]);
 
   // 2. Tasks by Department (Memoized)
   const tasksByDepartment = useMemo(() => {
@@ -107,7 +91,7 @@ export const Reports = () => {
       tasks.forEach(t => {
         if (t.assigned_to === m.id) {
           if (t.status === 'COMPLETED') completed++;
-          else active++;
+          else if (isOpenTask(t)) active++;
         }
       });
       return {
@@ -121,40 +105,16 @@ export const Reports = () => {
     return list.sort((a, b) => b.total - a.total).slice(0, 12);
   }, [users, tasks]);
 
-  // 4. Daily Workforce Allocation (Today, Memoized)
-  const workforceByDept = useMemo(() => {
-    return departments.map(d => ({
-      name: d.name,
-      allocatedMembers: todayAssignments.filter(a => a.department_id === d.id).length
-    }));
-  }, [departments, todayAssignments]);
-
-  // 5. Department Breakdown Metrics Table Data (Memoized)
-  const departmentTableData = useMemo(() => {
-    return departments.map(d => {
-      const deptTasks = tasks.filter(t => t.department_id === d.id);
-      const completed = deptTasks.filter(t => t.status === 'COMPLETED').length;
-      const inProgress = deptTasks.filter(t => t.status === 'IN_PROGRESS').length;
-      const todo = deptTasks.filter(t => t.status === 'TODO').length;
-      const rate = deptTasks.length > 0 ? Math.round((completed / deptTasks.length) * 100) : 0;
-      const headcount = todayAssignments.filter(a => a.department_id === d.id).length;
-      const overdue = deptTasks.filter(
-        t => t.deadline && isPast(parseISO(t.deadline)) && t.status !== 'COMPLETED'
-      ).length;
-
-      return {
-        id: d.id,
-        name: d.name,
-        headcount,
-        totalTasks: deptTasks.length,
-        inProgress,
-        completed,
-        todo,
-        rate,
-        overdue
-      };
-    });
-  }, [departments, tasks, todayAssignments]);
+  // 4. People and progress of each department
+  const { departmentTableData, peopleInDepartments } = useMemo(() => {
+    const activeIn = (id) => (memberships[id] || []).filter((person) => person.is_active);
+    return {
+      departmentTableData: departments.map(({ id, name }) => ({
+        id, name, people: activeIn(id).length, ...summarizeTasks(tasks.filter((t) => t.department_id === id))
+      })),
+      peopleInDepartments: new Set(departments.flatMap(({ id }) => activeIn(id).map((person) => person.id))).size
+    };
+  }, [departments, tasks, memberships]);
 
   if (loading) {
     return <LoadingSpinner text="Computing workforce analytics..." size="large" />;
@@ -177,20 +137,20 @@ export const Reports = () => {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           title="Completion Rate"
-          value={`${completionRate}%`}
-          subtitle={`${completedCount} of ${tasks.length} tasks finished`}
+          value={`${summary.progress}%`}
+          subtitle={`${summary.completed} of ${summary.total} tasks finished`}
           icon={CheckCircle2}
         />
         <StatCard
           title="Active Work Items"
-          value={inProgressCount + todoCount}
-          subtitle="Currently ongoing"
+          value={summary.open}
+          subtitle="Not finished yet"
           icon={Clock}
         />
         <StatCard
-          title="Staffed Headcount"
-          value={todayAssignments.length}
-          subtitle="Assigned across departments"
+          title="People in Departments"
+          value={peopleInDepartments}
+          subtitle="In at least one department"
           icon={Users}
         />
         <StatCard
@@ -221,19 +181,19 @@ export const Reports = () => {
           </div>
         </div>
 
-        {/* Chart 2: Daily Workforce Allocation Today */}
+        {/* Chart 2: People by Department */}
         <div className="bg-neutral-950 p-6 rounded-2xl border border-neutral-800">
-          <h3 className="text-base font-bold text-white mb-1">Today's Workforce Allocation</h3>
-          <p className="text-xs text-neutral-400 mb-6">Headcount deployed per department for {format(new Date(), 'MMM d, yyyy')}</p>
+          <h3 className="text-base font-bold text-white mb-1">People by Department</h3>
+          <p className="text-xs text-neutral-400 mb-6">Active people in each department</p>
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={workforceByDept} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
+              <BarChart data={departmentTableData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
                 <XAxis dataKey="name" stroke="#525252" fontSize={11} angle={-25} textAnchor="end" />
                 <YAxis stroke="#525252" fontSize={11} allowDecimals={false} />
                 <Tooltip
                   contentStyle={{ backgroundColor: '#0a0a0a', borderColor: '#262626', borderRadius: '0.75rem', fontSize: '12px', color: '#ffffff' }}
                 />
-                <Bar dataKey="allocatedMembers" fill="#a3a3a3" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="people" fill="#a3a3a3" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -311,7 +271,7 @@ export const Reports = () => {
             <thead className="bg-neutral-900/90 text-neutral-300 font-semibold border-b border-neutral-800">
               <tr>
                 <th className="px-4 py-3">Department</th>
-                <th className="px-4 py-3 text-center">Staffed Today</th>
+                <th className="px-4 py-3 text-center">People</th>
                 <th className="px-4 py-3 text-center">Total Tasks</th>
                 <th className="px-4 py-3 text-center">In Progress</th>
                 <th className="px-4 py-3 text-center">Completed</th>
@@ -334,14 +294,14 @@ export const Reports = () => {
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-neutral-800 text-neutral-200 border border-neutral-700">
-                        {dept.headcount}
+                        {dept.people}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-center font-mono">
-                      {dept.totalTasks}
+                      {dept.total}
                     </td>
                     <td className="px-4 py-3 text-center">
-                      <span className="text-amber-400 font-medium font-mono">{dept.inProgress}</span>
+                      <span className="text-amber-400 font-medium font-mono">{dept.started}</span>
                     </td>
                     <td className="px-4 py-3 text-center">
                       <span className="text-emerald-400 font-medium font-mono">{dept.completed}</span>
@@ -351,11 +311,11 @@ export const Reports = () => {
                         <div className="flex-1 h-1.5 bg-neutral-800 rounded-full overflow-hidden">
                           <div
                             className="h-full bg-white rounded-full transition-all duration-300"
-                            style={{ width: `${dept.rate}%` }}
+                            style={{ width: `${dept.progress}%` }}
                           />
                         </div>
                         <span className="text-[11px] font-semibold text-neutral-300 w-8 text-right font-mono">
-                          {dept.rate}%
+                          {dept.progress}%
                         </span>
                       </div>
                     </td>
@@ -379,6 +339,8 @@ export const Reports = () => {
           </table>
         </div>
       </div>
+
+      {isFounder && <StorageCheckCard />}
     </div>
   );
 };

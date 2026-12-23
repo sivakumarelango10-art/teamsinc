@@ -1,4 +1,5 @@
 import React from 'react';
+import { Link } from 'react-router-dom';
 import {
   Trash2,
   Download,
@@ -15,6 +16,8 @@ import PollCard from '../collaboration/PollCard';
 import NoteCard from '../collaboration/NoteCard';
 import ProgressReportCard from '../collaboration/ProgressReportCard';
 import TaskTransferCard from '../collaboration/TaskTransferCard';
+import { linkMentions } from '../../utils/mentions';
+import { formatFileSize } from '../../utils/fileSize';
 
 const formatMessageTime = (isoString) => {
   if (!isoString) return '';
@@ -44,31 +47,54 @@ const formatMessageFullDate = (isoString) => {
   }
 };
 
-const formatFileSize = (bytes) => {
-  if (!bytes) return '0 KB';
-  const k = 1024;
-  const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-};
-
 const getRoleBadge = (role) => {
   if (role === 'FOUNDING_ADVISOR') {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold bg-purple-950/80 text-purple-200 px-1.5 py-0.2 rounded border border-purple-800">
+      <span className="inline-flex items-center gap-0.5 text-[9px] font-bold bg-purple-950/80 text-purple-200 px-1.5 py-0.5 rounded border border-purple-800">
         <Award className="w-2.5 h-2.5" /> Advisor
       </span>
     );
   }
   if (role === 'ADMIN') {
     return (
-      <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold bg-neutral-800 text-neutral-300 px-1.5 py-0.2 rounded border border-neutral-700">
+      <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold bg-neutral-800 text-neutral-300 px-1.5 py-0.5 rounded border border-neutral-700">
         <Shield className="w-2.5 h-2.5" /> Admin
       </span>
     );
   }
   return null;
 };
+
+/** Sender name and delete button, shared by every kind of message. */
+const MessageHeader = ({ msg, isSelf, canDelete, onDelete }) => {
+  if (isSelf && !canDelete) return null;
+  return (
+    <div className={`flex items-center gap-2 px-1 ${isSelf ? 'justify-end' : 'mb-0.5 justify-between'}`}>
+      {!isSelf && (
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Link to={`/profile/${msg.sender_id}`} className="truncate text-[11px] font-bold leading-tight text-purple-400 hover:underline">
+            {msg.sender_name}
+          </Link>
+          {getRoleBadge(msg.sender_role)}
+        </div>
+      )}
+      {canDelete && !msg.isOptimistic && (
+        // Always visible where there is no pointer to hover with.
+        <button
+          type="button"
+          onClick={() => onDelete(msg)}
+          className="cursor-pointer rounded p-1 text-neutral-500 transition hover:text-red-400 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
+          title="Delete message"
+          aria-label={`Delete message from ${isSelf ? 'you' : msg.sender_name}`}
+        >
+          <Trash2 className="h-3 w-3" />
+        </button>
+      )}
+    </div>
+  );
+};
+
+const NO_PEOPLE = [];
 
 const ChatMessageItemComponent = ({
   msg,
@@ -78,23 +104,13 @@ const ChatMessageItemComponent = ({
   onDelete,
   isNew = false,
   currentUserId,
-  currentUserName,
-  currentUserRole = 'MEMBER',
+  mentionedPeople = NO_PEOPLE,
   onOpenTask
 }) => {
-  // Parse potential metadata for collaboration cards
-  let metadata = msg.metadata;
-  if (typeof metadata === 'string') {
-    try {
-      metadata = JSON.parse(metadata);
-    } catch {}
-  }
-
-  const isPoll = metadata?.type === 'poll' || Boolean(metadata?.poll_id);
-  const isNote = metadata?.type === 'note' || metadata?.type === 'todo_list' || Boolean(metadata?.note_id);
-  const isProgressReport = metadata?.type === 'task_progress_report' || Boolean(metadata?.report_id);
-  const isTaskTransfer = metadata?.type === 'task_transfer' || metadata?.type === 'task_transfer_card' || Boolean(metadata?.transfer_id);
-  const isCollabCard = isPoll || isNote || isProgressReport || isTaskTransfer;
+  const { poll_id: pollId, question, note, report, transfer } = msg.metadata || {};
+  // Messages from before groups existed name only the poll; the card loads the rest.
+  const poll = msg.metadata?.poll || (pollId && { id: pollId, question });
+  const isCollabCard = Boolean(poll || note || report || transfer);
 
   // Check if message is a voice note / audio note
   const isAudioNote = Boolean(
@@ -109,16 +125,17 @@ const ChatMessageItemComponent = ({
     <div className={`flex items-end gap-2 group ${isSelf ? 'justify-end' : 'justify-start'} ${isNew ? 'animate-msg-enter' : ''}`}>
       {/* Compact Round Avatar for standard incoming messages */}
       {!isSelf && !isAudioNote && (
-        <Avatar
-          src={msg.sender_avatar_url}
-          name={msg.sender_name}
-          size="sm"
-          rounded="rounded-full"
-          showStatus={true}
-          status={isOnline ? 'online' : 'offline'}
-          statusSize="xs"
-          className="mb-0.5"
-        />
+        <Link to={`/profile/${msg.sender_id}`} className="mb-0.5 shrink-0 rounded-full" aria-label={`View ${msg.sender_name}'s profile`}>
+          <Avatar
+            src={msg.sender_avatar_url}
+            name={msg.sender_name}
+            size="sm"
+            rounded="rounded-full"
+            showStatus={true}
+            status={isOnline ? 'online' : 'offline'}
+            statusSize="xs"
+          />
+        </Link>
       )}
 
       {/* ─────────────────────────────────────────────────────────────────────────
@@ -126,78 +143,21 @@ const ChatMessageItemComponent = ({
           ───────────────────────────────────────────────────────────────────────── */}
       {isCollabCard ? (
         <div className={`max-w-[95%] sm:max-w-[420px] ${isSelf ? 'ml-auto' : 'mr-auto'}`}>
-          {!isSelf && (
-            <div className="flex items-center justify-between gap-2 mb-1 px-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-purple-400 leading-tight">
-                  {msg.sender_name}
-                </span>
-                {getRoleBadge(msg.sender_role)}
-              </div>
-              {canDelete && (
-                <button
-                  onClick={() => onDelete(msg.id)}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                  title="Delete message"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
 
-          {isSelf && canDelete && (
-            <div className="flex justify-end -mt-0.5 mb-0.5">
-              <button
-                onClick={() => onDelete(msg.id)}
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                title="Delete message"
-              >
-                <Trash2 className="w-2.5 h-2.5" />
-              </button>
-            </div>
-          )}
-
-          {isPoll && (
-            <PollCard
-              pollId={metadata.poll_id || metadata.poll?.id || metadata.pollId}
-              initialData={metadata.poll}
-              currentUserId={currentUserId}
-              currentUserName={currentUserName}
-              currentUserRole={currentUserRole}
-            />
-          )}
-
-          {isNote && (
-            <NoteCard
-              note={metadata.note || metadata}
-              currentUserId={currentUserId}
-              onOpenTask={onOpenTask}
-            />
-          )}
-
-          {isProgressReport && (
-            <ProgressReportCard
-              report={metadata.report || metadata}
-              onOpenTask={onOpenTask}
-            />
-          )}
-
-          {isTaskTransfer && (
-            <TaskTransferCard
-              transfer={metadata.transfer || metadata}
-              currentUserId={currentUserId}
-              currentUserRole={currentUserRole}
-              onOpenTask={onOpenTask}
-            />
-          )}
+          <div className="my-2">
+            {poll && <PollCard poll={poll} />}
+            {note && <NoteCard note={note} onOpenTask={onOpenTask} />}
+            {report && <ProgressReportCard report={report} onOpenTask={onOpenTask} />}
+            {transfer && <TaskTransferCard transfer={transfer} onOpenTask={onOpenTask} />}
+          </div>
 
           <div className="flex items-center justify-end gap-1 px-1 text-[10px] text-neutral-500">
             <span>{formatMessageTime(msg.created_at)}</span>
             {isSelf && (
               <WhatsAppCheck
                 isOptimistic={msg.isOptimistic}
-                status={msg.is_read ? 'read' : (msg.recipient_id ? 'sent' : 'read')}
+                status={msg.is_read ? 'read' : 'sent'}
               />
             )}
           </div>
@@ -206,42 +166,11 @@ const ChatMessageItemComponent = ({
         <div
           className={`rounded-2xl px-2.5 py-1.5 relative shadow-sm transition-all max-w-[90%] sm:max-w-[340px] ${
             isSelf
-              ? 'bg-neutral-900 border border-neutral-750 text-white rounded-br-xs ml-auto'
-              : 'bg-neutral-950 border border-neutral-800 text-neutral-100 rounded-bl-xs mr-auto'
+              ? 'bg-neutral-900 border border-neutral-750 text-white rounded-br-sm ml-auto'
+              : 'bg-neutral-950 border border-neutral-800 text-neutral-100 rounded-bl-sm mr-auto'
           }`}
         >
-          {/* Sender Header for incoming voice note */}
-          {!isSelf && (
-            <div className="flex items-center justify-between gap-2 mb-1 px-1">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-purple-400 leading-tight">
-                  {msg.sender_name}
-                </span>
-                {getRoleBadge(msg.sender_role)}
-              </div>
-              {canDelete && (
-                <button
-                  onClick={() => onDelete(msg.id)}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                  title="Delete message"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {isSelf && canDelete && (
-            <div className="flex justify-end -mt-0.5 mb-0.5">
-              <button
-                onClick={() => onDelete(msg.id)}
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                title="Delete message"
-              >
-                <Trash2 className="w-2.5 h-2.5" />
-              </button>
-            </div>
-          )}
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
 
           {/* Compact WhatsApp Voice Note Bar */}
           <VoiceNotePlayer
@@ -249,9 +178,10 @@ const ChatMessageItemComponent = ({
             isSelf={isSelf}
             senderAvatar={msg.sender_avatar_url}
             senderInitial={msg.sender_name?.charAt(0) || 'U'}
+            seconds={Number(msg.content?.match(/\((\d+)s\)/)?.[1]) || 0}
             timestamp={formatMessageTime(msg.created_at)}
             isOptimistic={msg.isOptimistic}
-            status={msg.is_read ? 'read' : (msg.recipient_id ? 'sent' : 'read')}
+            status={msg.is_read ? 'read' : 'sent'}
           />
         </div>
       ) : (
@@ -261,44 +191,11 @@ const ChatMessageItemComponent = ({
         <div
           className={`max-w-[85%] sm:max-w-[70%] rounded-2xl px-3 py-1.5 relative shadow-sm transition-all duration-150 ${
             isSelf
-              ? 'bg-neutral-900 border border-neutral-750 text-white rounded-br-xs'
-              : 'bg-neutral-950 border border-neutral-800 text-neutral-100 rounded-bl-xs'
+              ? 'bg-neutral-900 border border-neutral-750 text-white rounded-br-sm'
+              : `bg-neutral-950 border text-neutral-100 rounded-bl-sm ${msg.mentions?.includes(currentUserId) ? 'border-violet-500/70' : 'border-neutral-800'}`
           }`}
         >
-          {/* Sender Name for incoming messages */}
-          {!isSelf && (
-            <div className="flex items-center justify-between gap-2 mb-0.5">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[11px] font-bold text-purple-400 leading-tight">
-                  {msg.sender_name}
-                </span>
-                {getRoleBadge(msg.sender_role)}
-              </div>
-
-              {canDelete && (
-                <button
-                  onClick={() => onDelete(msg.id)}
-                  className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                  title="Delete message"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
-            </div>
-          )}
-
-          {/* Delete option for own messages on hover */}
-          {isSelf && canDelete && (
-            <div className="flex justify-end mb-0.5 -mt-0.5">
-              <button
-                onClick={() => onDelete(msg.id)}
-                className="opacity-0 group-hover:opacity-100 p-0.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
-                title="Delete message"
-              >
-                <Trash2 className="w-3 h-3" />
-              </button>
-            </div>
-          )}
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
 
           {/* Attachment Preview (Image, Video, or Document) */}
           {msg.file_url && (
@@ -310,7 +207,7 @@ const ChatMessageItemComponent = ({
                     alt={msg.file_name || 'Attached image'}
                     loading="lazy"
                     className="max-h-64 w-full object-cover cursor-pointer hover:opacity-95 transition"
-                    onClick={() => window.open(msg.file_url, '_blank')}
+                    onClick={() => window.open(msg.file_url, '_blank', 'noopener')}
                   />
                   <div className="p-1.5 bg-neutral-950 flex items-center justify-between text-[11px] text-neutral-400">
                     <span className="truncate max-w-[180px]">{msg.file_name}</span>
@@ -379,7 +276,7 @@ const ChatMessageItemComponent = ({
           {/* Text Message Content + Inline WhatsApp Timestamp */}
           {msg.content && msg.content !== 'Voice message' ? (
             <div className="text-[13px] text-neutral-100 leading-snug break-words">
-              <MarkdownRenderer content={msg.content} className="inline-block" />
+              <MarkdownRenderer content={linkMentions(msg.content, mentionedPeople)} className="inline-block" />
               <span
                 title={formatMessageFullDate(msg.created_at)}
                 className="inline-flex items-center gap-1 ml-2 float-right mt-0.5 text-[10px] text-neutral-400 select-none cursor-default"
@@ -388,7 +285,7 @@ const ChatMessageItemComponent = ({
                 {isSelf && (
                   <WhatsAppCheck
                     isOptimistic={msg.isOptimistic}
-                    status={msg.is_read ? 'read' : (msg.recipient_id ? 'sent' : 'read')}
+                    status={msg.is_read ? 'read' : 'sent'}
                   />
                 )}
               </span>
@@ -402,7 +299,7 @@ const ChatMessageItemComponent = ({
               {isSelf && (
                 <WhatsAppCheck
                   isOptimistic={msg.isOptimistic}
-                  status={msg.is_read ? 'read' : (msg.recipient_id ? 'sent' : 'read')}
+                  status={msg.is_read ? 'read' : 'sent'}
                 />
               )}
             </div>
@@ -413,5 +310,5 @@ const ChatMessageItemComponent = ({
   );
 };
 
-export const ChatMessageItem = React.memo(ChatMessageItemComponent);
+const ChatMessageItem = React.memo(ChatMessageItemComponent);
 export default ChatMessageItem;

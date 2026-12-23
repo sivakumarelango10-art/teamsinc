@@ -5,7 +5,7 @@ import React from 'react';
  * @param {string} status - 'pending' | 'sent' | 'delivered' | 'read'
  * @param {boolean} isOptimistic - if true, shows clock / sending state
  */
-export const WhatsAppCheck = ({ status = 'read', isOptimistic = false, className = '' }) => {
+const WhatsAppCheck = ({ status = 'read', isOptimistic = false, className = '' }) => {
   if (isOptimistic || status === 'pending') {
     return (
       <svg

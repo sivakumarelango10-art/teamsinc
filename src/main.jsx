@@ -19,7 +19,9 @@ if (typeof window !== 'undefined') {
         event.preventDefault();
         window.location.reload();
       }
-    } catch {}
+    } catch {
+      // Storage is blocked, so there are no markers.
+    }
   });
 
   // Clean stale reload markers after 30 seconds of stable session
@@ -30,7 +32,9 @@ if (typeof window !== 'undefined') {
           sessionStorage.removeItem(key);
         }
       });
-    } catch {}
+    } catch {
+      // Storage is blocked, so there are no markers.
+    }
   }, 30000);
 }
 

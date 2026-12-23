@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import UserTable from '../../components/users/UserTable';
 import UserForm from '../../components/users/UserForm';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { Users as UsersIcon, UserPlus, Search, Filter, AlertTriangle, RotateCw } from 'lucide-react';
 import { usePresence } from '../../context/PresenceContext';
 
-export const Users = () => {
-  const { user: currentUser, profile, role, isFounder, isAdmin } = useAuth();
+const Users = () => {
+  const { user: currentUser, profile, isFounder, isAdmin } = useAuth();
   const { isUserOnline, onlineCount } = usePresence();
 
   // Determine administrative permission strictly from trusted context
@@ -35,8 +35,7 @@ export const Users = () => {
     try {
       if (!isSilent) setLoading(true);
       setError(null);
-      const list = await usersApi.getUsers();
-      setUsers(list || []);
+      setUsers(await usersApi.getUsers(isSilent));
     } catch (err) {
       console.error('Failed to load users:', err);
       setError(err.message || 'Failed to fetch team members. Please check connection and try again.');
@@ -52,8 +51,7 @@ export const Users = () => {
   // Real-time synchronization on profiles table
   useRealtime(
     'profiles',
-    () => loadUsers(true),
-    { channelPrefix: 'users_list', broadcastChannel: 'teamsync_bc_profiles' }
+    () => loadUsers(true)
   );
 
   const handleRoleChange = async (userId, newRole) => {
@@ -68,10 +66,8 @@ export const Users = () => {
 
     try {
       const target = prevUsers.find(u => u.id === userId);
-      await usersApi.changeUserRole(userId, newRole);
+      await usersApi.updateUser(userId, { role: newRole });
 
-      broadcastRealtimeEvent('teamsync_role_changes', { type: 'ROLE_CHANGED', email: target?.email, role: newRole });
-      broadcastRealtimeEvent('teamsync_bc_profiles', { userId, role: newRole });
 
       setFeedback({
         type: 'success',
@@ -98,7 +94,6 @@ export const Users = () => {
         await usersApi.createUser(formData);
         setFeedback({ type: 'success', text: `Created new user ${formData.full_name}` });
       }
-      broadcastRealtimeEvent('teamsync_bc_profiles');
       await loadUsers(true);
       setEditingUser(null);
       setIsFormOpen(false);
@@ -118,12 +113,11 @@ export const Users = () => {
     setUsers(curr => curr.map(u => (u.id === targetUser.id ? { ...u, is_active: nextStatus } : u)));
 
     try {
-      await usersApi.toggleUserStatus(targetUser.id, nextStatus);
+      await usersApi.updateUser(targetUser.id, { is_active: nextStatus });
       setFeedback({
         type: 'success',
         text: `User ${targetUser.full_name} is now ${nextStatus ? 'active' : 'inactive'}.`
       });
-      broadcastRealtimeEvent('teamsync_bc_profiles');
       loadUsers(true);
     } catch (err) {
       setUsers(prevUsers);
@@ -142,7 +136,6 @@ export const Users = () => {
       setActionLoading(true);
       await usersApi.deleteUser(target.id);
       setFeedback({ type: 'success', text: `User ${target.full_name} has been removed.` });
-      broadcastRealtimeEvent('teamsync_bc_profiles');
       loadUsers(true);
     } catch (err) {
       setUsers(prevUsers);

@@ -1,266 +1,168 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Camera, CheckCircle2, RefreshCw, X } from 'lucide-react';
-import { supabase } from '../../api/supabase';
+import { createPortal } from 'react-dom';
+import { Camera, CheckCircle2, Loader2, RotateCcw, X } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
+import { useDialog } from '../../hooks/useDialog';
+import { describeError } from '../../utils/notices';
 
-export const AttendanceCaptureModal = ({ isOpen, session, onClose, onSubmitted }) => {
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const streamRef = useRef(null);
-  const previewUrlRef = useRef(null);
-  const [cameraReady, setCameraReady] = useState(false);
-  const [cameraError, setCameraError] = useState('');
-  const [capturedBlob, setCapturedBlob] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState('');
-  const [submitting, setSubmitting] = useState(false);
+const MAX_WIDTH = 1280;
+const PRIMARY = 'flex flex-1 items-center justify-center gap-2 rounded-xl bg-white py-3 text-sm font-bold text-black transition hover:bg-neutral-200 disabled:opacity-50';
+const SECONDARY = 'flex flex-1 items-center justify-center gap-2 rounded-xl border border-neutral-700 py-3 text-sm font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50';
+const ASK_ADMIN = 'If it still does not work, ask an Admin to mark you present.';
+
+const describeCameraError = ({ name }) => {
+  if (name === 'NotAllowedError') return `Camera access is blocked. Allow the camera for this site in your browser settings, then try again. ${ASK_ADMIN}`;
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found on this device. Use your phone, or ask an Admin to mark you present.';
+  if (name === 'NotReadableError') return `Another app is using the camera. Close it, then try again. ${ASK_ADMIN}`;
+  return `The camera could not be opened. ${ASK_ADMIN}`;
+};
+
+/** The current camera picture as a JPEG file. */
+const takePicture = (video) => new Promise((resolve, reject) => {
+  const scale = Math.min(1, MAX_WIDTH / video.videoWidth);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(video.videoWidth * scale);
+  canvas.height = Math.round(video.videoHeight * scale);
+  canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+  canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('The photo could not be taken. Please try again.'))), 'image/jpeg', 0.82);
+});
+
+/** Consent, live camera, review, "Mark attendance". The camera runs only while its picture is shown. */
+export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked }) => {
+  const [step, setStep] = useState('consent'); // consent | camera | review | done
+  const [isReady, setIsReady] = useState(false);
+  const [photo, setPhoto] = useState(null); // { blob, url }
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-    if (videoRef.current) videoRef.current.srcObject = null;
-    setCameraReady(false);
-  };
-
-  const releasePreview = () => {
-    if (previewUrlRef.current) {
-      URL.revokeObjectURL(previewUrlRef.current);
-      previewUrlRef.current = null;
-    }
-    setPreviewUrl('');
-  };
+  const videoRef = useRef(null);
+  const close = () => { if (!saving) onClose(); };
+  const dialogRef = useDialog(true, close);
 
   useEffect(() => {
-    if (!isOpen) {
-      stopCamera();
-      releasePreview();
-      setCapturedBlob(null);
-      setCameraError('');
-      setError('');
-      setSuccess(false);
+    if (step !== 'camera') return undefined;
+    let isCancelled = false;
+    let stream;
+    const stop = () => stream?.getTracks().forEach((track) => track.stop());
+
+    const open = async () => {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser has no camera access.');
+        stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: 'user', width: { ideal: MAX_WIDTH }, height: { ideal: 960 } } });
+        if (isCancelled) return stop();
+        stream.getVideoTracks()[0].addEventListener('ended', () => {
+          setIsReady(false);
+          setError('The camera was disconnected. Try again.');
+        });
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+        if (!isCancelled) setIsReady(true);
+      } catch (err) {
+        stop();
+        if (isCancelled) return undefined;
+        console.warn('Attendance camera:', err);
+        setError(describeCameraError(err));
+      }
       return undefined;
-    }
-
-    let cancelled = false;
-    const startCamera = async () => {
-      setCameraError('');
-      setCameraReady(false);
-      try {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('Camera access requires a supported browser and a secure HTTPS connection.');
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: {
-            facingMode: { ideal: 'user' },
-            width: { ideal: 1280, max: 1920 },
-            height: { ideal: 720, max: 1080 }
-          }
-        });
-        if (cancelled) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setCameraReady(true);
-        }
-      } catch (err) {
-        if (!cancelled) {
-          setCameraError(
-            err.name === 'NotAllowedError'
-              ? 'Camera permission was denied. Allow camera access in your browser settings and try again.'
-              : err.name === 'NotFoundError'
-                ? 'No camera was found on this device.'
-                : err.message || 'Unable to open your camera.'
-          );
-        }
-      }
     };
-
-    startCamera();
+    open();
     return () => {
-      cancelled = true;
-      stopCamera();
+      isCancelled = true;
+      stop();
+      setIsReady(false);
     };
-  }, [isOpen]);
+  }, [step]);
 
-  useEffect(() => () => releasePreview(), []);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
-  if (!isOpen || !session) return null;
-
-  const capturePhoto = () => {
-    const video = videoRef.current;
-    const canvas = canvasRef.current;
-    if (!video || !canvas || !cameraReady || !video.videoWidth || !video.videoHeight) {
-      setError('The camera is not ready yet. Please wait and try again.');
-      return;
-    }
-
-    const maxWidth = 1280;
-    const scale = Math.min(1, maxWidth / video.videoWidth);
-    canvas.width = Math.round(video.videoWidth * scale);
-    canvas.height = Math.round(video.videoHeight * scale);
-    const context = canvas.getContext('2d');
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-    canvas.toBlob((blob) => {
-      if (!blob) {
-        setError('The photo could not be captured. Please try again.');
-        return;
-      }
-      if (blob.size > 2 * 1024 * 1024) {
-        setError('The captured photo is larger than 2 MB. Please retake it in better lighting.');
-        return;
-      }
-      stopCamera();
-      releasePreview();
-      const url = URL.createObjectURL(blob);
-      previewUrlRef.current = url;
-      setPreviewUrl(url);
-      setCapturedBlob(blob);
-      setError('');
-    }, 'image/jpeg', 0.82);
-  };
-
-  const retakePhoto = async () => {
-    releasePreview();
-    setCapturedBlob(null);
+  const openCamera = () => {
     setError('');
-    if (!streamRef.current) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: 'user' }, width: { ideal: 1280 }, height: { ideal: 720 } }
-        });
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          await videoRef.current.play();
-          setCameraReady(true);
-        }
-      } catch (err) {
-        setCameraError(err.message || 'Unable to reopen the camera.');
-      }
-    }
+    setPhoto(null);
+    setStep('camera');
   };
-
-  const submit = async () => {
-    if (!capturedBlob || !session?.id) return;
-    setSubmitting(true);
-    setError('');
-    let uploadedPath = null;
+  // Going through "consent" for a moment restarts the camera effect.
+  const retryCamera = () => {
+    setStep('consent');
+    setTimeout(openCamera);
+  };
+  const capture = async () => {
     try {
-      if (!supabase) throw new Error('Secure photo storage is not configured.');
-      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-      if (sessionError) throw sessionError;
-      const authUserId = sessionData?.session?.user?.id;
-      if (!authUserId) throw new Error('Your sign-in session expired. Sign in again before submitting attendance.');
-
-      const randomName = typeof crypto !== 'undefined' && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
-      uploadedPath = `${authUserId}/${session.meetingId}/${session.id}/${randomName}.jpg`;
-
-      const { error: uploadError } = await supabase.storage
-        .from('weekly-attendance-photos')
-        .upload(uploadedPath, capturedBlob, {
-          cacheControl: '0',
-          upsert: false,
-          contentType: 'image/jpeg'
-        });
-      if (uploadError) throw uploadError;
-
-      await attendanceApi.submitLiveAttendance(session.id, uploadedPath);
-      setSuccess(true);
-      stopCamera();
-      await onSubmitted?.();
+      const blob = await takePicture(videoRef.current);
+      setPhoto({ blob, url: URL.createObjectURL(blob) });
+      setStep('review');
     } catch (err) {
-      if (uploadedPath && supabase) {
-        await supabase.storage.from('weekly-attendance-photos').remove([uploadedPath]).catch(() => {});
-      }
-      setError(err.message || 'Attendance photo could not be submitted. Please retry while the attendance window is open.');
+      setError(err.message);
+    }
+  };
+  const submit = async () => {
+    setSaving(true);
+    setError('');
+    try {
+      await attendanceApi.submitPhoto(session, photo.blob);
+      setStep('done');
+      onMarked();
+    } catch (err) {
+      setError(describeError(err, 'Your attendance could not be saved.'));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-4" role="presentation">
-      <div className="w-full max-w-lg rounded-2xl border border-neutral-700 bg-neutral-950 shadow-2xl overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="attendance-capture-title">
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-neutral-800">
-          <div>
-            <h2 id="attendance-capture-title" className="text-sm font-bold text-white">Mark your attendance</h2>
-            <p className="text-[11px] text-neutral-400 mt-0.5">{session.meetingTitle || 'Weekly meeting'} · photo submission</p>
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 animate-fadeIn sm:items-center sm:p-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="attendance-title" tabIndex={-1} className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
+        <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-4">
+          <div className="min-w-0">
+            <h2 id="attendance-title" className="text-lg font-bold text-white">{step === 'done' ? 'You are marked present' : 'Mark your attendance'}</h2>
+            <p className="truncate text-xs text-neutral-400">{session.meetingTitle}{step !== 'done' && `, ${timeLeft} left`}</p>
           </div>
-          <button type="button" onClick={onClose} className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800" aria-label="Close camera">
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+          <button type="button" onClick={close} aria-label="Close" className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-900 hover:text-white"><X className="h-5 w-5" /></button>
+        </header>
 
-        <div className="p-4 sm:p-5 space-y-4">
-          {success ? (
-            <div className="py-8 text-center space-y-3">
-              <CheckCircle2 className="w-12 h-12 mx-auto text-emerald-400" />
-              <h3 className="text-base font-bold text-white">Attendance submitted</h3>
-              <p className="text-xs text-neutral-400">Your photo was securely saved and your attendance is recorded as Present.</p>
-              <button type="button" onClick={onClose} className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold">Done</button>
-            </div>
-          ) : (
+        <div className="space-y-4 px-5 pb-5">
+          {step === 'consent' && (
             <>
-              <div className="relative rounded-xl overflow-hidden bg-neutral-900 border border-neutral-800 aspect-video flex items-center justify-center">
-                {previewUrl ? (
-                  <img src={previewUrl} alt="Captured attendance photo preview" className="w-full h-full object-contain" />
-                ) : (
-                  <video ref={videoRef} muted playsInline autoPlay className="w-full h-full object-cover" />
-                )}
-                {!previewUrl && !cameraReady && !cameraError && (
-                  <div className="absolute inset-0 flex items-center justify-center text-xs text-neutral-400">Opening camera…</div>
-                )}
-                <canvas ref={canvasRef} className="hidden" />
-              </div>
-
-              <p className="text-[11px] text-neutral-400">
-                Your camera is used only after you open this window. Click Capture Photo when you are ready. No video is recorded.
+              <p className="text-sm leading-relaxed text-neutral-300">
+                Your camera opens and you take one photo of your face. The Founder can see it next to your name and the time.
+                It is stored privately and deleted together with the meeting. No video or sound is recorded.
               </p>
+              <button type="button" data-autofocus onClick={openCamera} className={`w-full ${PRIMARY}`}><Camera className="h-4 w-4" /> Agree and open camera</button>
+              <p className="text-xs text-neutral-500">Prefer no photo? Ask an Admin to mark you present.</p>
+            </>
+          )}
 
-              {cameraError && (
-                <div className="p-3 rounded-xl border border-rose-800 bg-rose-950/30 text-xs text-rose-200">{cameraError}</div>
-              )}
+          {(step === 'camera' || step === 'review') && (
+            <div className="relative aspect-[4/3] overflow-hidden rounded-2xl border-2 border-neutral-600 bg-black">
+              {step === 'review'
+                ? <img src={photo.url} alt="Your photo" className="h-full w-full object-cover" />
+                : <video ref={videoRef} muted playsInline aria-label="Live camera preview" className="h-full w-full -scale-x-100 object-cover" />}
+              {step === 'camera' && !isReady && !error && <p className="absolute inset-0 flex items-center justify-center text-sm text-neutral-300">Opening the camera...</p>}
+            </div>
+          )}
 
-              {error && (
-                <div className="p-3 rounded-xl border border-rose-800 bg-rose-950/30 flex items-start gap-2 text-xs text-rose-200">
-                  <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" /><span>{error}</span>
-                </div>
-              )}
+          {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
 
-              <div className="flex flex-col sm:flex-row gap-2">
-                {!previewUrl ? (
-                  <button type="button" onClick={capturePhoto} disabled={!cameraReady} className="flex-1 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-bold flex items-center justify-center gap-2">
-                    <Camera className="w-4 h-4" /> Capture Photo
-                  </button>
-                ) : (
-                  <>
-                    <button type="button" onClick={retakePhoto} disabled={submitting} className="flex-1 py-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-2">
-                      <RefreshCw className="w-4 h-4" /> Retake
-                    </button>
-                    <button type="button" onClick={submit} disabled={submitting || !capturedBlob} className="flex-1 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold">
-                      {submitting ? 'Submitting securely…' : 'Confirm & Submit'}
-                    </button>
-                  </>
-                )}
-              </div>
+          {step === 'camera' && (
+            <div className="flex">
+              {error && !isReady
+                ? <button type="button" onClick={retryCamera} className={PRIMARY}><RotateCcw className="h-4 w-4" /> Try again</button>
+                : <button type="button" onClick={capture} disabled={!isReady} className={PRIMARY}><Camera className="h-4 w-4" /> Take photo</button>}
+            </div>
+          )}
+          {step === 'review' && (
+            <div className="flex gap-3">
+              <button type="button" onClick={openCamera} disabled={saving} className={SECONDARY}>Retake</button>
+              <button type="button" onClick={submit} disabled={saving} className={PRIMARY}>{saving && <Loader2 className="h-4 w-4 animate-spin" />} Mark attendance</button>
+            </div>
+          )}
+          {step === 'done' && (
+            <>
+              <p className="flex items-center gap-2 text-sm text-emerald-300"><CheckCircle2 className="h-5 w-5" /> Your photo was saved.</p>
+              <button type="button" onClick={onClose} className={`w-full ${PRIMARY}`}>Done</button>
             </>
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
-
-export default AttendanceCaptureModal;

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Crown, Loader2, LogOut, Pencil, ShieldCheck, UserMinus, UserPlus, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Crown, Loader2, LogOut, Pencil, ShieldCheck, Trash2, UserMinus, UserPlus, X } from 'lucide-react';
 import { groupChatApi, getGroupPermissions, validateGroupDetails } from '../../api/groupChatApi';
 import { useDialog } from '../../hooks/useDialog';
 import { usePresence } from '../../context/PresenceContext';
@@ -13,10 +14,15 @@ const ROLE_BADGES = {
   OWNER: { label: 'Owner', className: 'border-amber-800 bg-amber-950/60 text-amber-300' },
   ADMIN: { label: 'Group admin', className: 'border-violet-800 bg-violet-950/60 text-violet-300' }
 };
+const SETTINGS = [
+  { key: 'who_can_edit', label: 'Edit group details' },
+  { key: 'who_can_send', label: 'Send messages' },
+  { key: 'who_can_add', label: 'Add people' }
+];
 const quietButton = 'rounded-xl border border-neutral-800 px-4 py-2 text-xs font-semibold text-neutral-300 hover:bg-neutral-900 disabled:opacity-50';
 const primaryButton = 'inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black hover:bg-neutral-200 disabled:opacity-50';
 
-export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], membersVersion, onChanged, onLeft }) => {
+const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], membersVersion, onChanged, onClosed }) => {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [mode, setMode] = useState('view'); // 'view' | 'edit' | 'add'
@@ -30,7 +36,7 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
   const dialogRef = useDialog(isOpen, () => { if (!busy) onClose(); });
 
   const groupId = group?.id;
-  const permissions = getGroupPermissions(group?.my_role);
+  const permissions = getGroupPermissions(group);
 
   const loadMembers = useCallback(async () => {
     if (!groupId) return;
@@ -55,8 +61,10 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
 
   useEffect(() => { if (isOpen) loadMembers(); }, [isOpen, loadMembers, membersVersion]);
 
-  // Losing admin rights while a form is open must close the form.
-  useEffect(() => { if (!permissions.canManage) setMode('view'); }, [permissions.canManage]);
+  // Losing the right to do something while its form is open must close the form.
+  useEffect(() => {
+    if ((mode === 'edit' && !permissions.canEdit) || (mode === 'add' && !permissions.canAdd)) setMode('view');
+  }, [mode, permissions.canEdit, permissions.canAdd]);
 
   const addable = useMemo(() => {
     const present = new Set(members.map((m) => m.user_id));
@@ -95,14 +103,15 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
     }, 'Group details saved.');
   };
 
-  const leave = async () => {
+  // Leaving and deleting both end with this group gone from the person's chats.
+  const closeGroup = async (action) => {
     setBusy(true);
     setError('');
     try {
-      await groupChatApi.leaveGroup(groupId);
-      onLeft(group);
+      await action(groupId);
+      onClosed();
     } catch (err) {
-      setError(err.message || 'You could not leave the group. Please try again.');
+      setError(err.message || 'That did not work. Please try again.');
       setConfirming(null);
     } finally {
       setBusy(false);
@@ -142,7 +151,7 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
               <div className="min-w-0 flex-1">
                 <h3 className="break-words text-base font-bold text-white">{group.name}</h3>
                 <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-neutral-400">{group.description || 'No description yet.'}</p>
-                {permissions.canManage && (
+                {permissions.canEdit && (
                   <button type="button" onClick={startEdit} className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-violet-300 hover:text-violet-200"><Pencil className="h-3.5 w-3.5" /> Edit details</button>
                 )}
               </div>
@@ -152,7 +161,7 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
           <section className="space-y-2">
             <div className="flex items-center justify-between">
               <h3 className="text-xs font-bold text-neutral-200">Participants ({group.member_count})</h3>
-              {permissions.canManage && mode !== 'add' && (
+              {permissions.canAdd && mode !== 'add' && (
                 <button type="button" onClick={() => { setSelectedIds([]); setError(''); setMode('add'); }} className="inline-flex items-center gap-1.5 text-xs font-semibold text-violet-300 hover:text-violet-200"><UserPlus className="h-3.5 w-3.5" /> Add people</button>
               )}
             </div>
@@ -181,13 +190,15 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
                   const online = isUserOnline(member.user_id) || isUserOnline(person.email);
                   return (
                     <li key={member.id} className="flex items-center gap-3 rounded-xl p-2 hover:bg-neutral-900/60">
-                      <Avatar src={person.avatar_url} name={name} size="md" rounded="rounded-full" showStatus status={online ? 'online' : 'offline'} />
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-xs font-semibold text-white">{name}{isMe && <span className="font-normal text-neutral-500"> (you)</span>}</p>
-                        {badge
-                          ? <span className={`mt-0.5 inline-block rounded-full border px-1.5 text-[10px] font-semibold ${badge.className}`}>{badge.label}</span>
-                          : <p className="truncate text-[11px] text-neutral-500">{person.email}</p>}
-                      </div>
+                      <Link to={`/profile/${member.user_id}`} className="flex min-w-0 flex-1 items-center gap-3 rounded-lg" title={`View ${name}'s profile`}>
+                        <Avatar src={person.avatar_url} name={name} size="md" rounded="rounded-full" showStatus status={online ? 'online' : 'offline'} />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-xs font-semibold text-white">{name}{isMe && <span className="font-normal text-neutral-500"> (you)</span>}</span>
+                          {badge
+                            ? <span className={`mt-0.5 inline-block rounded-full border px-1.5 text-[10px] font-semibold ${badge.className}`}>{badge.label}</span>
+                            : <span className="block truncate text-[11px] text-neutral-500">{person.email}</span>}
+                        </span>
+                      </Link>
                       {!isMe && permissions.canChangeRoles && (
                         <>
                           <button type="button" disabled={busy} onClick={() => setRole(member, member.role === 'ADMIN' ? 'MEMBER' : 'ADMIN', member.role === 'ADMIN' ? `${name} is no longer a group admin.` : `${name} is now a group admin.`)} title={member.role === 'ADMIN' ? 'Remove as group admin' : 'Make group admin'} aria-label={member.role === 'ADMIN' ? `Remove ${name} as group admin` : `Make ${name} a group admin`} className={`rounded-lg p-1.5 hover:bg-neutral-800 ${member.role === 'ADMIN' ? 'text-violet-300' : 'text-neutral-500 hover:text-violet-300'}`}><ShieldCheck className="h-4 w-4" /></button>
@@ -203,6 +214,26 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
               </ul>
             )}
           </section>
+
+          {permissions.canManage && (
+            <section className="space-y-2">
+              <h3 className="text-xs font-bold text-neutral-200">Group permissions</h3>
+              {SETTINGS.map(({ key, label }) => (
+                <label key={key} className="flex items-center justify-between gap-3 rounded-xl border border-neutral-800 px-3 py-2 text-xs text-neutral-300">
+                  {label}
+                  <select
+                    value={group[key]}
+                    disabled={busy}
+                    onChange={(event) => run(() => groupChatApi.updateSettings(groupId, { ...group, [key]: event.target.value }), 'Group permissions saved.')}
+                    className="rounded-lg border border-neutral-700 bg-neutral-900 px-2 py-1.5 text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    <option value="EVERYONE">Everyone</option>
+                    <option value="ADMINS">Only admins</option>
+                  </select>
+                </label>
+              ))}
+            </section>
+          )}
         </div>
 
         <footer className="border-t border-neutral-800 p-4">
@@ -215,20 +246,38 @@ export const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = 
               </div>
             </div>
           ) : (
+            <div className="flex flex-col gap-2 sm:flex-row">
             <button
               type="button"
               disabled={busy}
               onClick={() => setConfirming({
                 text: group.my_role === 'OWNER' && group.member_count > 1
                   ? 'Leave this group? Ownership passes to the longest-standing group admin, or participant if there is none.'
-                  : 'Leave this group? You will lose access to its messages.',
+                  : group.member_count > 1
+                    ? 'Leave this group? You will lose access to its messages.'
+                    : 'Leave this group? You are the last participant, so the group and its messages will be deleted.',
                 label: 'Leave group',
-                run: leave
+                run: () => closeGroup(groupChatApi.leaveGroup)
               })}
               className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-900/60 px-4 py-2.5 text-xs font-bold text-red-300 hover:bg-red-950/30"
             >
               <LogOut className="h-4 w-4" /> Leave group
             </button>
+            {permissions.canDelete && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setConfirming({
+                  text: `Delete "${group.name}" for everyone? Its messages, files, polls and call history will be permanently deleted.`,
+                  label: 'Delete group',
+                  run: () => closeGroup(groupChatApi.deleteGroup)
+                })}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-4 w-4" /> Delete group
+              </button>
+            )}
+            </div>
           )}
         </footer>
       </aside>

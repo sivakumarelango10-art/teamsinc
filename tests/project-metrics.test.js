@@ -1,9 +1,8 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildPortfolio, buildTimeline, getProjectHealth, getWorkload, isPastDue, selectProjects, selectTasks, shiftDay, summarizeTasks, toCsv
+  buildPortfolio, buildTimeline, getProjectHealth, getWorkload, isInDayPlan, isPastDue, planProjectCopy, selectProjects, selectTasks, shiftDay, summarizeTasks, toCsv
 } from '../src/utils/projectMetrics.js';
-import { projectsApi } from '../src/api/projectsApi.js';
 
 const NOW = new Date('2026-06-15T12:00:00');
 const task = (over) => ({ id: 't', project_id: 'p1', status: 'TODO', deadline: '2026-06-20', assigned_to: 'u1', title: 'Task', priority: 'LOW', ...over });
@@ -18,8 +17,29 @@ describe('Project metrics', () => {
 
   it('leaves cancelled tasks out of progress', () => {
     const rows = [task({ status: 'COMPLETED', deadline: '2026-01-01' }), task({ status: 'CANCELLED' }), task({ deadline: '2026-06-01' })];
-    assert.deepEqual(summarizeTasks(rows, NOW), { total: 2, completed: 1, open: 1, overdue: 1, progress: 50 });
+    assert.deepEqual(summarizeTasks(rows, NOW), { total: 2, completed: 1, open: 1, todo: 1, started: 0, overdue: 1, progress: 50 });
     assert.equal(summarizeTasks([], NOW).progress, 0);
+  });
+
+  it('counts every open task as either to do or started', () => {
+    const rows = ['TODO', 'IN_PROGRESS', 'ON_HOLD', 'BLOCKED', 'UNDER_REVIEW', 'COMPLETED'].map((status) => task({ status }));
+    const { total, completed, todo, started } = summarizeTasks(rows, NOW);
+    assert.deepEqual([todo, started, completed], [1, 4, 1]);
+    assert.equal(todo + started + completed, total);
+  });
+
+  it('puts tasks into the plan of their day, and unfinished late or undated ones into today', () => {
+    const today = '2026-06-15';
+    const isPlanned = (over, day) => isInDayPlan(task(over), day, NOW);
+    assert.equal(isPlanned({ deadline: '2026-06-16' }, '2026-06-16'), true, 'given for tomorrow, shown for tomorrow');
+    assert.equal(isPlanned({ deadline: '2026-06-16' }, today), false);
+    assert.equal(isPlanned({ deadline: today, status: 'COMPLETED' }, today), true);
+    assert.equal(isPlanned({ deadline: today, status: 'CANCELLED' }, today), false);
+    assert.equal(isPlanned({ deadline: '2026-06-10', status: 'BLOCKED' }, today), true, 'late work stays visible');
+    assert.equal(isPlanned({ deadline: '2026-06-10', status: 'COMPLETED' }, today), false);
+    assert.equal(isPlanned({ deadline: null }, today), true);
+    assert.equal(isPlanned({ deadline: null }, '2026-06-16'), false);
+    assert.equal(isPlanned({ deadline: null, status: 'COMPLETED' }, today), false);
   });
 
   it('explains project health', () => {
@@ -71,22 +91,19 @@ describe('Project metrics', () => {
 });
 
 describe('Duplicating a project', () => {
-  it('copies open work, resets it and moves its dates', async () => {
-    const store = new Map();
-    globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
-    const source = await projectsApi.createProject({ name: 'Launch', status: 'ACTIVE', priority: 'HIGH', owner_id: 'u1', start_date: '2026-01-01', due_date: '2026-01-31' });
-    await projectsApi.createProjectTask(source.id, { title: 'Done work', status: 'COMPLETED', deadline: '2026-01-11', assigned_to: 'u2', assigned_by: 'u1', priority: 'LOW' });
-    await projectsApi.createProjectTask(source.id, { title: 'Dropped', status: 'CANCELLED', deadline: '2026-01-11', assigned_to: 'u2', assigned_by: 'u1', priority: 'LOW' });
-    await projectsApi.createProjectMilestone(source.id, { title: 'Checkpoint', status: 'COMPLETED', due_date: '2026-01-21', created_by: 'u1' });
-
-    const copy = await projectsApi.duplicateProject(source, 'u1');
-    const days = (from, to) => Math.round((new Date(to) - new Date(from)) / 86400000);
-    assert.notEqual(copy.id, source.id);
-    assert.equal(copy.status, 'PLANNING');
-    assert.equal(days(copy.start_date, copy.due_date), 30);
-    const tasks = await projectsApi.getProjectTasks(copy.id);
-    assert.deepEqual(tasks.map((t) => [t.title, t.status, days(copy.start_date, t.deadline)]), [['Done work', 'TODO', 10]]);
-    assert.deepEqual((await projectsApi.getProjectMilestones(copy.id)).map((m) => m.status), ['PENDING']);
-    assert.equal((await projectsApi.getProjectTasks(source.id)).length, 2, 'the original is untouched');
+  it('copies open work, resets it and moves its dates', () => {
+    const copy = planProjectCopy({
+      project: project({ name: 'Launch', start_date: '2026-01-01', due_date: '2026-01-31' }),
+      tasks: [task({ title: 'Done work', status: 'COMPLETED', deadline: '2026-01-11', assigned_to: 'u2' }), task({ title: 'Dropped', status: 'CANCELLED' })],
+      milestones: [{ title: 'Checkpoint', status: 'COMPLETED', due_date: '2026-01-21' }],
+      ownerId: 'u1',
+      now: NOW
+    });
+    assert.deepEqual(
+      [copy.project.name, copy.project.status, copy.project.start_date, copy.project.due_date, copy.project.owner_id],
+      ['Launch (copy)', 'PLANNING', '2026-06-15', '2026-07-15', 'u1']
+    );
+    assert.deepEqual(copy.tasks.map((t) => [t.title, t.status, t.deadline, t.assigned_to, t.assigned_by]), [['Done work', 'TODO', '2026-06-25', 'u2', 'u1']]);
+    assert.deepEqual(copy.milestones.map((m) => [m.status, m.due_date, m.created_by]), [['PENDING', '2026-07-05', 'u1']]);
   });
 });

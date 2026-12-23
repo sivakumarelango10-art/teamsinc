@@ -1,8 +1,10 @@
 import React from 'react';
 import { Calendar, Building2, Edit2, Trash2, CheckCircle } from 'lucide-react';
 import { TaskStatusBadge, TaskPriorityBadge } from './TaskStatusBadge';
-import { format, parseISO, isPast } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import Avatar from '../common/Avatar';
+import { isOverdueTask } from '../../utils/projectMetrics';
+import PersonLink from '../common/PersonLink';
 
 const TaskCardComponent = ({
   task,
@@ -13,7 +15,7 @@ const TaskCardComponent = ({
   onDelete,
   onClick
 }) => {
-  const isOverdue = Boolean(task.deadline && task.status !== 'COMPLETED' && isPast(parseISO(task.deadline)));
+  const isOverdue = isOverdueTask(task);
 
   return (
     <div
@@ -76,8 +78,8 @@ const TaskCardComponent = ({
 
       <div className="pt-3 border-t border-neutral-850 mt-2 space-y-3">
         {/* Assignee & Deadline */}
-        <div className="flex items-center justify-between text-xs text-neutral-400">
-          <div className="flex items-center gap-1.5" title={`Assigned to: ${task.assignee?.full_name || 'Unassigned'}`}>
+        <div className="flex items-center justify-between gap-2 text-xs text-neutral-400">
+          <PersonLink person={task.assignee} className="flex min-w-0 items-center gap-1.5" title={`Assigned to: ${task.assignee?.full_name || 'Unassigned'}`}>
             <Avatar
               src={task.assignee?.avatar_url}
               name={task.assignee?.full_name}
@@ -87,10 +89,10 @@ const TaskCardComponent = ({
             <span className="truncate max-w-[120px] text-neutral-300 font-medium">
               {task.assignee?.full_name || 'Unassigned'}
             </span>
-          </div>
+          </PersonLink>
 
           {task.deadline ? (
-            <div className={`flex items-center gap-1 ${isOverdue ? 'text-neutral-300 font-semibold' : 'text-neutral-400'}`}>
+            <div className={`flex shrink-0 items-center gap-1 ${isOverdue ? 'text-neutral-300 font-semibold' : 'text-neutral-400'}`}>
               <Calendar className="w-3.5 h-3.5 text-neutral-500" />
               <span>{format(parseISO(task.deadline), 'MMM d')}</span>
               {isOverdue && <span className="text-[10px] ml-0.5 text-neutral-400">(Overdue)</span>}
@@ -101,11 +103,11 @@ const TaskCardComponent = ({
         </div>
 
         {/* Status Badge or Status Controller */}
-        <div className="flex items-center justify-between pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <TaskStatusBadge status={task.status} />
 
           {canUpdateStatus && onStatusChange && (
-            <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
               {task.status !== 'TODO' && (
                 <button
                   onClick={(e) => {
@@ -148,5 +150,5 @@ const TaskCardComponent = ({
   );
 };
 
-export const TaskCard = React.memo(TaskCardComponent);
+const TaskCard = React.memo(TaskCardComponent);
 export default TaskCard;

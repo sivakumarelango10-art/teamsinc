@@ -2,7 +2,7 @@ import { query } from '../db.js';
 import { dispatchWebhookEvent } from './webhookService.js';
 
 // Status Lifecycle Valid State Transitions
-export const ALLOWED_STATUS_TRANSITIONS = {
+const ALLOWED_STATUS_TRANSITIONS = {
   OPEN: ['TRIAGED', 'IN_PROGRESS', 'BLOCKED', 'REJECTED'],
   TRIAGED: ['IN_PROGRESS', 'BLOCKED', 'REJECTED'],
   IN_PROGRESS: ['BLOCKED', 'RESOLVED', 'REJECTED'],
@@ -12,7 +12,7 @@ export const ALLOWED_STATUS_TRANSITIONS = {
   REJECTED: ['OPEN']
 };
 
-export const DEFAULT_PRIORITIES_BY_TYPE = {
+const DEFAULT_PRIORITIES_BY_TYPE = {
   BUG: 'MEDIUM',
   ISSUE: 'MEDIUM',
   FEATURE: 'LOW',
@@ -66,7 +66,7 @@ function formatTicketResponse(row) {
 }
 
 /**
- * 1. Create a TeamSync Ticket with Idempotency Protection
+ * Create a TeamSync Ticket with Idempotency Protection
  */
 export async function createTicket(data, idempotencyKey = null) {
   const source = data.source || 'TEAMSYNC';
@@ -254,7 +254,7 @@ export async function createTicket(data, idempotencyKey = null) {
 }
 
 /**
- * 2. Get Single Ticket by TicketNumber or ID or ExternalRef
+ * Get Single Ticket by TicketNumber or ID or ExternalRef
  */
 export async function getTicketByNumber(identifier) {
   const sql = `
@@ -387,7 +387,7 @@ async function getTicketForUpdate(identifier) {
 }
 
 /**
- * 3. List and Filter Tickets with Pagination and Full-Text Search
+ * List and Filter Tickets with Pagination and Full-Text Search
  */
 export async function listTickets({
   type,
@@ -493,7 +493,7 @@ export async function listTickets({
     LEFT JOIN public.profiles p ON t.assigned_to = p.id
     ${whereClause}
     ORDER BY t.created_at DESC
-    LIMIT $${paramIdx++} OFFSET $${paramIdx++};
+    LIMIT $${paramIdx} OFFSET $${paramIdx + 1};
   `;
 
   const dataParams = [...params, limitNum, offset];
@@ -513,7 +513,7 @@ export async function listTickets({
 }
 
 /**
- * 4. Update Ticket Status with Lifecycle State Machine Enforcement
+ * Update Ticket Status with Lifecycle State Machine Enforcement
  */
 export async function updateTicketStatus(ticketNumber, newStatus, { performedBy = null, performedByName = 'Team Member' } = {}) {
   // Use lightweight fetch for pre-update validation (avoids N+1: no comments/activities/attachments)
@@ -606,7 +606,7 @@ export async function updateTicketStatus(ticketNumber, newStatus, { performedBy 
 }
 
 /**
- * 5. Assign Ticket to Team Member
+ * Assign Ticket to Team Member
  */
 export async function assignTicket(ticketNumber, assigneeProfileId, { performedBy = null, performedByName = 'Team Member' } = {}) {
   // Use lightweight fetch for pre-update validation (avoids N+1)
@@ -675,7 +675,7 @@ export async function assignTicket(ticketNumber, assigneeProfileId, { performedB
 }
 
 /**
- * 6. Update Ticket Priority
+ * Update Ticket Priority
  */
 export async function updateTicketPriority(ticketNumber, newPriority, { performedBy = null, performedByName = 'Team Member' } = {}) {
   // Use lightweight fetch for pre-update validation (avoids N+1)
@@ -730,7 +730,7 @@ export async function updateTicketPriority(ticketNumber, newPriority, { performe
 }
 
 /**
- * 7. Add Comment to Ticket
+ * Add Comment to Ticket
  */
 export async function addTicketComment(ticketNumber, { comment, authorId = null, authorName = 'Team Member', authorRole = null, authorEmail = null, origin = null }) {
   // Use lightweight fetch for pre-update validation (avoids N+1; comments fetched after insert if needed)
@@ -789,118 +789,7 @@ export async function addTicketComment(ticketNumber, { comment, authorId = null,
 }
 
 /**
- * 8. Add Attachment to Ticket
- */
-export async function addTicketAttachment(ticketNumber, { fileName, fileUrl, fileType = 'application/octet-stream', fileSize = 0, uploadedBy = null, uploadedByName = 'Team Member' }) {
-  const currentTicket = await getTicketByNumber(ticketNumber);
-  if (!currentTicket) {
-    const err = new Error(`Ticket "${ticketNumber}" not found.`);
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const insertRes = await query(`
-    INSERT INTO public.ticket_attachments (
-      ticket_id, file_name, file_url, file_type, file_size, uploaded_by
-    ) VALUES ($1, $2, $3, $4, $5, $6)
-    RETURNING *;
-  `, [currentTicket.id, fileName, fileUrl, fileType, fileSize, uploadedBy]);
-
-  await query(`
-    INSERT INTO public.ticket_activities (
-      ticket_id, action, from_value, to_value, performed_by, performed_by_name
-    ) VALUES ($1, 'ATTACHMENT_ADDED', NULL, $2, $3, $4);
-  `, [currentTicket.id, fileName, uploadedBy, uploadedByName]);
-
-  return insertRes.rows[0];
-}
-
-/**
- * 9. Update Ticket Labels
- */
-export async function updateTicketLabels(ticketNumber, labels, { performedBy = null, performedByName = 'Team Member' } = {}) {
-  const currentTicket = await getTicketByNumber(ticketNumber);
-  if (!currentTicket) {
-    const err = new Error(`Ticket "${ticketNumber}" not found.`);
-    err.statusCode = 404;
-    throw err;
-  }
-
-  const cleanLabels = Array.from(new Set(labels.map(l => String(l).trim().toLowerCase()).filter(Boolean)));
-
-  await query(`
-    UPDATE public.tickets
-    SET labels = $1::jsonb,
-        updated_at = now()
-    WHERE id = $2;
-  `, [JSON.stringify(cleanLabels), currentTicket.id]);
-
-  await query(`
-    INSERT INTO public.ticket_activities (
-      ticket_id, action, from_value, to_value, performed_by, performed_by_name
-    ) VALUES ($1, 'LABELS_UPDATED', $2, $3, $4, $5);
-  `, [
-    currentTicket.id,
-    currentTicket.labels.join(', ') || 'none',
-    cleanLabels.join(', ') || 'none',
-    performedBy,
-    performedByName
-  ]);
-
-  return await getTicketByNumber(currentTicket.id);
-}
-
-/**
- * 11. Delete a Ticket (Founder / Admin only — hard delete)
- * Cascades to ticket_comments, ticket_activities, ticket_attachments (FK ON DELETE CASCADE).
- */
-export async function deleteTicket(ticketNumber, { performedBy = null, performedByName = 'Admin' } = {}) {
-  const currentTicket = await getTicketByNumber(ticketNumber);
-  if (!currentTicket) {
-    const err = new Error(`Ticket "${ticketNumber}" not found.`);
-    err.statusCode = 404;
-    throw err;
-  }
-
-  // Record deletion activity before cascade-deleting (best-effort)
-  try {
-    await query(`
-      INSERT INTO public.ticket_activities (
-        ticket_id, action, from_value, to_value, performed_by, performed_by_name
-      ) VALUES ($1, 'DELETED', $2, NULL, $3, $4);
-    `, [currentTicket.id, currentTicket.status, performedBy, performedByName]);
-  } catch (_) {
-    // Non-fatal — the delete proceeds regardless
-  }
-
-  // Hard delete — FK ON DELETE CASCADE removes comments, activities, attachments
-  await query(`DELETE FROM public.tickets WHERE id = $1;`, [currentTicket.id]);
-
-  // Best-effort webhook notification
-  try {
-    await dispatchWebhookEvent('TICKET_DELETED', {
-      ticket: {
-        id: currentTicket.id,
-        ticketNumber: currentTicket.ticketNumber,
-        externalReferenceId: currentTicket.externalReferenceId,
-        sourceReferenceId: currentTicket.sourceReferenceId,
-        status: currentTicket.status,
-        type: currentTicket.type,
-        title: currentTicket.title
-      },
-      deletedBy: performedByName,
-      deletedAt: new Date().toISOString()
-    });
-  } catch (_) {
-    // Non-fatal — webhook failure does not roll back delete
-  }
-
-  return { deleted: true, ticketNumber: currentTicket.ticketNumber, id: currentTicket.id };
-}
-
-
-/**
- * 10. Real Database Live Statistics Aggregation
+ * Real Database Live Statistics Aggregation
  */
 export async function getTicketStats() {
   const sql = `
@@ -946,18 +835,3 @@ export async function getTicketStats() {
     }
   };
 }
-
-export default {
-  createTicket,
-  getTicketByNumber,
-  listTickets,
-  updateTicketStatus,
-  assignTicket,
-  updateTicketPriority,
-  addTicketComment,
-  addTicketAttachment,
-  updateTicketLabels,
-  getTicketStats,
-  deleteTicket,
-  ALLOWED_STATUS_TRANSITIONS
-};

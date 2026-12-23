@@ -1,8 +1,9 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
+import { useDialog } from '../../hooks/useDialog';
 import { AlertCircle, X } from 'lucide-react';
 
-export const ConfirmModal = ({
+const ConfirmModal = ({
   isOpen,
   title = 'Are you sure?',
   message = 'This action cannot be undone.',
@@ -12,6 +13,7 @@ export const ConfirmModal = ({
   onCancel,
   loading = false
 }) => {
+  const dialogRef = useDialog(isOpen, () => { if (!loading) onCancel(); });
   if (!isOpen) return null;
 
   return createPortal(
@@ -21,8 +23,10 @@ export const ConfirmModal = ({
         if (e.target === e.currentTarget && !loading) onCancel();
       }}
     >
-      <div className="w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl p-6 relative modal-enter">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} className="outline-none w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl p-6 relative modal-enter">
         <button
+          type="button"
+          aria-label="Close"
           onClick={onCancel}
           disabled={loading}
           className="absolute top-4 right-4 text-neutral-400 hover:text-white transition"
@@ -42,6 +46,8 @@ export const ConfirmModal = ({
 
         <div className="mt-6 flex items-center justify-end space-x-3">
           <button
+            type="button"
+            data-autofocus
             onClick={onCancel}
             disabled={loading}
             className="px-4 py-2 text-xs font-semibold text-neutral-300 bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl transition cursor-pointer"
@@ -49,6 +55,7 @@ export const ConfirmModal = ({
             {cancelText}
           </button>
           <button
+            type="button"
             onClick={onConfirm}
             disabled={loading}
             className="px-4 py-2 text-xs font-bold text-black bg-white hover:bg-neutral-200 rounded-xl transition shadow-sm cursor-pointer"

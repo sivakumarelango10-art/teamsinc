@@ -27,10 +27,8 @@ class RateLimiter {
 
   middleware() {
     return (req, res, next) => {
-      const clientKey = req.headers['x-api-key'] ||
-                        req.headers['x-forwarded-for'] ||
-                        req.socket?.remoteAddress ||
-                        'unknown-client';
+      // Headers are caller-supplied, except this one on Vercel, whose proxy always overwrites it.
+      const clientKey = (process.env.VERCEL && req.headers['x-real-ip']) || req.socket.remoteAddress;
 
       const now = Date.now();
       let timestamps = this.requests.get(clientKey) || [];
@@ -60,15 +58,9 @@ class RateLimiter {
       next();
     };
   }
-
-  reset() {
-    this.requests.clear();
-  }
 }
 
 export const integrationRateLimiter = new RateLimiter({
   windowMs: 60 * 1000,
   maxRequests: 60
 });
-
-export default integrationRateLimiter;

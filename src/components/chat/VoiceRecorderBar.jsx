@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { Trash2, Send, Pause, Play, AlertCircle, Loader2 } from 'lucide-react';
+import { getRecorderOptions, isRecordingSupported, toRecordingFile } from '../../utils/mediaRecording';
 
 const formatTimer = (seconds) => {
   const m = Math.floor(seconds / 60);
@@ -7,12 +8,11 @@ const formatTimer = (seconds) => {
   return `${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
 };
 
-export const VoiceRecorderBar = ({ onSend, onCancel }) => {
+const VoiceRecorderBar = ({ onSend, onCancel }) => {
   const [recordingTime, setRecordingTime] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
   const [previewAudioUrl, setPreviewAudioUrl] = useState(null);
   const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
-  const [previewCurrentTime, setPreviewCurrentTime] = useState(0);
   const [audioLevels, setAudioLevels] = useState(new Array(16).fill(15));
   const [isInitializing, setIsInitializing] = useState(true);
   const [permissionError, setPermissionError] = useState('');
@@ -27,38 +27,18 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
   const timerIntervalRef = useRef(null);
   const previewAudioRef = useRef(null);
   const recordingDurationRef = useRef(0);
-  const recordedBlobRef = useRef(null);
 
-  // Clean up all audio tracks and contexts
-  const cleanupStream = () => {
-    if (animFrameRef.current) {
-      cancelAnimationFrame(animFrameRef.current);
-      animFrameRef.current = null;
-    }
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach(track => {
-        try {
-          track.stop();
-        } catch {}
-      });
-      streamRef.current = null;
-    }
-    if (audioContextRef.current && audioContextRef.current.state !== 'closed') {
-      try {
-        audioContextRef.current.close();
-      } catch {}
-      audioContextRef.current = null;
-    }
-    if (previewAudioUrl) {
-      try {
-        URL.revokeObjectURL(previewAudioUrl);
-      } catch {}
-    }
-  };
+  /** Turns the microphone, the timer and the level meter off. */
+  const stopStream = useCallback(() => {
+    cancelAnimationFrame(animFrameRef.current);
+    clearInterval(timerIntervalRef.current);
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+    audioContextRef.current?.close();
+    audioContextRef.current = null;
+  }, []);
+
+  useEffect(() => () => { if (previewAudioUrl) URL.revokeObjectURL(previewAudioUrl); }, [previewAudioUrl]);
 
   // Start recording on mount
   useEffect(() => {
@@ -68,7 +48,7 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
       setIsInitializing(true);
       setPermissionError('');
 
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      if (!isRecordingSupported()) {
         setPermissionError('Audio recording is not supported in this browser.');
         setIsInitializing(false);
         return;
@@ -135,17 +115,7 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
           console.warn('Web Audio visualizer notice:', ctxErr);
         }
 
-        // Determine best supported mime type
-        let mimeType = 'audio/webm';
-        if (MediaRecorder.isTypeSupported('audio/webm;codecs=opus')) {
-          mimeType = 'audio/webm;codecs=opus';
-        } else if (MediaRecorder.isTypeSupported('audio/mp4')) {
-          mimeType = 'audio/mp4';
-        } else if (MediaRecorder.isTypeSupported('audio/ogg;codecs=opus')) {
-          mimeType = 'audio/ogg;codecs=opus';
-        }
-
-        const mediaRecorder = new MediaRecorder(stream, { mimeType });
+        const mediaRecorder = new MediaRecorder(stream, getRecorderOptions('audio'));
         mediaRecorderRef.current = mediaRecorder;
         audioChunksRef.current = [];
 
@@ -184,13 +154,13 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
 
     return () => {
       isCancelled = true;
-      cleanupStream();
+      stopStream();
     };
-  }, []);
+  }, [stopStream]);
 
   // Discard recording
   const handleDiscard = () => {
-    cleanupStream();
+    stopStream();
     onCancel();
   };
 
@@ -213,7 +183,6 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
       if (audioChunksRef.current.length > 0) {
         const mimeType = mediaRecorderRef.current.mimeType || 'audio/webm';
         const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        recordedBlobRef.current = blob;
         const previewUrl = URL.createObjectURL(blob);
         setPreviewAudioUrl(previewUrl);
       }
@@ -226,10 +195,7 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
         previewAudioRef.current.pause();
         setIsPreviewPlaying(false);
       }
-      if (previewAudioUrl) {
-        URL.revokeObjectURL(previewAudioUrl);
-        setPreviewAudioUrl(null);
-      }
+      setPreviewAudioUrl(null);
       timerIntervalRef.current = setInterval(() => {
         setRecordingTime(prev => {
           const next = prev + 1;
@@ -255,46 +221,28 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
   };
 
   // Finalize and send recording
-  const handleSend = async () => {
+  const handleSend = () => {
     if (isSubmitting) return;
     setIsSubmitting(true);
 
     const recorder = mediaRecorderRef.current;
     const finalDuration = Math.max(1, recordingDurationRef.current);
 
-    // Stop recording and assemble file
-    const sendBlobAndFinish = (blob) => {
-      cleanupStream();
-      const extension = blob.type.includes('mp4') ? 'mp4' : 'webm';
-      const audioFile = new File([blob], `voice_${Date.now()}.${extension}`, {
-        type: blob.type || 'audio/webm'
-      });
-      onSend(audioFile, finalDuration);
+    const finish = () => {
+      stopStream();
+      if (audioChunksRef.current.length === 0) {
+        onCancel();
+        return;
+      }
+      onSend(toRecordingFile(audioChunksRef.current, recorder?.mimeType, `voice_note_${Date.now()}`), finalDuration);
     };
 
     if (recorder && recorder.state !== 'inactive') {
-      recorder.onstop = () => {
-        const mimeType = recorder.mimeType || 'audio/webm';
-        const blob = new Blob(audioChunksRef.current, { type: mimeType });
-        sendBlobAndFinish(blob);
-      };
-      try {
-        recorder.stop();
-      } catch (err) {
-        console.warn('Recorder stop error:', err);
-        if (audioChunksRef.current.length > 0) {
-          const blob = new Blob(audioChunksRef.current, { type: 'audio/webm' });
-          sendBlobAndFinish(blob);
-        } else {
-          cleanupStream();
-          onCancel();
-        }
-      }
-    } else if (recordedBlobRef.current) {
-      sendBlobAndFinish(recordedBlobRef.current);
+      // The last piece of audio arrives just before "stop".
+      recorder.onstop = finish;
+      recorder.stop();
     } else {
-      cleanupStream();
-      onCancel();
+      finish();
     }
   };
 
@@ -347,15 +295,7 @@ export const VoiceRecorderBar = ({ onSend, onCancel }) => {
               <audio
                 ref={previewAudioRef}
                 src={previewAudioUrl}
-                onTimeUpdate={() => {
-                  if (previewAudioRef.current) {
-                    setPreviewCurrentTime(previewAudioRef.current.currentTime);
-                  }
-                }}
-                onEnded={() => {
-                  setIsPreviewPlaying(false);
-                  setPreviewCurrentTime(0);
-                }}
+                onEnded={() => setIsPreviewPlaying(false)}
               />
               <button
                 type="button"

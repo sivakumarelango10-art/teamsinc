@@ -44,7 +44,9 @@ export function lazyWithRetry(componentImport, componentName = 'chunk') {
       if (typeof window !== 'undefined' && window.sessionStorage) {
         try {
           sessionStorage.removeItem(reloadKey);
-        } catch {}
+        } catch {
+      // Storage is blocked, so there are no markers.
+    }
       }
 
       return module;
@@ -77,6 +79,3 @@ export function lazyWithRetry(componentImport, componentName = 'chunk') {
     }
   });
 }
-
-export default lazyWithRetry;
-

@@ -11,8 +11,8 @@ const DISMISSED_PROMPT_KEY = 'teamsync_push_prompt_dismissed';
 
 // ─── Device Identity ───────────────────────────────────────────────────────────
 // A stable per-browser-profile ID so a user on 3 devices gets 3 subscriptions.
-export function getOrCreateDeviceId() {
-  let deviceId = null;
+function getOrCreateDeviceId() {
+  let deviceId;
   try {
     deviceId = localStorage.getItem(DEVICE_ID_KEY);
     if (!deviceId) {
@@ -102,7 +102,9 @@ export async function saveSubscriptionToDatabase(subscription, userId) {
     // Cache the endpoint locally so we know if subscription changed
     try {
       localStorage.setItem(SUBSCRIPTION_KEY, subJson.endpoint);
-    } catch {}
+    } catch {
+      // Storage is blocked.
+    }
 
     console.info('[Push] Subscription saved/updated for device:', deviceId);
     return true;
@@ -117,12 +119,10 @@ export async function unsubscribeFromPush(userId) {
   if (!('serviceWorker' in navigator)) return;
 
   try {
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
-
-    if (subscription) {
-      await subscription.unsubscribe();
-    }
+    // Not "ready": that never settles when no service worker is installed, and signing out waits for this.
+    const registration = await navigator.serviceWorker.getRegistration();
+    const subscription = await registration?.pushManager.getSubscription();
+    await subscription?.unsubscribe();
   } catch (err) {
     console.warn('[Push] Error unsubscribing:', err.message || err);
   }
@@ -130,18 +130,15 @@ export async function unsubscribeFromPush(userId) {
   // Remove from database
   if (supabase && userId) {
     const deviceId = getOrCreateDeviceId();
-    try {
-      await supabase
-        .from('push_subscriptions')
-        .delete()
-        .eq('user_id', userId)
-        .eq('device_id', deviceId);
-    } catch {}
+    const { error } = await supabase.from('push_subscriptions').delete().eq('user_id', userId).eq('device_id', deviceId);
+    if (error) console.warn('[Push] The device could not be removed:', error.message);
   }
 
   try {
     localStorage.removeItem(SUBSCRIPTION_KEY);
-  } catch {}
+  } catch {
+    // Storage is blocked.
+  }
 
   console.info('[Push] Unsubscribed from push notifications.');
 }
@@ -168,7 +165,9 @@ export async function refreshSubscriptionIfNeeded(vapidPublicKey, userId) {
     let cachedEndpoint = null;
     try {
       cachedEndpoint = localStorage.getItem(SUBSCRIPTION_KEY);
-    } catch {}
+    } catch {
+      // Storage is blocked.
+    }
 
     if (!cachedEndpoint || cachedEndpoint !== currentSub.endpoint) {
       // Endpoint differs — re-save
@@ -191,7 +190,9 @@ export function hasUserDismissedPrompt() {
 export function markPromptDismissed() {
   try {
     localStorage.setItem(DISMISSED_PROMPT_KEY, 'true');
-  } catch {}
+  } catch {
+    // Storage is blocked.
+  }
 }
 
 export function getPermissionState() {

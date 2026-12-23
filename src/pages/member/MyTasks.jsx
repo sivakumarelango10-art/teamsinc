@@ -1,16 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { tasksApi } from '../../api/tasksApi';
-import { supabase } from '../../api/supabase';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import TaskCard from '../../components/tasks/TaskCard';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
 import { CheckSquare, Search } from 'lucide-react';
+import { showError } from '../../utils/notices';
 
-export const MyTasks = () => {
-  const { user, profile } = useAuth();
+const MyTasks = () => {
+  const { profile } = useAuth();
 
   const [tasks, setTasks] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,21 +18,16 @@ export const MyTasks = () => {
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedTask, setSelectedTask] = useState(null);
 
-  const memberId = profile?.id || user?.id;
-  const memberEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
-
   const loadTasks = useCallback(async (isSilent = false) => {
-    if (!memberId) return;
     try {
       if (!isSilent) setLoading(true);
-      const userTasks = await tasksApi.getTasks({ assigned_to: memberId, user_email: memberEmail });
-      setTasks(userTasks || []);
+      setTasks(await tasksApi.getTasks({ assigned_to: profile.id }));
     } catch (err) {
-      console.error('Failed to load my tasks:', err);
+      showError(err, 'Your tasks could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [memberId, memberEmail]);
+  }, [profile.id]);
 
   useEffect(() => {
     loadTasks(false);
@@ -41,8 +36,7 @@ export const MyTasks = () => {
   // Real-time synchronization on tasks table
   useRealtime(
     ['tasks'],
-    () => loadTasks(true),
-    { channelPrefix: 'my_tasks', broadcastChannel: 'teamsync_bc_tasks' }
+    () => loadTasks(true)
   );
 
   const handleStatusChange = async (taskId, newStatus) => {
@@ -52,11 +46,10 @@ export const MyTasks = () => {
 
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      broadcastRealtimeEvent('teamsync_bc_tasks', { taskId, newStatus });
       loadTasks(true);
     } catch (err) {
       setTasks(prevTasks);
-      alert(err.message || 'Failed to update status');
+      showError(err, 'The status could not be changed.');
     }
   };
 
@@ -137,16 +130,7 @@ export const MyTasks = () => {
         </div>
       )}
 
-      {selectedTask && (
-        <TaskDetailsModal
-          task={selectedTask}
-          isOpen={Boolean(selectedTask)}
-          onClose={() => setSelectedTask(null)}
-          currentUserId={memberId}
-          currentUserRole={profile?.role || 'MEMBER'}
-          onTaskUpdated={() => loadTasks(true)}
-        />
-      )}
+      {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>
   );
 };

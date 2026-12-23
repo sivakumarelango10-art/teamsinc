@@ -1,111 +1,29 @@
 import crypto from 'node:crypto';
-import fs from 'fs';
 import { query } from '../db.js';
+import { getServerEnv } from '../env.js';
 
-let mockWebhookTransport = null;
+const readSetting = (...keys) => keys.map((key) => getServerEnv(key).trim().replace(/^["']|["']$/g, '')).find(Boolean) || null;
 
-export function setWebhookTransportHook(fn) {
-  mockWebhookTransport = fn;
-}
-
-export function resetWebhookTransportHook() {
-  mockWebhookTransport = null;
-}
-
-export function getConfiguredWebhookConfig() {
-  let url = (process.env.TEAMSYNC_WEBHOOK_URL || process.env.WEBHOOK_URL)
-    ? (process.env.TEAMSYNC_WEBHOOK_URL || process.env.WEBHOOK_URL).trim().replace(/^["']|["']$/g, '')
-    : null;
-  let secret = process.env.TEAMSYNC_WEBHOOK_SECRET
-    ? process.env.TEAMSYNC_WEBHOOK_SECRET.trim().replace(/^["']|["']$/g, '')
-    : null;
-
-  if ((!url || !secret) && fs.existsSync('.env')) {
-    const content = fs.readFileSync('.env', 'utf-8');
-    for (const line of content.split('\n')) {
-      const trimmed = line.trim();
-      if ((trimmed.startsWith('TEAMSYNC_WEBHOOK_URL=') || trimmed.startsWith('WEBHOOK_URL=')) && !url) {
-        url = trimmed.split('=')[1]?.replace(/^["']|["']$/g, '');
-      } else if (trimmed.startsWith('TEAMSYNC_WEBHOOK_SECRET=') && !secret) {
-        secret = trimmed.replace(/^TEAMSYNC_WEBHOOK_SECRET=/, '').replace(/^["']|["']$/g, '');
-      }
-    }
-  }
-
-  if (!url) {
-    // Webhook dispatch optional
-  }
-  if (!secret) {
-    // Secret optional
-  }
-
+function getConfiguredWebhookConfig() {
   return {
-    url: url || null,
-    secret: secret || null
+    url: readSetting('TEAMSYNC_WEBHOOK_URL', 'WEBHOOK_URL'),
+    secret: readSetting('TEAMSYNC_WEBHOOK_SECRET')
   };
 }
 
 /**
  * Compute raw HMAC-SHA256 hex signature against canonical message: `${timestamp}.${payloadString}`
  */
-export function computeRawHexSignature(payloadString, secret, timestamp) {
+function computeRawHexSignature(payloadString, secret, timestamp) {
   const hmac = crypto.createHmac('sha256', secret);
   hmac.update(`${timestamp}.${payloadString}`);
   return hmac.digest('hex');
 }
 
 /**
- * Generate HMAC-SHA256 signature string for webhook payload (supports t=...,v1=... format)
- */
-export function generateWebhookSignature(payloadString, secret, timestamp) {
-  const hex = computeRawHexSignature(payloadString, secret, timestamp);
-  return `t=${timestamp},v1=${hex}`;
-}
-
-/**
- * Verify HMAC-SHA256 signature against payload
- * Supports:
- *  1. `t=...,v1=...`
- *  2. `v1=...` (with external timestamp)
- *  3. `<hex>` (with external timestamp)
- */
-export function verifyWebhookSignature(payloadString, signatureHeader, secret, externalTimestamp = null) {
-  try {
-    if (!signatureHeader || typeof signatureHeader !== 'string') return false;
-
-    let timestamp = externalTimestamp;
-    let expectedSig = signatureHeader.trim();
-
-    if (signatureHeader.includes('t=') && signatureHeader.includes('v1=')) {
-      const parts = signatureHeader.split(',');
-      const timestampPart = parts.find(p => p.startsWith('t='));
-      const sigPart = parts.find(p => p.startsWith('v1='));
-      if (timestampPart && sigPart) {
-        timestamp = timestampPart.substring(2).trim();
-        expectedSig = sigPart.substring(3).trim();
-      }
-    } else if (signatureHeader.startsWith('v1=')) {
-      expectedSig = signatureHeader.substring(3).trim();
-    }
-
-    if (!timestamp) return false;
-
-    const calculatedSig = computeRawHexSignature(payloadString, secret, timestamp);
-
-    const expectedBuf = Buffer.from(expectedSig, 'hex');
-    const calculatedBuf = Buffer.from(calculatedSig, 'hex');
-
-    if (expectedBuf.length !== calculatedBuf.length || expectedBuf.length === 0) return false;
-    return crypto.timingSafeEqual(expectedBuf, calculatedBuf);
-  } catch {
-    return false;
-  }
-}
-
-/**
  * SSRF Protection: Check if URL targets internal / cloud metadata hosts
  */
-export function isBlockedDestination(urlStr) {
+function isBlockedDestination(urlStr) {
   try {
     const parsed = new URL(urlStr);
     const host = parsed.hostname.toLowerCase();
@@ -139,7 +57,7 @@ export function isBlockedDestination(urlStr) {
  * Calculate exponential backoff next retry delay in milliseconds
  * Attempt 1: 1 min, Attempt 2: 5 min, Attempt 3: 30 min, Attempt 4: 2 hours
  */
-export function calculateBackoffMs(attempt) {
+function calculateBackoffMs(attempt) {
   const delays = [
     60 * 1000,          // 1 min
     5 * 60 * 1000,      // 5 mins
@@ -234,7 +152,7 @@ export async function dispatchWebhookEvent(eventType, payload, customEventId = n
 /**
  * Execute actual HTTP delivery with retry scheduling
  */
-export async function deliverWebhook({ deliveryId, eventId, eventType, url, payloadString, signature, timestamp, attempt }) {
+async function deliverWebhook({ deliveryId, eventId, eventType, url, payloadString, signature, timestamp, attempt }) {
   // SSRF Check
   if (isBlockedDestination(url)) {
     const errorMsg = `SSRF blocked: Malicious or internal destination URL "${url}" is not allowed.`;
@@ -265,23 +183,12 @@ export async function deliverWebhook({ deliveryId, eventId, eventType, url, payl
   };
 
   try {
-    let response;
-
-    if (mockWebhookTransport) {
-      response = await mockWebhookTransport(url, {
-        method: 'POST',
-        headers,
-        body: payloadString,
-        signal: controller.signal
-      });
-    } else {
-      response = await fetch(url, {
-        method: 'POST',
-        headers,
-        body: payloadString,
-        signal: controller.signal
-      });
-    }
+    const response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: payloadString,
+      signal: controller.signal
+    });
 
     clearTimeout(timeoutId);
 
@@ -360,17 +267,3 @@ export async function deliverWebhook({ deliveryId, eventId, eventType, url, payl
     };
   }
 }
-
-export default {
-  dispatchWebhookEvent,
-  deliverWebhook,
-  generateWebhookSignature,
-  verifyWebhookSignature,
-  computeRawHexSignature,
-  calculateBackoffMs,
-  isBlockedDestination,
-  getConfiguredWebhookConfig,
-  setWebhookTransportHook,
-  resetWebhookTransportHook
-};
-

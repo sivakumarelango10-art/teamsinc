@@ -7,41 +7,32 @@ import {
   CheckCircle2,
   AlertTriangle,
   ArrowRight,
-  MessageSquare,
-  Users,
   TrendingUp,
   CircleDot,
-  Calendar,
-  Building2,
   Shield
 } from 'lucide-react';
 import { tasksApi } from '../../api/tasksApi';
-import { usersApi } from '../../api/usersApi';
-import { supabase } from '../../api/supabase';
 import { useRealtime } from '../../hooks/useRealtime';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import TaskStatusBadge from '../../components/tasks/TaskStatusBadge';
+import { TaskStatusBadge } from '../../components/tasks/TaskStatusBadge';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import Avatar from '../../components/common/Avatar';
-import { format, parseISO, isPast } from 'date-fns';
+import { format, parseISO } from 'date-fns';
+import { showError } from '../../utils/notices';
+import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
+import PersonLink from '../../components/common/PersonLink';
 
-export const AdvisorDashboard = () => {
+const AdvisorDashboard = () => {
   const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedTask, setSelectedTask] = useState(null);
 
   const loadData = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setLoading(true);
-      const [allTasks, allUsers] = await Promise.all([
-        tasksApi.getTasks(),
-        usersApi.getUsers()
-      ]);
-      setTasks(allTasks || []);
-      setUsers(allUsers || []);
+      setTasks(await tasksApi.getTasks());
     } catch (err) {
-      console.error('Failed to load Advisor dashboard data:', err);
+      showError(err, 'The dashboard could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -53,21 +44,13 @@ export const AdvisorDashboard = () => {
 
   // Real-time synchronization for strategic oversight
   useRealtime(
-    ['tasks', 'daily_assignments', 'daily_plans', 'profiles'],
-    () => loadData(true),
-    { channelPrefix: 'advisor_dash', broadcastChannel: 'teamsync_bc_tasks' }
+    ['tasks', 'profiles'],
+    () => loadData(true)
   );
 
   // Compute Task Metrics
-  const totalTasks = tasks.length;
-  const todoTasks = tasks.filter(t => t.status === 'TODO').length;
-  const inProgressTasks = tasks.filter(t => t.status === 'IN_PROGRESS').length;
-  const completedTasks = tasks.filter(t => t.status === 'COMPLETED').length;
-  const overdueTasks = tasks.filter(
-    t => t.status !== 'COMPLETED' && t.deadline && isPast(parseISO(t.deadline))
-  ).length;
-
-  const completionRate = totalTasks > 0 ? Math.round((completedTasks / totalTasks) * 100) : 0;
+  const summary = summarizeTasks(tasks);
+  const share = (count) => ({ width: `${summary.total ? (count / summary.total) * 100 : 0}%` });
 
   if (loading) {
     return <LoadingSpinner text="Loading Founding Advisor Dashboard..." />;
@@ -120,7 +103,7 @@ export const AdvisorDashboard = () => {
             <CheckSquare className="w-4 h-4 text-neutral-300" />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-white">{totalTasks}</div>
+            <div className="text-2xl sm:text-3xl font-black text-white">{summary.total}</div>
             <div className="text-[11px] text-neutral-500 mt-0.5">Across all departments</div>
           </div>
         </div>
@@ -132,7 +115,7 @@ export const AdvisorDashboard = () => {
             <CircleDot className="w-4 h-4 text-neutral-400" />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-neutral-200">{todoTasks}</div>
+            <div className="text-2xl sm:text-3xl font-black text-neutral-200">{summary.todo}</div>
             <div className="text-[11px] text-neutral-500 mt-0.5">Awaiting start</div>
           </div>
         </div>
@@ -144,7 +127,7 @@ export const AdvisorDashboard = () => {
             <Clock className="w-4 h-4 text-blue-400" />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-blue-400">{inProgressTasks}</div>
+            <div className="text-2xl sm:text-3xl font-black text-blue-400">{summary.started}</div>
             <div className="text-[11px] text-neutral-500 mt-0.5">Actively worked on</div>
           </div>
         </div>
@@ -156,8 +139,8 @@ export const AdvisorDashboard = () => {
             <CheckCircle2 className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-emerald-400">{completedTasks}</div>
-            <div className="text-[11px] text-emerald-500/80 mt-0.5">{completionRate}% completion rate</div>
+            <div className="text-2xl sm:text-3xl font-black text-emerald-400">{summary.completed}</div>
+            <div className="text-[11px] text-emerald-500/80 mt-0.5">{summary.progress}% completion rate</div>
           </div>
         </div>
 
@@ -168,7 +151,7 @@ export const AdvisorDashboard = () => {
             <AlertTriangle className="w-4 h-4 text-red-400" />
           </div>
           <div className="mt-3">
-            <div className="text-2xl sm:text-3xl font-black text-red-400">{overdueTasks}</div>
+            <div className="text-2xl sm:text-3xl font-black text-red-400">{summary.overdue}</div>
             <div className="text-[11px] text-red-400/80 mt-0.5">Requires attention</div>
           </div>
         </div>
@@ -182,31 +165,26 @@ export const AdvisorDashboard = () => {
             <h3 className="text-sm font-bold text-white tracking-tight">Workforce Execution Progress</h3>
           </div>
           <span className="text-xs font-bold text-white bg-neutral-900 border border-neutral-800 px-2.5 py-1 rounded-full">
-            {completionRate}% Delivered
+            {summary.progress}% Delivered
           </span>
         </div>
 
         {/* Segmented Progress Bar */}
         <div className="w-full h-3 rounded-full bg-neutral-900 overflow-hidden flex">
           <div
-            style={{ width: `${totalTasks > 0 ? (completedTasks / totalTasks) * 100 : 0}%` }}
+            style={share(summary.completed)}
             className="bg-emerald-500 transition-all duration-500"
-            title={`Completed: ${completedTasks}`}
+            title={`Completed: ${summary.completed}`}
           />
           <div
-            style={{ width: `${totalTasks > 0 ? (inProgressTasks / totalTasks) * 100 : 0}%` }}
+            style={share(summary.started)}
             className="bg-blue-500 transition-all duration-500"
-            title={`In Progress: ${inProgressTasks}`}
+            title={`In Progress: ${summary.started}`}
           />
           <div
-            style={{ width: `${totalTasks > 0 ? (overdueTasks / totalTasks) * 100 : 0}%` }}
-            className="bg-red-500 transition-all duration-500"
-            title={`Overdue: ${overdueTasks}`}
-          />
-          <div
-            style={{ width: `${totalTasks > 0 ? (todoTasks / totalTasks) * 100 : 0}%` }}
+            style={share(summary.todo)}
             className="bg-neutral-700 transition-all duration-500"
-            title={`Pending: ${todoTasks}`}
+            title={`Pending: ${summary.todo}`}
           />
         </div>
 
@@ -214,19 +192,19 @@ export const AdvisorDashboard = () => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 text-xs text-neutral-400">
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
-            <span>Completed ({completedTasks})</span>
+            <span>Completed ({summary.completed})</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-blue-500 shrink-0" />
-            <span>In Progress ({inProgressTasks})</span>
+            <span>In Progress ({summary.started})</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" />
-            <span>Overdue ({overdueTasks})</span>
+            <span>Overdue ({summary.overdue})</span>
           </div>
           <div className="flex items-center gap-2">
             <span className="w-2.5 h-2.5 rounded-full bg-neutral-700 shrink-0" />
-            <span>Pending ({todoTasks})</span>
+            <span>Pending ({summary.todo})</span>
           </div>
         </div>
       </div>
@@ -267,7 +245,7 @@ export const AdvisorDashboard = () => {
               <tbody className="divide-y divide-neutral-850">
                 {tasks.slice(0, 8).map((task) => {
                   const isTaskOverdue =
-                    task.deadline && isPast(parseISO(task.deadline)) && task.status !== 'COMPLETED';
+                    isOverdueTask(task);
 
                   return (
                     <tr
@@ -286,7 +264,7 @@ export const AdvisorDashboard = () => {
                             size="w-6 h-6 text-[10px]"
                             rounded="rounded-md"
                           />
-                          <span className="text-neutral-200">{task.assignee?.full_name || 'Unassigned'}</span>
+                          <PersonLink person={task.assignee} className="text-neutral-200">{task.assignee?.full_name || 'Unassigned'}</PersonLink>
                         </div>
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
@@ -317,11 +295,7 @@ export const AdvisorDashboard = () => {
       </div>
 
       {/* Task Details Modal */}
-      <TaskDetailsModal
-        task={selectedTask}
-        isOpen={Boolean(selectedTask)}
-        onClose={() => setSelectedTask(null)}
-      />
+      {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>
   );
 };

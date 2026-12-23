@@ -2,7 +2,7 @@ import express from 'express';
 import { requireApiKey } from '../middleware/auth.js';
 import { integrationRateLimiter } from '../middleware/rateLimiter.js';
 import { validateFeedbackPayload } from '../middleware/validate.js';
-import ticketService from '../services/ticketService.js';
+import * as ticketService from '../services/ticketService.js';
 
 const router = express.Router();
 
@@ -10,7 +10,7 @@ const router = express.Router();
 router.use(integrationRateLimiter.middleware());
 
 /**
- * 1. Create Ticket
+ * Create Ticket
  * POST /api/v1/tickets
  */
 router.post('/', requireApiKey, validateFeedbackPayload, async (req, res, next) => {
@@ -59,7 +59,7 @@ router.post('/', requireApiKey, validateFeedbackPayload, async (req, res, next) 
 });
 
 /**
- * 2. Query Single Ticket by TicketNumber (TS-XXXX), UUID id, or sourceReferenceId (FB-XXXX)
+ * Query Single Ticket by TicketNumber (TS-XXXX), UUID id, or sourceReferenceId (FB-XXXX)
  * GET /api/v1/tickets/:identifier
  */
 router.get('/:identifier', requireApiKey, async (req, res, next) => {
@@ -82,7 +82,7 @@ router.get('/:identifier', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 3. List and Filter Tickets with Pagination and Search
+ * List and Filter Tickets with Pagination and Search
  * GET /api/v1/tickets
  */
 router.get('/', requireApiKey, async (req, res, next) => {
@@ -98,7 +98,7 @@ router.get('/', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 4. Update Ticket Status (Lifecycle State Machine Enforced)
+ * Update Ticket Status (Lifecycle State Machine Enforced)
  * PATCH /api/v1/tickets/:identifier/status
  */
 router.patch('/:identifier/status', requireApiKey, async (req, res, next) => {
@@ -137,7 +137,7 @@ router.patch('/:identifier/status', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 5. Assign Ticket to Team Member
+ * Assign Ticket to Team Member
  * PATCH /api/v1/tickets/:identifier/assign
  */
 router.patch('/:identifier/assign', requireApiKey, async (req, res, next) => {
@@ -160,7 +160,7 @@ router.patch('/:identifier/assign', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 6. Update Ticket Priority
+ * Update Ticket Priority
  * PATCH /api/v1/tickets/:identifier/priority
  */
 router.patch('/:identifier/priority', requireApiKey, async (req, res, next) => {
@@ -187,7 +187,7 @@ router.patch('/:identifier/priority', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 7. Add Comment to Ticket
+ * Add Comment to Ticket
  * POST /api/v1/tickets/:identifier/comments
  */
 router.post('/:identifier/comments', requireApiKey, async (req, res, next) => {
@@ -222,7 +222,7 @@ router.post('/:identifier/comments', requireApiKey, async (req, res, next) => {
 });
 
 /**
- * 8. Live Database Ticket Statistics
+ * Live Database Ticket Statistics
  * GET /api/v1/tickets/meta/stats
  */
 router.get('/meta/stats', requireApiKey, async (req, res, next) => {

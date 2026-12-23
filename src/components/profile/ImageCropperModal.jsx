@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useDialog } from '../../hooks/useDialog';
 import {
   ZoomIn,
   ZoomOut,
@@ -11,7 +12,7 @@ import {
   Move
 } from 'lucide-react';
 
-export const ImageCropperModal = ({
+const ImageCropperModal = ({
   isOpen,
   imageSrc,
   onCancel,
@@ -48,17 +49,7 @@ export const ImageCropperModal = ({
     img.src = imageSrc;
   }, [imageSrc]);
 
-  // Handle escape key
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (!isOpen) return;
-      if (e.key === 'Escape' && !saving) {
-        onCancel();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, saving, onCancel]);
+  const dialogRef = useDialog(isOpen, () => { if (!saving) onCancel(); });
 
   // Draw the main workspace canvas
   const drawMainCanvas = useCallback(() => {
@@ -145,8 +136,6 @@ export const ImageCropperModal = ({
     if (mainCanvas) {
       const cropRadius = Math.min(mainCanvas.width, mainCanvas.height) * 0.38;
       const cropDiameter = cropRadius * 2;
-      const cropX = mainCanvas.width / 2 - cropRadius;
-      const cropY = mainCanvas.height / 2 - cropRadius;
 
       // Extract the circular area by redrawing image with same transforms
       ctx.translate(size / 2, size / 2);
@@ -248,17 +237,14 @@ export const ImageCropperModal = ({
       );
       ctx.restore();
 
-      // Convert canvas to Blob (WebP with fallback to PNG)
       outputCanvas.toBlob(
         (blob) => {
           if (!blob) {
             setError('Failed to generate cropped image.');
             return;
           }
-          const file = new File([blob], `avatar_${Date.now()}.webp`, {
-            type: 'image/webp'
-          });
-          onSave(file);
+          // Safari cannot write WebP and answers with a PNG.
+          onSave(new File([blob], 'avatar', { type: blob.type }));
         },
         'image/webp',
         0.92
@@ -279,6 +265,8 @@ export const ImageCropperModal = ({
 
   return (
     <div
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-labelledby="cropper-title"

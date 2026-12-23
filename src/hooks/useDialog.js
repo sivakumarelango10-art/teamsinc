@@ -2,6 +2,9 @@ import { useEffect, useRef } from 'react';
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="file"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
+// Dialogs can open on top of each other; only the last one reacts to the keyboard.
+const openDialogs = [];
+
 /** Keyboard behaviour for a modal: focus moves in, stays in, Escape closes, focus goes back. */
 export function useDialog(isOpen, onClose) {
   const ref = useRef(null);
@@ -12,9 +15,11 @@ export function useDialog(isOpen, onClose) {
     if (!isOpen) return undefined;
     const previous = document.activeElement;
     const dialog = ref.current;
-    (dialog?.querySelector('[data-autofocus]') || dialog)?.focus();
+    if (!dialog?.contains(previous)) (dialog?.querySelector('[data-autofocus]') || dialog)?.focus();
 
+    openDialogs.push(ref);
     const handleKeyDown = (event) => {
+      if (openDialogs[openDialogs.length - 1] !== ref) return;
       if (event.key === 'Escape') {
         event.stopPropagation();
         onCloseRef.current();
@@ -37,11 +42,10 @@ export function useDialog(isOpen, onClose) {
     document.addEventListener('keydown', handleKeyDown);
     return () => {
       document.removeEventListener('keydown', handleKeyDown);
+      openDialogs.splice(openDialogs.indexOf(ref), 1);
       previous?.focus?.();
     };
   }, [isOpen]);
 
   return ref;
 }
-
-export default useDialog;

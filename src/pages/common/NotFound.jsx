@@ -1,36 +1,27 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link } from 'react-router-dom';
-import { 
-  ArrowLeft, 
-  Home, 
-  Compass, 
-  MessageSquare, 
-  CheckSquare, 
-  User, 
-  Bug, 
-  FileQuestion,
-  Search
+import {
+  ArrowLeft,
+  Home,
+  Compass,
+  MessageSquare,
+  CheckSquare,
+  User,
+  Bug,
+  FileQuestion
 } from 'lucide-react';
+import { getRolePath } from '../../utils/roles';
 import BrandLogo from '../../components/common/BrandLogo';
 import { useAuth } from '../../hooks/useAuth';
 import ReportBugModal from '../../components/bugs/ReportBugModal';
 
-export const NotFound = () => {
+const NotFound = () => {
   const navigate = useNavigate();
   const location = useLocation();
-  const { user, profile } = useAuth();
+  const { profile } = useAuth();
   const [isBugModalOpen, setIsBugModalOpen] = useState(false);
 
-  // Determine dashboard link based on role
-  const getDashboardPath = () => {
-    if (!user || !profile) return '/login';
-    if (profile.role === 'FOUNDER') return '/founder/dashboard';
-    if (profile.role === 'ADMIN') return '/admin/dashboard';
-    if (profile.role === 'FOUNDING_ADVISOR') return '/founding-advisor/dashboard';
-    return '/member/dashboard';
-  };
-
-  const dashboardPath = getDashboardPath();
+  const dashboardPath = profile ? getRolePath(profile.role) : '/login';
 
   const handleGoBack = () => {
     if (window.history.length > 1) {
@@ -53,7 +44,7 @@ export const NotFound = () => {
           <BrandLogo size="default" />
         </Link>
         <div className="flex items-center gap-3">
-          {user ? (
+          {profile ? (
             <Link
               to={dashboardPath}
               className="px-3.5 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 text-xs font-medium transition"
@@ -118,12 +109,12 @@ export const NotFound = () => {
             className="flex-1 min-w-[140px] px-4 py-2.5 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-bold flex items-center justify-center gap-2 transition shadow-md active:scale-95"
           >
             <Home className="w-4 h-4" />
-            {user ? 'Go to Dashboard' : 'Go to Login'}
+            {profile ? 'Go to Dashboard' : 'Go to Login'}
           </Link>
         </div>
 
         {/* Quick Navigation Shortcuts (If Authenticated) */}
-        {user && (
+        {profile && (
           <div className="w-full bg-neutral-950/80 border border-neutral-800/80 rounded-2xl p-4 text-left shadow-lg backdrop-blur-sm">
             <div className="flex items-center justify-between mb-3 px-1">
               <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 flex items-center gap-1.5">
@@ -191,9 +182,8 @@ export const NotFound = () => {
       {/* Bug Report Modal */}
       {isBugModalOpen && (
         <ReportBugModal
-          isOpen={isBugModalOpen}
           onClose={() => setIsBugModalOpen(false)}
-          defaultContext={`404 Page Not Found error encountered at path: ${location.pathname}`}
+          initialDescription={`The page ${location.pathname} was not found.`}
         />
       )}
     </div>

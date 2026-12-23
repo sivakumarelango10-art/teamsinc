@@ -1,10 +1,10 @@
 import { supabase } from './supabase.js';
+import { uploadPicture } from './pictureApi.js';
+import { cleanUpDeletedFiles } from './storageCleanupApi.js';
 
-export const GROUP_NAME_MIN = 2;
+const GROUP_NAME_MIN = 2;
 export const GROUP_NAME_MAX = 80;
 export const GROUP_DESCRIPTION_MAX = 500;
-const MAX_PHOTO_BYTES = 5 * 1024 * 1024;
-const PHOTO_TYPES = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' };
 
 /** Raised when the database does not have the group chat migration yet. */
 export class GroupChatUnavailableError extends Error {
@@ -22,18 +22,17 @@ export function validateGroupDetails({ name, description = '' }) {
   return '';
 }
 
-export function validateGroupPhoto(file) {
-  if (!PHOTO_TYPES[file?.type]) return 'Choose a PNG, JPG or WebP image.';
-  if (file.size > MAX_PHOTO_BYTES) return 'Choose an image smaller than 5 MB.';
-  return '';
-}
-
 /** What a chat role may do. The database enforces the same rules; this only decides what to show. */
-export function getGroupPermissions(role) {
-  const isOwner = role === 'OWNER';
-  const canManage = isOwner || role === 'ADMIN';
+export function getGroupPermissions(group) {
+  const isOwner = group?.my_role === 'OWNER';
+  const canManage = isOwner || group?.my_role === 'ADMIN';
+  const allows = (setting) => canManage || (group?.my_role === 'MEMBER' && group[setting] === 'EVERYONE');
   return {
     canManage,
+    canDelete: isOwner,
+    canEdit: allows('who_can_edit'),
+    canSend: allows('who_can_send'),
+    canAdd: allows('who_can_add'),
     canChangeRoles: isOwner,
     canRemove: (member) => (isOwner ? member.role !== 'OWNER' : canManage && member.role === 'MEMBER')
   };
@@ -74,28 +73,32 @@ export const groupChatApi = {
     });
   },
 
-  updateGroup(groupId, { name, description = '', avatarUrl = null }) {
-    return callRpc('update_chat_group', {
+  async updateGroup(groupId, { name, description = '', avatarUrl = null }) {
+    await callRpc('update_chat_group', {
       p_group_id: groupId, p_name: name.trim(), p_description: description.trim(), p_avatar_url: avatarUrl
     });
+    cleanUpDeletedFiles();
+  },
+
+  updateSettings: (groupId, { who_can_edit, who_can_send, who_can_add }) => callRpc('update_chat_group_settings', {
+    p_group_id: groupId, p_who_can_edit: who_can_edit, p_who_can_send: who_can_send, p_who_can_add: who_can_add
+  }),
+
+  /** Deletes the group for everyone, with its messages, polls, call history and files. */
+  async deleteGroup(groupId) {
+    await callRpc('delete_chat_group', { p_group_id: groupId });
+    cleanUpDeletedFiles();
   },
 
   addMembers: (groupId, userIds) => callRpc('add_chat_group_members', { p_group_id: groupId, p_user_ids: userIds }),
   removeMember: (groupId, userId) => callRpc('remove_chat_group_member', { p_group_id: groupId, p_user_id: userId }),
   setMemberRole: (groupId, userId, role) => callRpc('set_chat_group_member_role', { p_group_id: groupId, p_user_id: userId, p_role: role }),
-  leaveGroup: (groupId) => callRpc('leave_chat_group', { p_group_id: groupId }),
+  async leaveGroup(groupId) {
+    await callRpc('leave_chat_group', { p_group_id: groupId });
+    // The last person to leave also removes the group.
+    cleanUpDeletedFiles();
+  },
   markRead: (groupId) => callRpc('mark_chat_group_read', { p_group_id: groupId }),
 
-  async uploadPhoto(file) {
-    const problem = validateGroupPhoto(file);
-    if (problem) throw new Error(problem);
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) throw new Error('Sign in again to upload an image.');
-    const path = `avatars/${user.id}/group_${crypto.randomUUID()}.${PHOTO_TYPES[file.type]}`;
-    const { error } = await supabase.storage.from('avatars').upload(path, file, { contentType: file.type, cacheControl: '3600' });
-    if (error) throw new Error('The group image could not be uploaded. Please try again.');
-    return supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl;
-  }
+  uploadPhoto: (file) => uploadPicture(file, 'group')
 };
-
-export default groupChatApi;

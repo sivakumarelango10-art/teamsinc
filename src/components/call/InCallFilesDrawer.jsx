@@ -1,15 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { X, FileText, Download, Upload, Loader2, Paperclip } from 'lucide-react';
-import { chatApi } from '../../api/chatApi';
+import { sendRoomMessage } from '../../api/roomMessages';
+import { formatFileSize } from '../../utils/fileSize';
 
-const formatFileSize = (bytes) => {
-  if (!bytes) return '';
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
-};
-
-export const InCallFilesDrawer = ({ files = [], onShareFile, onClose }) => {
+const InCallFilesDrawer = ({ roomId, currentUser, files = [], onShareFile, onClose }) => {
   const [isUploading, setIsUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const fileInputRef = useRef(null);
@@ -28,10 +22,8 @@ export const InCallFilesDrawer = ({ files = [], onShareFile, onClose }) => {
     setUploadError('');
 
     try {
-      const uploaded = await chatApi.uploadAttachment(file);
-      if (uploaded) {
-        onShareFile(uploaded);
-      }
+      const message = await sendRoomMessage({ roomId, sender: currentUser, file });
+      onShareFile({ id: message.id, name: message.file_name, url: message.file_url, size: message.file_size });
     } catch (err) {
       console.error('In-call file upload error:', err);
       setUploadError(err.message || 'Upload failed. Please try again.');
@@ -42,7 +34,7 @@ export const InCallFilesDrawer = ({ files = [], onShareFile, onClose }) => {
   };
 
   return (
-    <div className="w-80 md:w-88 h-full bg-neutral-950 border-l border-neutral-800 flex flex-col shrink-0 z-30 shadow-2xl">
+    <div className="absolute inset-0 sm:static sm:w-80 h-full bg-neutral-950 border-l border-neutral-800 flex flex-col shrink-0 z-50 shadow-2xl">
       {/* Hidden File Input */}
       <input
         type="file"
@@ -101,7 +93,7 @@ export const InCallFilesDrawer = ({ files = [], onShareFile, onClose }) => {
             <FileText className="w-8 h-8 opacity-40 text-neutral-400" />
             <p className="text-xs text-neutral-400 font-medium">No files shared yet</p>
             <p className="text-[11px] text-neutral-500">
-              Upload documents, presentations, or media to share with all call participants.
+              Files you share here are also saved in this chat.
             </p>
           </div>
         ) : (

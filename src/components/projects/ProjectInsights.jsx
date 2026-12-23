@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import Avatar from '../common/Avatar';
 import { buildTimeline, getWorkload } from '../../utils/projectMetrics';
 import { EmptyState, formatDate, panelClass } from './ui';
+import PersonLink from '../common/PersonLink';
 
 const TONES = {
   neutral: 'bg-neutral-400', active: 'bg-emerald-500', warning: 'bg-amber-500', danger: 'bg-red-500', done: 'bg-sky-500', milestone: 'bg-violet-400'
@@ -63,7 +64,7 @@ export function Workload({ tasks }) {
           <Avatar src={row.person?.avatar_url} name={row.person?.full_name || 'U'} size="sm" rounded="rounded-full" />
           <div className="min-w-0 flex-1">
             <div className="flex justify-between gap-2 text-xs">
-              <span className="truncate font-semibold text-white">{row.person?.full_name || 'Unassigned'}</span>
+              <PersonLink person={row.person} className="truncate font-semibold text-white">{row.person?.full_name || 'Unassigned'}</PersonLink>
               <span className="shrink-0 text-neutral-400">{row.open} open{row.overdue > 0 && <span className="text-red-300"> · {row.overdue} overdue</span>} · {row.completed} done</span>
             </div>
             <div className="mt-1.5 flex h-1.5 gap-px overflow-hidden rounded-full bg-neutral-800">

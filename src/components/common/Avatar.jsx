@@ -8,7 +8,7 @@ import React, { useState } from 'react';
  * - Graceful fallback to initial letter on image load error or missing src
  * - Optional online / offline presence status indicator
  */
-export const Avatar = ({
+const Avatar = ({
   src,
   name = '',
   size = 'md', // 'xs' (20px), 'sm' (28px), 'md' (36px), 'lg' (40px), 'xl' (48px), '2xl' (96px/112px)

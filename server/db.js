@@ -1,10 +1,9 @@
 import pg from 'pg';
-import fs from 'fs';
-import tls from 'tls';
+import tls from 'node:tls';
+import { getServerEnv } from './env.js';
 import { SUPABASE_ROOT_2021_CAS } from './certs/supabaseCa.js';
 
 const { Pool } = pg;
-const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function cleanString(str) {
   if (!str || typeof str !== 'string') return null;
@@ -25,7 +24,7 @@ export function sanitizeDbErrorMessage(errOrMessage) {
  * Returns trusted root CA certificates combining Node's system CAs,
  * official Supabase Root 2021 CAs, and any optional DATABASE_SSL_CA override.
  */
-export function getTrustedCaCertificates() {
+function getTrustedCaCertificates() {
   const cas = [...tls.rootCertificates, ...SUPABASE_ROOT_2021_CAS];
   const customCa = cleanString(process.env.DATABASE_SSL_CA);
   if (customCa) {
@@ -53,28 +52,12 @@ export function getDatabaseSslConfig(connStr) {
   };
 }
 
-// Read .env directly if process.env is not yet populated
-let rawConn = cleanString(process.env.DIRECT_URL) || cleanString(process.env.DATABASE_URL);
+const connectionString = cleanString(getServerEnv('DIRECT_URL')) || cleanString(getServerEnv('DATABASE_URL')) || '';
 
-if (!rawConn && fs.existsSync('.env')) {
-  const envContent = fs.readFileSync('.env', 'utf-8');
-  for (const line of envContent.split('\n')) {
-    const trimmed = line.trim();
-    if (trimmed.startsWith('DIRECT_URL=')) {
-      rawConn = cleanString(trimmed.replace(/^DIRECT_URL=/, ''));
-      break;
-    } else if (trimmed.startsWith('DATABASE_URL=') && !rawConn) {
-      rawConn = cleanString(trimmed.replace(/^DATABASE_URL=/, ''));
-    }
-  }
-}
-
-if (!rawConn) {
+if (!connectionString) {
   // No hardcoded fallback — a missing connection string is a deployment misconfiguration
   console.error('[TeamSync] FATAL: No database connection string found. Set DIRECT_URL or DATABASE_URL environment variable.');
 }
-
-const connectionString = rawConn || '';
 
 const defaultPool = new Pool({
   connectionString,
@@ -108,64 +91,18 @@ export function setTestDatabasePool(customPool) {
 
 export const query = (text, params) => activePool.query(text, params);
 
-/**
- * Executes a database operation inside an explicit transaction with
- * transaction-local Supabase JWT identity claims and the `authenticated` PostgreSQL role.
- * Never alters session-level state on pooled connections.
- */
-export async function withAuthenticatedDbContext(authUser, fn, authClaims = null) {
-  const authUid = authUser?.auth_user_id;
-  if (!authUid || !UUID_REGEX.test(String(authUid))) {
-    const err = new Error('A verified Supabase Auth identity is required for this operation.');
-    err.statusCode = 401;
-    throw err;
-  }
-
-  if (authClaims?.sub && authClaims.sub !== authUid) {
-    const err = new Error('Authenticated session identity mismatch.');
-    err.statusCode = 401;
-    throw err;
-  }
-
-  const claimsPayload = {
-    sub: authUid,
-    role: 'authenticated',
-    aud: 'authenticated',
-    ...(authUser.email ? { email: authUser.email } : {})
-  };
-
+/** Runs `run(client)` in one transaction: everything it writes is saved, or nothing is. */
+export async function transaction(run) {
   const client = await activePool.connect();
-  let inTransaction = false;
-
   try {
     await client.query('BEGIN');
-    inTransaction = true;
-
-    await client.query("SELECT set_config('request.jwt.claims', $1, true)", [JSON.stringify(claimsPayload)]);
-    await client.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [authUid]);
-    await client.query("SELECT set_config('request.jwt.claim.role', 'authenticated', true)");
-    await client.query("SELECT set_config('role', 'authenticated', true)");
-
-    const result = await fn(client);
-
+    const result = await run(client);
     await client.query('COMMIT');
-    inTransaction = false;
     return result;
-  } catch (err) {
-    if (inTransaction) {
-      await client.query('ROLLBACK').catch(() => {});
-    }
-    throw err;
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
 }
-
-export default {
-  pool,
-  query,
-  withAuthenticatedDbContext,
-  setTestDatabasePool,
-  getDatabaseSslConfig,
-  sanitizeDbErrorMessage
-};

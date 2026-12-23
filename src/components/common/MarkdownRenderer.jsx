@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Copy, Check, ExternalLink } from 'lucide-react';
 import {
   parseMarkdownBlocks,
@@ -8,7 +9,7 @@ import {
 /**
  * Render inline tokens safely into React nodes
  */
-export const renderInlineTokens = (text, keyPrefix = 'inline') => {
+const renderInlineTokens = (text, keyPrefix = 'inline') => {
   const tokens = tokenizeInline(text);
 
   return tokens.map((t, idx) => {
@@ -42,6 +43,9 @@ export const renderInlineTokens = (text, keyPrefix = 'inline') => {
           </code>
         );
       case 'link':
+        if (t.href.startsWith('/profile/')) {
+          return <Link key={key} to={t.href} className="font-semibold text-blue-400 hover:underline">{t.text}</Link>;
+        }
         return (
           <a
             key={key}
@@ -176,7 +180,7 @@ const MarkdownTable = ({ headers = [], alignments = [], rows = [] }) => {
 /**
  * Main MarkdownRenderer Component
  */
-export const MarkdownRenderer = ({ content, className = '' }) => {
+const MarkdownRenderer = ({ content, className = '' }) => {
   if (!content || typeof content !== 'string') return null;
 
   const blocks = parseMarkdownBlocks(content);

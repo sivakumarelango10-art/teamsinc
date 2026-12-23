@@ -1,15 +1,15 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { usePresence } from '../../context/PresenceContext';
 import { useCallNotification } from '../../context/CallNotificationContext';
-import { chatApi } from '../../api/chatApi';
+import { chatApi, getAttachmentType } from '../../api/chatApi';
+import { sendRoomMessage } from '../../api/roomMessages';
 import { directChatApi } from '../../api/directChatApi';
-import { callApi } from '../../api/callApi';
+import { openPrivateChannel } from '../../api/privateChannel';
 import { supabase } from '../../api/supabase';
 import notificationService from '../../utils/notificationService';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import VoiceNotePlayer from '../../components/chat/VoiceNotePlayer';
 import VoiceRecorderBar from '../../components/chat/VoiceRecorderBar';
 import ChatMessageItem from '../../components/chat/ChatMessageItem';
 import ActiveCallBanner from '../../components/call/ActiveCallBanner';
@@ -18,7 +18,11 @@ import NewChatModal from '../../components/chat/NewChatModal';
 import CreateGroupModal from '../../components/chat/CreateGroupModal';
 import GroupInfoPanel from '../../components/chat/GroupInfoPanel';
 import GroupAvatar from '../../components/chat/GroupAvatar';
+import MentionSuggestions from '../../components/chat/MentionSuggestions';
+import ConfirmModal from '../../components/common/ConfirmModal';
 import useChatGroups from '../../hooks/useChatGroups';
+import { groupChatApi, getGroupPermissions } from '../../api/groupChatApi';
+import { findMentionQuery, getMentionedIds, matchPeople } from '../../utils/mentions';
 import Avatar from '../../components/common/Avatar';
 import { usersApi } from '../../api/usersApi';
 import { tasksApi } from '../../api/tasksApi';
@@ -49,15 +53,14 @@ import {
   ChevronLeft,
   PanelLeftClose,
   PanelLeftOpen,
-  UserCheck,
-  Award,
-  Sparkles,
   BarChart2,
   CheckSquare,
   TrendingUp,
   ArrowRightLeft
 } from 'lucide-react';
 import { format, parseISO, isToday, isYesterday, isThisYear, isSameDay } from 'date-fns';
+import { describeError } from '../../utils/notices';
+import { formatFileSize } from '../../utils/fileSize';
 
 const QUICK_EMOJIS = ['😀', '😂', '😍', '👍', '🙏', '🎉', '🔥', '🚀', '❤️', '✅', '👏', '💯', '🎯', '💡', '✨', '🙌'];
 
@@ -102,19 +105,23 @@ const isDifferentDay = (d1, d2) => {
   }
 };
 
-export const TeamChat = ({
-  channel: initialChannel = 'general',
-  title: initialTitle,
-  subtitle: initialSubtitle
-}) => {
+const COLLABORATION_TOOLS = [
+  { dialog: 'poll', label: 'Poll', hint: 'Let people vote', icon: BarChart2 },
+  { dialog: 'note', label: 'Note', hint: 'For you or for this chat', icon: FileText },
+  { dialog: 'todo', label: 'To-do list', hint: 'A checklist to work through', icon: CheckSquare },
+  { dialog: 'report', label: 'Progress report', hint: 'Where a task stands', icon: TrendingUp },
+  { dialog: 'transfer', label: 'Task handover', hint: 'Ask someone to take over', icon: ArrowRightLeft }
+];
+
+const TeamChat = () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const { user, profile, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
+  const { profile, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
   const { isUserOnline, onlineCount } = usePresence();
 
   // All team users directory for avatar and profile enrichment
   const [usersList, setUsersList] = useState([]);
   useEffect(() => {
-    usersApi.getUsers().then(list => setUsersList(list || [])).catch(() => {});
+    usersApi.getUsers().then(setUsersList).catch((err) => console.error('Failed to load people:', err));
   }, []);
 
   const usersMap = useMemo(() => {
@@ -134,14 +141,14 @@ export const TeamChat = ({
   // Chat Mode & Active Target
   // chatMode: 'channel' | 'direct' | 'group'
   const [chatMode, setChatMode] = useState('channel');
-  const defaultChannel = isAdvisor ? 'leadership' : (initialChannel || 'general');
+  const defaultChannel = isAdvisor ? 'leadership' : 'general';
   const [activeChannel, setActiveChannel] = useState(defaultChannel);
   const [activeDirectConv, setActiveDirectConv] = useState(null);
+  const activeDirectConvId = activeDirectConv?.id;
   const [activeGroupId, setActiveGroupId] = useState(null);
 
   // Direct conversations list & modal
   const [directConversations, setDirectConversations] = useState([]);
-  const [loadingConversations, setLoadingConversations] = useState(false);
   const loadDirectConversationsRequestRef = useRef(0);
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
 
@@ -162,7 +169,9 @@ export const TeamChat = ({
       if (msg.sender_id === profile?.id || (chatMode === 'group' && activeGroupId === msg.group_id)) return;
       const group = groups.find((g) => g.id === msg.group_id);
       notificationService.notifyChatMessage({
-        senderName: group ? `${msg.sender_name} in ${group.name}` : msg.sender_name,
+        senderName: msg.mentions?.includes(profile?.id)
+          ? `${msg.sender_name} mentioned you${group ? ` in ${group.name}` : ''}`
+          : group ? `${msg.sender_name} in ${group.name}` : msg.sender_name,
         content: msg.content || msg.file_name || 'Sent a message',
         currentPath: window.location.pathname,
         messageId: msg.id
@@ -171,8 +180,31 @@ export const TeamChat = ({
   });
   const activeGroup = useMemo(() => groups.find((g) => g.id === activeGroupId) || null, [groups, activeGroupId]);
   const isGroupMode = chatMode === 'group' && Boolean(activeGroupId);
-  // Channels and groups share public.messages; this key names the open room for realtime and cross-tab sync.
-  const messageRoomKey = isGroupMode ? `group_${activeGroupId}` : activeChannel;
+  const canSendHere = !isGroupMode || !activeGroup || getGroupPermissions(activeGroup).canSend;
+  // Names the open chat for typing signals, calls and stored files.
+  const roomId = chatMode === 'direct'
+    ? (activeDirectConv ? `dm_${activeDirectConv.id}` : null)
+    : isGroupMode ? `group_${activeGroupId}` : activeChannel;
+
+  // People who can be mentioned here: the group's participants, or everyone in the channel.
+  const [groupMemberIds, setGroupMemberIds] = useState([]);
+  useEffect(() => {
+    if (!isGroupMode) return undefined;
+    let isCurrent = true;
+    setGroupMemberIds([]);
+    groupChatApi.getMembers(activeGroupId)
+      .then((members) => { if (isCurrent) setGroupMemberIds(members.map((m) => m.user_id)); })
+      .catch((err) => console.error('Failed to load participants:', err));
+    return () => { isCurrent = false; };
+  }, [isGroupMode, activeGroupId, groupMembersVersion]);
+  const mentionablePeople = useMemo(() => {
+    if (chatMode === 'direct') return [];
+    return usersList.filter((u) => u.is_active !== false && u.id !== profile?.id && (
+      isGroupMode ? groupMemberIds.includes(u.id)
+        : activeChannel === 'leadership' ? ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(u.role)
+          : u.role !== 'FOUNDING_ADVISOR'
+    ));
+  }, [chatMode, isGroupMode, activeChannel, groupMemberIds, usersList, profile?.id]);
 
   // Ensure Founding Advisor is locked away from general channel if in channel mode
   useEffect(() => {
@@ -184,7 +216,6 @@ export const TeamChat = ({
   // Chat sidebar collapse/hide state & Mobile animated state
   const [isChatListOpen, setIsChatListOpen] = useState(true);
   const [isMobileChatOpen, setIsMobileChatOpen] = useState(true);
-  const [isMobileClosing, setIsMobileClosing] = useState(false);
   const [chatSearchQuery, setChatSearchQuery] = useState('');
 
   // Messages & Composer State
@@ -195,24 +226,15 @@ export const TeamChat = ({
   const [error, setError] = useState('');
 
   // Collaboration Modals & Inspection State
-  const [isPollModalOpen, setIsPollModalOpen] = useState(false);
-  const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
-  const [noteModalType, setNoteModalType] = useState('GENERAL');
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
-  const [isTaskDetailsOpen, setIsTaskDetailsOpen] = useState(false);
+  const [collaborationDialog, setCollaborationDialog] = useState(null); // 'poll' | 'note' | 'todo' | 'report' | 'transfer'
   const [taskToInspect, setTaskToInspect] = useState(null);
 
   const handleOpenTaskDetails = async (taskId) => {
     if (!taskId) return;
     try {
-      const t = await tasksApi.getTaskById(taskId);
-      if (t) {
-        setTaskToInspect(t);
-        setIsTaskDetailsOpen(true);
-      }
+      setTaskToInspect(await tasksApi.getTaskById(taskId));
     } catch (err) {
-      console.warn('Failed to load task details:', err);
+      setError(describeError(err, 'The task could not be opened.'));
     }
   };
 
@@ -222,112 +244,87 @@ export const TeamChat = ({
     setMessages(prev => prev.some(m => m.id === savedMsg.id)
       ? prev.filter(m => m.id !== optId)
       : prev.map(m => (m.id === optId ? savedMsg : m)));
-    if (isGroupMode) reloadGroups();
   };
 
-  // Private files are stored under their chat, where storage rules check its membership.
-  const uploadToActiveChat = (file) => {
-    const folder = isGroupMode
-      ? `groups/${activeGroupId}`
-      : chatMode === 'direct' && activeDirectConv ? `direct/${activeDirectConv.id}` : 'uploads';
-    return chatApi.uploadAttachment(file, { folder });
-  };
-
-  const handleSendCollaborationCard = async (previewText, metadata) => {
-    setIsAttachMenuOpen(false);
-    const senderName = profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Team Member';
-    const senderEmail = profile?.email || user?.email || '';
-    const senderRole = profile?.role || 'MEMBER';
-    const senderId = profile?.id || user?.id;
-
-    const optId = 'opt-' + Date.now();
-    const optMsg = {
+  /** Shows the message at once, stores it, and takes it back if that fails. Returns whether it was sent. */
+  const deliverMessage = async ({ content, file = null, previewUrl = null, metadata = {}, mentions = [] }) => {
+    const conversation = chatMode === 'direct' ? activeDirectConv : null;
+    const optId = `opt-${crypto.randomUUID()}`;
+    newlyArrivedIdsRef.current.add(optId);
+    setMessages(prev => [...prev, {
       id: optId,
-      content: previewText,
-      sender_id: senderId,
-      sender_name: senderName,
-      sender_email: senderEmail,
-      sender_role: senderRole,
-      channel: chatMode === 'direct' ? null : (isGroupMode ? 'group' : activeChannel),
-      recipient_id: chatMode === 'direct' ? activeDirectConv?.otherParticipant?.id : null,
+      content,
+      sender_id: profile.id,
+      sender_name: profile.full_name,
+      sender_email: profile.email,
+      sender_role: profile.role,
+      file_url: previewUrl,
+      file_name: file?.name,
+      file_size: file?.size,
+      file_type: file ? getAttachmentType(file) : null,
       metadata,
+      mentions,
       created_at: new Date().toISOString(),
-      isOptimistic: true,
-      is_read: false
-    };
-
-    setMessages(prev => [...prev, optMsg]);
-    setTimeout(() => scrollToBottom(true, true), 30);
+      isOptimistic: true
+    }]);
+    setTimeout(() => scrollToBottom(true, true), 20);
 
     try {
-      if (chatMode !== 'direct') {
-        const newMsg = await chatApi.sendMessage({
-          content: previewText,
-          senderId,
-          senderName,
-          senderEmail,
-          senderRole,
-          channel: activeChannel,
-          groupId: isGroupMode ? activeGroupId : null,
-          metadata
-        });
-        settleOptimisticMessage(optId, newMsg);
-        try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
-          bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
-          bc.close();
-        } catch {}
-      } else if (chatMode === 'direct' && activeDirectConv) {
-        const newMsg = await directChatApi.sendMessage({
-          conversationId: activeDirectConv.id,
-          senderId: profile.id,
-          recipientId: activeDirectConv.otherParticipant.id,
-          content: previewText,
-          metadata
-        });
-        settleOptimisticMessage(optId, newMsg);
-      }
+      const savedMsg = await sendRoomMessage({
+        roomId,
+        sender: profile,
+        recipientId: conversation?.otherParticipant.id,
+        content,
+        file,
+        mentions,
+        metadata
+      });
+      settleOptimisticMessage(optId, savedMsg);
+      if (conversation) showInConversationList(savedMsg);
+      if (isGroupMode) reloadGroups();
+      return true;
     } catch (err) {
-      console.error('Failed to post collaboration card:', err);
-      setError(err.message || 'Failed to post collaboration item to chat');
+      console.error('Failed to send message:', err);
+      setError(err.message || 'The message could not be sent. Please try again.');
       setMessages(prev => prev.filter(m => m.id !== optId));
+      return false;
     }
   };
 
-  const handlePollCreated = (poll) => {
-    handleSendCollaborationCard(`📊 Poll: ${poll.question}`, { type: 'poll', poll_id: poll.id, poll });
+  const showInConversationList = (msg) => setDirectConversations(prev => prev.map(c => (
+    c.id === msg.conversation_id ? { ...c, lastMessageAt: msg.created_at, lastMessagePreview: msg.content } : c
+  )));
+
+  const collaborationDialogProps = {
+    chat: {
+      channel: chatMode === 'channel' ? activeChannel : null,
+      conversation_id: chatMode === 'direct' ? activeDirectConv?.id : null,
+      group_id: isGroupMode ? activeGroupId : null
+    },
+    onClose: () => setCollaborationDialog(null)
   };
 
-  const handleNoteCreated = (note, shareToChat) => {
-    if (!shareToChat) return;
-    const isTodo = note.category === 'TODO' || (note.todo_items && note.todo_items.length > 0);
-    handleSendCollaborationCard(isTodo ? `📋 To-Do: ${note.title}` : `📝 Note: ${note.title}`, {
-      type: isTodo ? 'todo_list' : 'note',
-      note_id: note.id,
-      note
+  const postPoll = (poll) => deliverMessage({ content: `📊 Poll: ${poll.question}`, metadata: { type: 'poll', poll_id: poll.id, poll } });
+
+  const postNote = (note, isShared) => {
+    if (isShared) deliverMessage({ content: `📝 ${note.category === 'TODO' ? 'To-do list' : 'Note'}: ${note.title}`, metadata: { type: 'note', note_id: note.id, note } });
+  };
+
+  const postReport = (report, isShared) => {
+    if (!isShared) return;
+    deliverMessage({
+      content: `📈 Progress report: ${report.task.title} (${report.progress_percentage}%)`,
+      metadata: { type: 'task_progress_report', report_id: report.id, report }
     });
   };
 
-  const handleReportSubmitted = (report, shareToChat) => {
-    if (!shareToChat) return;
-    handleSendCollaborationCard(`📈 Progress Report: ${report.task?.title || 'Deliverable'} (${report.progress_percentage || 0}%)`, {
-      type: 'task_progress_report',
-      report_id: report.id,
-      report
-    });
-  };
-
-  const handleTransferRequested = (transfer, shareToChat) => {
-    if (!shareToChat) return;
-    handleSendCollaborationCard(`🔄 Transfer Request: ${transfer.task?.title || 'Deliverable'}`, {
-      type: 'task_transfer',
-      transfer_id: transfer.id,
-      transfer
-    });
+  const postTransfer = (transfer, isShared) => {
+    if (isShared) deliverMessage({ content: `🔄 Task handover: ${transfer.task.title}`, metadata: { type: 'task_transfer', transfer_id: transfer.id, transfer } });
   };
 
   // Global Call Notification Context (handles multi-route calls and ringing)
-  const { startCall, ongoingCall, acceptCall, activeCallSession } = useCallNotification();
+  const { startCall, joinCall, ongoingCalls, activeCall } = useCallNotification();
+  const ongoingCall = ongoingCalls.find((call) => call.room_id === roomId);
   const [dismissedCallId, setDismissedCallId] = useState(null);
   const [isHistoryModalOpen, setIsHistoryModalOpen] = useState(false);
 
@@ -335,9 +332,7 @@ export const TeamChat = ({
   const [typingUsers, setTypingUsers] = useState({}); // { [email]: { name, time } }
   const typingTimeoutRef = useRef(null);
   const lastTypingBroadcastRef = useRef(0);
-  const realtimeChannelRef = useRef(null);
-  const directRealtimeChannelRef = useRef(null);
-  const typingBcRef = useRef(null);
+  const typingChannelRef = useRef(null);
 
   // Stable refs so global-inbox handler can access volatile state without
   // being in the global-inbox effect's dependency array (prevents re-subscribe
@@ -412,12 +407,10 @@ export const TeamChat = ({
     const requestId = ++loadDirectConversationsRequestRef.current;
     if (!profile?.id) {
       setDirectConversations([]);
-      setLoadingConversations(false);
       return [];
     }
 
     try {
-      setLoadingConversations(true);
       const list = await directChatApi.getConversations(profile.id);
       if (requestId !== loadDirectConversationsRequestRef.current) return [];
 
@@ -439,10 +432,6 @@ export const TeamChat = ({
         console.error('Failed to load direct conversations:', err);
       }
       return [];
-    } finally {
-      if (requestId === loadDirectConversationsRequestRef.current) {
-        setLoadingConversations(false);
-      }
     }
   }, [profile?.id, usersMap]);
 
@@ -466,6 +455,7 @@ export const TeamChat = ({
       setSearchParams({}, { replace: true });
     }
     // Only a new link or the first list load may switch chats; list refreshes must not.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupParam, groupsStatus]);
 
   // Removed from the open group (by an admin or in another tab): stop showing it.
@@ -473,7 +463,9 @@ export const TeamChat = ({
     if (chatMode !== 'group' || groupsStatus !== 'ready' || activeGroup) return;
     setIsGroupInfoOpen(false);
     handleSelectChannel(defaultChannel);
-    setError('You are no longer a participant in that group.');
+    setError('That group was deleted or you are no longer a participant.');
+    // The handlers are new on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatMode, groupsStatus, activeGroup]);
 
   // Handle URL query parameters (e.g. ?dm=userId or ?channel=leadership)
@@ -499,6 +491,8 @@ export const TeamChat = ({
         setActiveGroupId(null);
       }
     }
+    // The handlers are new on every render; only a new link may switch chats.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, profile?.id, usersList, canAccessLeadership, canAccessGeneral]);
 
   // Load Messages for Active Channel or Active Direct Conversation
@@ -512,8 +506,8 @@ export const TeamChat = ({
       let list = [];
       if (chatMode === 'channel') {
         list = await chatApi.getMessages(50, null, activeChannel);
-      } else if (chatMode === 'direct' && activeDirectConv) {
-        list = await directChatApi.getMessages(activeDirectConv.id, { limit: 50 });
+      } else if (chatMode === 'direct' && activeDirectConvId) {
+        list = await directChatApi.getMessages(activeDirectConvId, { limit: 50 });
       } else if (chatMode === 'group' && activeGroupId) {
         list = await chatApi.getMessages(50, null, 'group', activeGroupId);
       }
@@ -522,11 +516,11 @@ export const TeamChat = ({
       // the messages for the conversation currently on screen.
       if (requestId !== loadMessagesRequestRef.current) return;
 
-      if (chatMode === 'direct' && activeDirectConv && profile?.id) {
-        await directChatApi.markAsRead(activeDirectConv.id, profile.id);
+      if (chatMode === 'direct' && activeDirectConvId && profile?.id) {
+        await directChatApi.markAsRead(activeDirectConvId, profile.id);
         if (requestId !== loadMessagesRequestRef.current) return;
         setDirectConversations(prev =>
-          prev.map(c => c.id === activeDirectConv.id ? { ...c, unreadCount: 0 } : c)
+          prev.map(c => c.id === activeDirectConvId ? { ...c, unreadCount: 0 } : c)
         );
       }
 
@@ -548,7 +542,7 @@ export const TeamChat = ({
         setLoading(false);
       }
     }
-  }, [chatMode, activeChannel, activeDirectConv?.id, activeGroupId, profile?.id, markGroupRead]);
+  }, [chatMode, activeChannel, activeDirectConvId, activeGroupId, profile?.id, markGroupRead]);
 
   useEffect(() => {
     loadOlderRequestRef.current += 1;
@@ -584,8 +578,8 @@ export const TeamChat = ({
           return [...newOlder, ...prev];
         });
       }
-    } catch (e) {
-      console.error('Error loading older messages:', e);
+    } catch (err) {
+      setError(describeError(err, 'Older messages could not be loaded.'));
     } finally {
       if (requestId === loadOlderRequestRef.current) {
         setLoadingOlder(false);
@@ -593,54 +587,28 @@ export const TeamChat = ({
     }
   };
 
-  // Broadcast typing indicator with throttling
   const broadcastTyping = useCallback((isTyping) => {
-    const myEmail = profile?.email || user?.email;
-    const myName = profile?.full_name || user?.user_metadata?.full_name || 'Team Member';
-    if (!myEmail) return;
+    typingChannelRef.current?.send('typing', { id: profile?.id, name: profile?.full_name, isTyping });
+  }, [profile?.id, profile?.full_name]);
 
-    const payload = {
-      email: myEmail,
-      name: myName,
-      isTyping,
-      time: Date.now(),
-      mode: chatMode,
-      targetId: chatMode === 'direct' ? activeDirectConv?.id : messageRoomKey
-    };
-
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: 'broadcast',
-        event: 'typing',
-        payload
-      });
-    }
-
-    if (typingBcRef.current) {
-      try {
-        typingBcRef.current.postMessage(payload);
-      } catch {}
-    }
-  }, [profile, user, chatMode, messageRoomKey, activeDirectConv?.id]);
-
-  const handleTypingSignal = useCallback((payload) => {
-    if (!payload?.email) return;
-    const myEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
-    if (payload.email.toLowerCase() === myEmail) return;
-
-    const currentTarget = chatMode === 'direct' ? activeDirectConv?.id : messageRoomKey;
-    if (payload.targetId !== currentTarget) return;
-
-    setTypingUsers(prev => {
-      const updated = { ...prev };
-      if (payload.isTyping) {
-        updated[payload.email] = { name: payload.name, time: Date.now() };
-      } else {
-        delete updated[payload.email];
-      }
-      return updated;
+  // Only people in this chat can join its private topic.
+  useEffect(() => {
+    setTypingUsers({});
+    if (!roomId || !profile?.id) return undefined;
+    const typingChannel = openPrivateChannel(`chat:${roomId}`, {
+      listen: (channel) => channel.on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (!payload?.id || payload.id === profile.id) return;
+        setTypingUsers(({ [payload.id]: _previous, ...others }) => (
+          payload.isTyping ? { ...others, [payload.id]: { name: payload.name, time: Date.now() } } : others
+        ));
+      })
     });
-  }, [profile?.email, user?.email, chatMode, messageRoomKey, activeDirectConv?.id]);
+    typingChannelRef.current = typingChannel;
+    return () => {
+      typingChannelRef.current = null;
+      typingChannel.close();
+    };
+  }, [roomId, profile?.id]);
 
   const handleInputChange = (val) => {
     setInputValue(val);
@@ -676,13 +644,7 @@ export const TeamChat = ({
   }, []);
 
   // Mobile Back button smooth close handler
-  const handleMobileBack = () => {
-    setIsMobileClosing(true);
-    setTimeout(() => {
-      setIsMobileChatOpen(false);
-      setIsMobileClosing(false);
-    }, 200);
-  };
+  const handleMobileBack = () => setIsMobileChatOpen(false);
 
   // Channel & Conversation Switchers
   const handleSelectChannel = (channelId) => {
@@ -778,291 +740,68 @@ export const TeamChat = ({
     loadMessages();
 
     let rtChannel = null;
-    let directRtChannel = null;
-    let bc = null;
-    let typingBc = null;
+    if (supabase && roomId) {
+      const isDirect = chatMode === 'direct';
+      const table = isDirect ? 'direct_messages' : 'messages';
+      const filter = isDirect
+        ? `conversation_id=eq.${activeDirectConv.id}`
+        : isGroupMode ? `group_id=eq.${activeGroupId}` : `channel=eq.${activeChannel}`;
 
-    if (supabase) {
-      // 1. Channel and group messages (same table). RLS decides which rows reach this client.
-      if (chatMode === 'channel' || isGroupMode) {
-        const roomFilter = isGroupMode ? `group_id=eq.${activeGroupId}` : `channel=eq.${activeChannel}`;
-        const isInRoom = (msg) => (isGroupMode
-          ? msg.group_id === activeGroupId
-          : !msg.group_id && (msg.channel || 'general') === activeChannel);
+      const handleInsert = ({ new: newMsg }) => {
+        if (processedMsgIdsRef.current.has(newMsg.id)) return;
+        processedMsgIdsRef.current.add(newMsg.id);
+        newlyArrivedIdsRef.current.add(newMsg.id);
+        setMessages(prev => {
+          const optIndex = prev.findIndex(
+            m => m.isOptimistic && m.sender_id === newMsg.sender_id && m.content === newMsg.content
+          );
+          return optIndex === -1 ? [...prev, newMsg] : prev.map((m, i) => (i === optIndex ? newMsg : m));
+        });
+        setTimeout(() => scrollToBottom(true, false), 40);
 
-        rtChannel = supabase
-          .channel(`realtime-chat-${messageRoomKey}`)
-          .on(
-            'postgres_changes',
-            { event: 'INSERT', schema: 'public', table: 'messages', filter: roomFilter },
-            (payload) => {
-              if (payload.new) {
-                const newMsg = payload.new;
-                if (!isInRoom(newMsg)) return;
-                if (processedMsgIdsRef.current.has(newMsg.id)) return;
-                processedMsgIdsRef.current.add(newMsg.id);
-                newlyArrivedIdsRef.current.add(newMsg.id);
+        if (isDirect) showInConversationList(newMsg);
+        if (newMsg.sender_id === profile?.id) return;
+        if (isDirect) {
+          directChatApi.markAsRead(activeDirectConv.id, profile.id);
+          return;
+        }
+        if (isGroupMode && !document.hidden) markGroupRead(activeGroupId);
+        notificationService.notifyChatMessage({
+          senderName: newMsg.mentions?.includes(profile?.id) ? `${newMsg.sender_name} mentioned you` : newMsg.sender_name,
+          content: newMsg.content,
+          currentPath: window.location.pathname,
+          messageId: newMsg.id
+        });
+      };
 
-                setMessages(prev => {
-                  const optIndex = prev.findIndex(
-                    m => m.isOptimistic && m.sender_id === newMsg.sender_id && m.content === newMsg.content
-                  );
-                  if (optIndex !== -1) {
-                    const updated = [...prev];
-                    updated[optIndex] = newMsg;
-                    return updated;
-                  }
-                  return [...prev, newMsg];
-                });
-                setTimeout(() => scrollToBottom(true, false), 40);
-                if (isGroupMode && !document.hidden && newMsg.sender_id !== profile?.id) markGroupRead(activeGroupId);
-
-                const myEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
-                if (newMsg.sender_email && myEmail && newMsg.sender_email.toLowerCase() !== myEmail) {
-                  notificationService.notifyChatMessage({
-                    senderName: newMsg.sender_name,
-                    content: newMsg.content || newMsg.file_name,
-                    currentPath: window.location.pathname,
-                    messageId: newMsg.id
-                  });
-                }
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: 'UPDATE', schema: 'public', table: 'messages', filter: roomFilter },
-            (payload) => {
-              if (payload.new) {
-                const updatedMsg = payload.new;
-                if (!isInRoom(updatedMsg)) return;
-                setMessages(prev => prev.map(m => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)));
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            { event: 'DELETE', schema: 'public', table: 'messages' },
-            (payload) => {
-              if (payload.old?.id) {
-                processedMsgIdsRef.current.delete(payload.old.id);
-                setMessages(prev => prev.filter(m => m.id !== payload.old.id));
-              }
-            }
-          )
-          .on('broadcast', { event: 'typing' }, ({ payload }) => {
-            if (payload?.targetId === messageRoomKey) {
-              handleTypingSignal(payload);
-            }
-          })
-          .subscribe();
-
-        realtimeChannelRef.current = rtChannel;
-
-        try {
-          bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
-          bc.onmessage = (event) => {
-            if (event.data?.type === 'NEW_MESSAGE' && event.data.message) {
-              const msg = event.data.message;
-              if (!isInRoom(msg)) return;
-              if (processedMsgIdsRef.current.has(msg.id)) return;
-              processedMsgIdsRef.current.add(msg.id);
-              newlyArrivedIdsRef.current.add(msg.id);
-
-              setMessages(prev => {
-                if (prev.some(m => m.id === msg.id)) return prev;
-                return [...prev, msg];
-              });
-              setTimeout(() => scrollToBottom(true, false), 40);
-            } else if (event.data?.type === 'DELETE_MESSAGE') {
-              setMessages(prev => prev.filter(m => m.id !== event.data.id));
-            }
-          };
-
-          typingBc = new BroadcastChannel(`teamsync_typing_channel_${messageRoomKey}`);
-          typingBcRef.current = typingBc;
-          typingBc.onmessage = (event) => {
-            if (event.data && event.data.targetId === messageRoomKey) {
-              handleTypingSignal(event.data);
-            }
-          };
-        } catch {}
-      }
-
-      // 2. Direct Messages Realtime Subscription
-      if (chatMode === 'direct' && activeDirectConv) {
-        directRtChannel = supabase
-          .channel(`realtime-direct-${activeDirectConv.id}`)
-          .on(
-            'postgres_changes',
-            {
-              event: 'INSERT',
-              schema: 'public',
-              table: 'direct_messages',
-              filter: `conversation_id=eq.${activeDirectConv.id}`
-            },
-            async (payload) => {
-              if (payload.new) {
-                const newMsg = payload.new;
-                if (processedMsgIdsRef.current.has(newMsg.id)) return;
-                processedMsgIdsRef.current.add(newMsg.id);
-                newlyArrivedIdsRef.current.add(newMsg.id);
-
-                setMessages(prev => {
-                  const optIndex = prev.findIndex(
-                    m => m.isOptimistic && m.sender_id === newMsg.sender_id && m.content === newMsg.content
-                  );
-                  if (optIndex !== -1) {
-                    const updated = [...prev];
-                    updated[optIndex] = newMsg;
-                    return updated;
-                  }
-                  return [...prev, newMsg];
-                });
-                setTimeout(() => scrollToBottom(true, false), 40);
-
-                // Auto-mark as read if we are the recipient
-                if (profile?.id && newMsg.recipient_id === profile.id) {
-                  await directChatApi.markAsRead(activeDirectConv.id, profile.id);
-                }
-
-                // Update conversation list preview
-                setDirectConversations(prev =>
-                  prev.map(c =>
-                    c.id === activeDirectConv.id
-                      ? {
-                          ...c,
-                          lastMessageAt: newMsg.created_at,
-                          lastMessagePreview: newMsg.content || newMsg.file_name || 'Attachment'
-                        }
-                      : c
-                  )
-                );
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              event: 'UPDATE',
-              schema: 'public',
-              table: 'direct_messages',
-              filter: `conversation_id=eq.${activeDirectConv.id}`
-            },
-            (payload) => {
-              if (payload.new) {
-                const updatedMsg = payload.new;
-                setMessages(prev =>
-                  prev.map(m => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m))
-                );
-              }
-            }
-          )
-          .on(
-            'postgres_changes',
-            {
-              // Delete events carry only the primary key, so a conversation filter would drop them all.
-              event: 'DELETE',
-              schema: 'public',
-              table: 'direct_messages'
-            },
-            (payload) => {
-              if (payload.old?.id) {
-                processedMsgIdsRef.current.delete(payload.old.id);
-                setMessages(prev => prev.filter(m => m.id !== payload.old.id));
-              }
-            }
-          )
-          .on('broadcast', { event: 'typing' }, ({ payload }) => {
-            if (payload?.targetId === activeDirectConv.id) {
-              handleTypingSignal(payload);
-            }
-          })
-          .subscribe();
-
-        realtimeChannelRef.current = directRtChannel;
-
-        try {
-          typingBc = new BroadcastChannel(`teamsync_typing_dm_${activeDirectConv.id}`);
-          typingBcRef.current = typingBc;
-          typingBc.onmessage = (event) => {
-            if (event.data && event.data.targetId === activeDirectConv.id) {
-              handleTypingSignal(event.data);
-            }
-          };
-        } catch {}
-      }
-
+      rtChannel = supabase
+        // A unique name: supabase.channel() would return the previous chat's channel while it closes.
+        .channel(`messages-${roomId}-${crypto.randomUUID()}`)
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table, filter }, handleInsert)
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table, filter }, ({ new: updatedMsg }) => {
+          setMessages(prev => prev.map(m => (m.id === updatedMsg.id ? { ...m, ...updatedMsg } : m)));
+        })
+        // Delete events carry only the primary key, so a filter would drop them all.
+        .on('postgres_changes', { event: 'DELETE', schema: 'public', table }, ({ old }) => {
+          processedMsgIdsRef.current.delete(old.id);
+          setMessages(prev => prev.filter(m => m.id !== old.id));
+        })
+        .subscribe();
     }
-
-    // DirectChat cross-tab synchronization
-    const unsubBroadcast = directChatApi.onBroadcastEvent((data) => {
-      if (data.type === 'MESSAGE_SENT' && data.payload) {
-        const msg = data.payload;
-        if (chatMode === 'direct' && activeDirectConv?.id === msg.conversation_id) {
-          if (!processedMsgIdsRef.current.has(msg.id)) {
-            processedMsgIdsRef.current.add(msg.id);
-            setMessages(prev => (prev.some(m => m.id === msg.id) ? prev : [...prev, msg]));
-            setTimeout(() => scrollToBottom(true, false), 40);
-          }
-        }
-      } else if (data.type === 'MESSAGES_READ' && data.payload) {
-        if (chatMode === 'direct' && activeDirectConv?.id === data.payload.conversationId) {
-          setMessages(prev => prev.map(m => ({ ...m, is_read: true })));
-        }
-      } else if (data.type === 'CONVERSATION_CREATED') {
-        loadDirectConversations();
-      }
-    });
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      if (rtChannel && supabase) supabase.removeChannel(rtChannel);
-      if (directRtChannel && supabase) supabase.removeChannel(directRtChannel);
-      if (bc) bc.close();
-      if (typingBc) {
-        typingBc.close();
-        typingBcRef.current = null;
-      }
+      if (rtChannel) supabase.removeChannel(rtChannel);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-      unsubBroadcast();
       notificationService.setForegroundState(false);
     };
-    // Switching groups re-runs this through loadMessages and handleTypingSignal, which depend on the group.
-  }, [
-    chatMode,
-    activeChannel,
-    activeDirectConv?.id,
-    profile?.id,
-    handleTypingSignal,
-    loadMessages,
-    scrollToBottom
-  ]);
+    // roomId stands for the chat mode and the open channel, group or conversation.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomId, profile?.id, loadMessages, scrollToBottom, markGroupRead]);
 
-  // ── Global Direct Inbox Subscription ────────────────────────────────────────
-  // IMPORTANT: This effect is intentionally isolated from the main subscription
-  // effect above. It must only re-run when `profile?.id` changes (i.e. user
-  // switches accounts or signs in/out).
-  //
-  // Root cause of the production error
-  // ────────────────────────────────────
-  // supabase.channel(name) is DEDUPLICATED: calling it a second time with the
-  // same topic returns the EXISTING already-subscribed instance. If any part of
-  // the code then calls .on('postgres_changes', …) on that already-joined
-  // channel, the SDK throws:
-  //   "cannot add 'postgres_changes' callbacks after 'subscribe'"
-  //
-  // Previously this channel was created inside the big subscription effect whose
-  // dependencies included chatMode, activeDirectConv?.id, usersMap, and
-  // loadDirectConversations. Every time the user switched conversations (or the
-  // users map re-loaded), the effect re-ran: the cleanup removed rtChannel and
-  // directRtChannel but NOT globalDirectChannel, so the next run found the
-  // already-subscribed instance and tried to add a new postgres_changes listener
-  // to it → crash.
-  //
-  // Fix: separate this channel into its own effect keyed ONLY on profile?.id.
-  // All volatile state (chatMode, activeDirectConv, usersMap, …) is read through
-  // stable refs so the handler stays current without forcing a re-subscribe.
+  // Direct messages for conversations that are not open. Kept apart from the open chat's
+  // subscription so that switching chats never re-subscribes it; handlers read current state
+  // through refs.
   useEffect(() => {
     if (!supabase || !profile?.id) return;
 
@@ -1149,7 +888,7 @@ export const TeamChat = ({
   }, [loading, chatMode, activeChannel, activeDirectConv?.id, activeGroupId, scrollToBottom]);
 
   // File Upload Handlers
-  const handleFileSelect = (e, fileTypeHint = 'document') => {
+  const handleFileSelect = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -1199,216 +938,87 @@ export const TeamChat = ({
     inputRef.current?.focus();
   };
 
-  const removeAttachment = () => {
-    if (attachmentPreview?.url && attachmentPreview.url.startsWith('blob:')) {
-      try {
-        URL.revokeObjectURL(attachmentPreview.url);
-      } catch {}
-    }
+  const clearAttachment = () => {
     setSelectedFile(null);
     setAttachmentPreview(null);
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    if (imageInputRef.current) imageInputRef.current.value = '';
-    if (videoInputRef.current) videoInputRef.current.value = '';
+    for (const ref of [fileInputRef, imageInputRef, videoInputRef]) {
+      if (ref.current) ref.current.value = '';
+    }
   };
 
-  // Instant Message Delivery with Optimistic UI
+  const removeAttachment = () => {
+    if (attachmentPreview?.url?.startsWith('blob:')) URL.revokeObjectURL(attachmentPreview.url);
+    clearAttachment();
+  };
+
   const handleSendMessage = async (e) => {
     if (e) e.preventDefault();
     if ((!inputValue.trim() && !selectedFile) || sending) return;
 
     const content = inputValue.trim();
-    const fileToSend = selectedFile;
+    const file = selectedFile;
+    const previewUrl = attachmentPreview?.url || null;
 
     broadcastTyping(false);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
-
     setInputValue('');
-    removeAttachment();
+    setMention(null);
+    // The preview address stays valid: the message on screen uses it until the stored one arrives.
+    clearAttachment();
     setError('');
     setIsEmojiPickerOpen(false);
 
-    const senderName = profile?.full_name || user?.user_metadata?.full_name || user?.email?.split('@')[0] || 'Team Member';
-    const senderEmail = profile?.email || user?.email || '';
-    const senderRole = profile?.role || 'MEMBER';
-    const senderId = profile?.id || user?.id;
-
-    // Optimistic UI insertion
-    const optId = 'opt-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7);
-    const optimisticMsg = {
-      id: optId,
-      content,
-      sender_id: senderId,
-      sender_name: senderName,
-      sender_email: senderEmail,
-      sender_role: senderRole,
-      recipient_id: chatMode === 'direct' ? activeDirectConv?.otherParticipant?.id : null,
-      file_url: attachmentPreview?.url || null,
-      file_name: fileToSend?.name || null,
-      file_size: fileToSend?.size || null,
-      file_type: fileToSend ? (fileToSend.type?.startsWith('image/') ? 'image' : 'document') : null,
-      created_at: new Date().toISOString(),
-      isOptimistic: true,
-      is_read: false
-    };
-
-    newlyArrivedIdsRef.current.add(optId);
-    setMessages(prev => [...prev, optimisticMsg]);
-    setTimeout(() => scrollToBottom(true, true), 20);
-
     setSending(true);
-
-    try {
-      let attachmentData = null;
-      if (fileToSend) {
-        attachmentData = await uploadToActiveChat(fileToSend);
-      }
-
-      let newMsg = null;
-      if (chatMode !== 'direct') {
-        newMsg = await chatApi.sendMessage({
-          content,
-          senderId,
-          senderName,
-          senderEmail,
-          senderRole,
-          attachment: attachmentData,
-          channel: activeChannel,
-          groupId: isGroupMode ? activeGroupId : null
-        });
-
-        try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
-          bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
-          bc.close();
-        } catch {}
-      } else if (chatMode === 'direct' && activeDirectConv) {
-        newMsg = await directChatApi.sendMessage({
-          conversationId: activeDirectConv.id,
-          senderId: profile.id,
-          recipientId: activeDirectConv.otherParticipant.id,
-          content,
-          attachment: attachmentData
-        });
-
-        // Update direct conversation preview in sidebar
-        setDirectConversations(prev =>
-          prev.map(c =>
-            c.id === activeDirectConv.id
-              ? {
-                  ...c,
-                  lastMessageAt: newMsg.created_at,
-                  lastMessagePreview: newMsg.content || newMsg.file_name || 'Attachment'
-                }
-              : c
-          )
-        );
-      }
-
-      if (newMsg) {
-        newlyArrivedIdsRef.current.add(newMsg.id);
-        settleOptimisticMessage(optId, newMsg);
-      }
-    } catch (err) {
-      console.error('Error sending message:', err);
-      setError(err.message || 'Failed to send message. Please try again.');
-      setInputValue(prev => prev || content);
-      setMessages(prev => prev.filter(m => m.id !== optId));
-    } finally {
-      setSending(false);
-      setTimeout(() => scrollToBottom(true, false), 40);
-    }
+    const isSent = await deliverMessage({
+      content: content || file.name, file, previewUrl, mentions: getMentionedIds(content, mentionablePeople)
+    });
+    if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
+    // Give the text back so nothing has to be typed twice.
+    if (!isSent) setInputValue(prev => prev || content);
+    setSending(false);
+    setTimeout(() => scrollToBottom(true, false), 40);
   };
 
-  // Voice Note Sender
-  const handleSendVoice = async (audioBlob, duration) => {
+  const handleSendVoice = async (audioFile, duration) => {
     setIsRecordingVoice(false);
-    if (!audioBlob) return;
+    const previewUrl = URL.createObjectURL(audioFile);
+    await deliverMessage({ content: `Voice message (${Math.round(duration)}s)`, file: audioFile, previewUrl });
+    URL.revokeObjectURL(previewUrl);
+  };
 
-    const senderName = profile?.full_name || user?.user_metadata?.full_name || 'Team Member';
-    const senderEmail = profile?.email || user?.email || '';
-    const senderRole = profile?.role || 'MEMBER';
-    const senderId = profile?.id || user?.id;
-
-    const optId = 'opt-audio-' + Date.now();
-    const tempAudioUrl = URL.createObjectURL(audioBlob);
-    const optimisticMsg = {
-      id: optId,
-      content: 'Voice message',
-      sender_id: senderId,
-      sender_name: senderName,
-      sender_email: senderEmail,
-      sender_role: senderRole,
-      recipient_id: chatMode === 'direct' ? activeDirectConv?.otherParticipant?.id : null,
-      file_url: tempAudioUrl,
-      file_name: `Voice note (${Math.round(duration)}s)`,
-      file_size: audioBlob.size,
-      file_type: 'audio',
-      created_at: new Date().toISOString(),
-      isOptimistic: true,
-      is_read: false
-    };
-
-    newlyArrivedIdsRef.current.add(optId);
-    setMessages(prev => [...prev, optimisticMsg]);
-    setTimeout(() => scrollToBottom(true, true), 20);
-
-    try {
-      const audioFile = new File([audioBlob], `voice_note_${Date.now()}.webm`, { type: 'audio/webm' });
-      const attachmentData = await uploadToActiveChat(audioFile);
-
-      let newMsg = null;
-      if (chatMode !== 'direct') {
-        newMsg = await chatApi.sendMessage({
-          content: `Voice message (${Math.round(duration)}s)`,
-          senderId,
-          senderName,
-          senderEmail,
-          senderRole,
-          attachment: attachmentData,
-          channel: activeChannel,
-          groupId: isGroupMode ? activeGroupId : null
-        });
-
-        try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
-          bc.postMessage({ type: 'NEW_MESSAGE', message: newMsg });
-          bc.close();
-        } catch {}
-      } else if (chatMode === 'direct' && activeDirectConv) {
-        newMsg = await directChatApi.sendMessage({
-          conversationId: activeDirectConv.id,
-          senderId: profile.id,
-          recipientId: activeDirectConv.otherParticipant.id,
-          content: `Voice message (${Math.round(duration)}s)`,
-          attachment: attachmentData
-        });
-
-        setDirectConversations(prev =>
-          prev.map(c =>
-            c.id === activeDirectConv.id
-              ? {
-                  ...c,
-                  lastMessageAt: newMsg.created_at,
-                  lastMessagePreview: 'Voice note'
-                }
-              : c
-          )
-        );
-      }
-
-      if (newMsg) {
-        newlyArrivedIdsRef.current.add(newMsg.id);
-        settleOptimisticMessage(optId, newMsg);
-      }
-    } catch (err) {
-      console.error('Failed to send voice note:', err);
-      setError('Failed to upload voice note.');
-      setMessages(prev => prev.filter(m => m.id !== optId));
-    }
+  // Mentions: { start, query, index } while a name is being typed after "@"
+  const [mention, setMention] = useState(null);
+  const mentionMatches = useMemo(
+    () => (mention ? matchPeople(mentionablePeople, mention.query) : []),
+    [mention, mentionablePeople]
+  );
+  const activeMention = mentionMatches[Math.min(mention?.index ?? 0, mentionMatches.length - 1)];
+  const updateMention = (text, caret) => {
+    const found = findMentionQuery(text, caret);
+    setMention(found && { ...found, index: 0 });
+  };
+  const insertMention = (person) => {
+    const before = `${inputValue.slice(0, mention.start)}@${person.full_name} `;
+    const after = inputValue.slice(mention.start + 1 + mention.query.length);
+    setInputValue(before + after);
+    setMention(null);
+    requestAnimationFrame(() => {
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(before.length, before.length);
+    });
   };
 
   const handleKeyDown = (e) => {
+    if (mentionMatches.length > 0) {
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (step || e.key === 'Enter' || e.key === 'Tab' || e.key === 'Escape') {
+        e.preventDefault();
+        if (step) setMention({ ...mention, index: (mention.index + step + mentionMatches.length) % mentionMatches.length });
+        else if (e.key === 'Escape') setMention(null);
+        else insertMention(activeMention);
+        return;
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSendMessage();
@@ -1420,62 +1030,40 @@ export const TeamChat = ({
     inputRef.current?.focus();
   };
 
-  const handleDeleteMessage = useCallback(async (msgId) => {
+  const [messageToDelete, setMessageToDelete] = useState(null);
+  const [isDeletingMessage, setIsDeletingMessage] = useState(false);
+  const handleDeleteMessage = async () => {
+    setIsDeletingMessage(true);
     try {
-      if (chatMode !== 'direct') {
-        await chatApi.deleteMessage(msgId);
-        setMessages(prev => prev.filter(m => m.id !== msgId));
-        try {
-          const bc = new BroadcastChannel(`teamsync_chat_channel_${messageRoomKey}`);
-          bc.postMessage({ type: 'DELETE_MESSAGE', id: msgId });
-          bc.close();
-        } catch {}
-      } else {
-        await directChatApi.deleteMessage(msgId, profile?.id);
-        setMessages(prev => prev.filter(m => m.id !== msgId));
-      }
+      await (chatMode === 'direct' ? directChatApi : chatApi).deleteMessage(messageToDelete.id);
+      setMessages(prev => prev.filter(m => m.id !== messageToDelete.id));
+      if (chatMode === 'direct') loadDirectConversations();
     } catch (err) {
-      console.error('Failed to delete message:', err);
-      setError(err.message || 'The message could not be deleted.');
-    }
-  }, [chatMode, messageRoomKey, profile?.id]);
-
-  const handleStartCall = async (callType = 'video') => {
-    try {
-      const roomId = chatMode === 'direct'
-        ? `dm_${activeDirectConv.id}`
-        : messageRoomKey;
-
-      // If call is already active in this room, join session
-      if (ongoingCall && ongoingCall.room_id === roomId && ongoingCall.status === 'ongoing') {
-        acceptCall(ongoingCall);
-        return;
-      }
-
-      const roomTitle = chatMode === 'direct'
-        ? `Call with ${activeDirectConv.otherParticipant.full_name}`
-        : isGroupMode
-          ? activeGroup?.name || 'Group call'
-          : (activeChannel === 'leadership' ? 'Leadership Council' : (initialTitle || 'Team Chat'));
-
-      await startCall(callType, roomId, roomTitle);
-    } catch (err) {
-      console.error('Error starting call:', err);
-      setError(err.message || 'Failed to start call. Please try again.');
+      setError(describeError(err, 'The message could not be deleted.'));
+    } finally {
+      setIsDeletingMessage(false);
+      setMessageToDelete(null);
     }
   };
 
-  const handleJoinCall = (call) => {
-    acceptCall(call || ongoingCall);
+  const handleStartCall = async (callType) => {
+    if (ongoingCall) {
+      joinCall(ongoingCall);
+      return;
+    }
+    const roomTitle = chatMode === 'direct'
+      ? `Call with ${activeDirectConv.otherParticipant.full_name}`
+      : isGroupMode
+        ? activeGroup?.name || 'Group call'
+        : (activeChannel === 'leadership' ? 'Leadership Council' : 'Team Chat');
+    try {
+      await startCall({ callType, roomId, roomTitle });
+    } catch (err) {
+      setError(describeError(err, 'The call could not be started.'));
+    }
   };
 
-  const formatFileSize = (bytes) => {
-    if (!bytes) return '0 B';
-    const k = 1024;
-    const sizes = ['B', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + ' ' + sizes[i];
-  };
+  const getMentionedPeople = (msg) => (msg.mentions?.length ? msg.mentions.map((id) => usersMap[id]).filter(Boolean) : undefined);
 
   // Filtered direct conversations
   const filteredDirectConversations = useMemo(() => {
@@ -1555,21 +1143,21 @@ export const TeamChat = ({
         ref={fileInputRef}
         type="file"
         accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.json,.zip"
-        onChange={(e) => handleFileSelect(e, 'document')}
+        onChange={handleFileSelect}
         className="hidden"
       />
       <input
         ref={imageInputRef}
         type="file"
         accept="image/*"
-        onChange={(e) => handleFileSelect(e, 'image')}
+        onChange={handleFileSelect}
         className="hidden"
       />
       <input
         ref={videoInputRef}
         type="file"
         accept="video/mp4,video/webm,video/quicktime"
-        onChange={(e) => handleFileSelect(e, 'video')}
+        onChange={handleFileSelect}
         className="hidden"
       />
 
@@ -1753,6 +1341,9 @@ export const TeamChat = ({
                       </div>
                       <div className="flex items-center justify-between gap-2 mt-0.5">
                         <p className="text-[11px] text-neutral-400 truncate">{getGroupPreview(group)}</p>
+                        {group.unread_mentions > 0 && (
+                          <span className="ml-auto shrink-0 text-xs font-bold text-violet-300" title="You were mentioned" aria-label="You were mentioned">@</span>
+                        )}
                         {group.unread_count > 0 && (
                           <span className="px-1.5 rounded-full text-[10px] font-bold bg-violet-600 text-white shrink-0" aria-label={`${group.unread_count} unread`}>
                             {group.unread_count > 99 ? '99+' : group.unread_count}
@@ -1836,7 +1427,7 @@ export const TeamChat = ({
                             {conv.lastMessagePreview || 'Started conversation'}
                           </p>
                           {conv.unreadCount > 0 && (
-                            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0 shadow-sm animate-pulse">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0 shadow-sm animate-pulse">
                               {conv.unreadCount}
                             </span>
                           )}
@@ -1857,7 +1448,7 @@ export const TeamChat = ({
       <div
         className={`flex-1 flex flex-col min-w-0 bg-neutral-950 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
           !isMobileChatOpen ? 'hidden md:flex' : 'flex'
-        } ${isMobileClosing ? 'animate-mobile-chat-exit' : 'animate-mobile-chat-enter md:animate-none'}`}
+        } max-md:animate-[chatPanelEnter_200ms_ease-out]`}
       >
         {/* 1. Header Bar */}
         <div className="px-4 md:px-5 py-3 bg-black border-b border-neutral-800 flex items-center justify-between shrink-0">
@@ -1887,14 +1478,16 @@ export const TeamChat = ({
 
             {/* Avatar Icon */}
             {isDirectMode ? (
-              <Avatar
-                src={otherPerson?.avatar_url}
-                name={otherPerson?.full_name}
-                size="md"
-                rounded="rounded-xl"
-                showStatus={true}
-                status={isOtherOnline ? 'online' : 'offline'}
-              />
+              <Link to={`/profile/${otherPerson.id}`} className="shrink-0 rounded-xl" aria-label={`View ${otherPerson.full_name}'s profile`}>
+                <Avatar
+                  src={otherPerson.avatar_url}
+                  name={otherPerson.full_name}
+                  size="md"
+                  rounded="rounded-xl"
+                  showStatus={true}
+                  status={isOtherOnline ? 'online' : 'offline'}
+                />
+              </Link>
             ) : isGroupMode ? (
               <GroupAvatar src={activeGroup?.avatar_url} />
             ) : (
@@ -1919,7 +1512,9 @@ export const TeamChat = ({
             <div className="flex flex-col min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm md:text-base font-bold text-white tracking-tight truncate">
-                  {currentChatTitle}
+                  {isDirectMode
+                    ? <Link to={`/profile/${otherPerson.id}`} className="hover:underline">{currentChatTitle}</Link>
+                    : currentChatTitle}
                 </h2>
                 {isDirectMode ? (
                   <span
@@ -1993,11 +1588,11 @@ export const TeamChat = ({
         </div>
 
         {/* 2. Active Call Banner */}
-        {ongoingCall && !activeCallSession && ongoingCall.id !== dismissedCallId && (
+        {ongoingCall && !activeCall && ongoingCall.id !== dismissedCallId && (
           <div className="p-3 bg-neutral-900/90 border-b border-neutral-800 shrink-0 animate-fadeIn">
             <ActiveCallBanner
               call={ongoingCall}
-              onJoin={handleJoinCall}
+              onJoin={() => joinCall(ongoingCall)}
               onDismiss={() => setDismissedCallId(ongoingCall.id)}
             />
           </div>
@@ -2066,8 +1661,8 @@ export const TeamChat = ({
             </div>
           ) : (
             messages.map((msg, index) => {
-              const myEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
-              const myId = profile?.id || user?.id;
+              const myEmail = profile.email.toLowerCase();
+              const myId = profile.id;
 
               const isSelf = Boolean(
                 (msg.sender_id && myId && msg.sender_id === myId) ||
@@ -2109,13 +1704,12 @@ export const TeamChat = ({
                         : msg;
                     })()}
                     isSelf={isSelf}
+                    currentUserId={profile?.id}
                     isOnline={senderOnline}
                     canDelete={canDelete}
-                    onDelete={handleDeleteMessage}
+                    onDelete={setMessageToDelete}
+                    mentionedPeople={getMentionedPeople(msg)}
                     isNew={isNew}
-                    currentUserId={profile?.id || user?.id}
-                    currentUserName={profile?.full_name || user?.user_metadata?.full_name || 'Member'}
-                    currentUserRole={profile?.role || 'MEMBER'}
                     onOpenTask={handleOpenTaskDetails}
                   />
                 </React.Fragment>
@@ -2256,97 +1850,25 @@ export const TeamChat = ({
                 Collaboration Tools
               </div>
 
-              {/* 2. Create Poll */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsPollModalOpen(true);
-                  setIsAttachMenuOpen(false);
-                }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-lg bg-purple-950/80 border border-purple-800 flex items-center justify-center text-purple-300 shrink-0">
-                  <BarChart2 className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold text-white block">Create Poll</span>
-                  <span className="text-[10px] text-neutral-400 block truncate">Team voting & consensus</span>
-                </div>
-              </button>
-
-              {/* 3. Create Note */}
-              <button
-                type="button"
-                onClick={() => {
-                  setNoteModalType('GENERAL');
-                  setIsNoteModalOpen(true);
-                  setIsAttachMenuOpen(false);
-                }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-lg bg-blue-950/80 border border-blue-800 flex items-center justify-center text-blue-300 shrink-0">
-                  <FileText className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold text-white block">Create Note</span>
-                  <span className="text-[10px] text-neutral-400 block truncate">Personal or team notes</span>
-                </div>
-              </button>
-
-              {/* 4. Create To-Do List */}
-              <button
-                type="button"
-                onClick={() => {
-                  setNoteModalType('TODO');
-                  setIsNoteModalOpen(true);
-                  setIsAttachMenuOpen(false);
-                }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-lg bg-emerald-950/80 border border-emerald-800 flex items-center justify-center text-emerald-300 shrink-0">
-                  <CheckSquare className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold text-white block">Create To-Do List</span>
-                  <span className="text-[10px] text-neutral-400 block truncate">Interactive task checklist</span>
-                </div>
-              </button>
-
-              {/* 5. Post Task Progress Report */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsReportModalOpen(true);
-                  setIsAttachMenuOpen(false);
-                }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-lg bg-amber-950/80 border border-amber-800 flex items-center justify-center text-amber-300 shrink-0">
-                  <TrendingUp className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold text-white block">Task Progress Report</span>
-                  <span className="text-[10px] text-neutral-400 block truncate">Milestones, progress % & blockers</span>
-                </div>
-              </button>
-
-              {/* 6. Request Task Transfer */}
-              <button
-                type="button"
-                onClick={() => {
-                  setIsTransferModalOpen(true);
-                  setIsAttachMenuOpen(false);
-                }}
-                className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
-              >
-                <div className="w-7 h-7 rounded-lg bg-indigo-950/80 border border-indigo-800 flex items-center justify-center text-indigo-300 shrink-0">
-                  <ArrowRightLeft className="w-4 h-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <span className="font-bold text-white block">Request Task Transfer</span>
-                  <span className="text-[10px] text-neutral-400 block truncate">Controlled reassignment handoff</span>
-                </div>
-              </button>
+              {COLLABORATION_TOOLS.map(({ dialog, label, hint, icon: Icon }) => (
+                <button
+                  key={dialog}
+                  type="button"
+                  onClick={() => {
+                    setCollaborationDialog(dialog);
+                    setIsAttachMenuOpen(false);
+                  }}
+                  className="w-full px-3 py-2 rounded-xl hover:bg-neutral-800 text-left flex items-center gap-3 transition cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-lg bg-neutral-950 border border-neutral-700 flex items-center justify-center text-neutral-300 shrink-0">
+                    <Icon className="w-4 h-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="font-bold text-white block">{label}</span>
+                    <span className="text-[10px] text-neutral-400 block truncate">{hint}</span>
+                  </span>
+                </button>
+              ))}
             </div>
           )}
 
@@ -2365,13 +1887,18 @@ export const TeamChat = ({
           )}
 
           {/* Input Bar or Voice Recording Bar */}
-          {isRecordingVoice ? (
+          {!canSendHere ? (
+            <p className="py-2.5 text-center text-xs text-neutral-400">Only group admins can send messages here.</p>
+          ) : isRecordingVoice ? (
             <VoiceRecorderBar
               onSend={handleSendVoice}
               onCancel={() => setIsRecordingVoice(false)}
             />
           ) : (
-            <form onSubmit={handleSendMessage} className="flex items-center gap-2 sm:gap-3">
+            <form onSubmit={handleSendMessage} className="relative flex items-center gap-2 sm:gap-3">
+              {mentionMatches.length > 0 && (
+                <MentionSuggestions people={mentionMatches} activeId={activeMention.id} onSelect={insertMention} />
+              )}
               {/* Main WhatsApp Pill */}
               <div className="flex-1 bg-neutral-900 border border-neutral-700 hover:border-neutral-600 focus-within:border-white rounded-full px-3 py-2 flex items-center gap-2 transition shadow-inner">
                 {/* 1. Attachment '+' Button */}
@@ -2405,8 +1932,16 @@ export const TeamChat = ({
                   ref={inputRef}
                   type="text"
                   value={inputValue}
-                  onChange={(e) => handleInputChange(e.target.value)}
+                  onChange={(e) => {
+                    handleInputChange(e.target.value);
+                    updateMention(e.target.value, e.target.selectionStart);
+                  }}
                   onKeyDown={handleKeyDown}
+                  onBlur={() => setMention(null)}
+                  aria-label={`Message ${currentChatTitle}`}
+                  aria-autocomplete="list"
+                  aria-controls={mentionMatches.length > 0 ? 'mention-suggestions' : undefined}
+                  aria-activedescendant={activeMention ? `mention-${activeMention.id}` : undefined}
                   placeholder={
                     isDirectMode
                       ? `Message ${otherPerson?.full_name?.split(' ')[0] || 'member'} privately...`
@@ -2473,70 +2008,36 @@ export const TeamChat = ({
         users={usersList}
         membersVersion={groupMembersVersion}
         onChanged={reloadGroups}
-        onLeft={() => {
+        onClosed={() => {
           setIsGroupInfoOpen(false);
           handleSelectChannel(defaultChannel);
           reloadGroups();
         }}
       />
 
+      <ConfirmModal
+        isOpen={Boolean(messageToDelete)}
+        title="Delete this message?"
+        message={messageToDelete?.file_url ? 'The message and its file will be deleted for everyone.' : 'The message will be deleted for everyone.'}
+        loading={isDeletingMessage}
+        onConfirm={handleDeleteMessage}
+        onCancel={() => setMessageToDelete(null)}
+      />
+
       {/* Past Call History Modal */}
       <CallHistoryModal
-        roomId={chatMode === 'direct' ? `dm_${activeDirectConv?.id}` : messageRoomKey}
+        roomId={roomId}
         isOpen={isHistoryModalOpen}
         onClose={() => setIsHistoryModalOpen(false)}
       />
 
-      {/* Collaboration Modals */}
-      <CreatePollModal
-        isOpen={isPollModalOpen}
-        onClose={() => setIsPollModalOpen(false)}
-        channel={chatMode === 'channel' ? activeChannel : null}
-        conversationId={chatMode === 'direct' ? activeDirectConv?.id : null}
-        groupId={isGroupMode ? activeGroupId : null}
-        currentUserId={profile?.id || user?.id}
-        onPollCreated={handlePollCreated}
-      />
-
-      <CreateNoteModal
-        isOpen={isNoteModalOpen}
-        onClose={() => setIsNoteModalOpen(false)}
-        initialType={noteModalType}
-        channel={chatMode === 'channel' ? activeChannel : null}
-        conversationId={chatMode === 'direct' ? activeDirectConv?.id : null}
-        currentUserId={profile?.id || user?.id}
-        onNoteCreated={handleNoteCreated}
-      />
-
-      <CreateProgressReportModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        channel={chatMode === 'channel' ? activeChannel : null}
-        conversationId={chatMode === 'direct' ? activeDirectConv?.id : null}
-        currentUserId={profile?.id || user?.id}
-        onReportSubmitted={handleReportSubmitted}
-      />
-
-      <TaskTransferModal
-        isOpen={isTransferModalOpen}
-        onClose={() => setIsTransferModalOpen(false)}
-        channel={chatMode === 'channel' ? activeChannel : null}
-        conversationId={chatMode === 'direct' ? activeDirectConv?.id : null}
-        currentUserId={profile?.id || user?.id}
-        currentUserRole={profile?.role || 'MEMBER'}
-        onTransferRequested={handleTransferRequested}
-      />
-
-      <TaskDetailsModal
-        isOpen={isTaskDetailsOpen}
-        onClose={() => {
-          setIsTaskDetailsOpen(false);
-          setTaskToInspect(null);
-        }}
-        task={taskToInspect}
-        currentUserId={profile?.id || user?.id}
-        currentUserRole={profile?.role || 'MEMBER'}
-      />
+      {collaborationDialog === 'poll' && <CreatePollModal {...collaborationDialogProps} onCreated={postPoll} />}
+      {(collaborationDialog === 'note' || collaborationDialog === 'todo') && (
+        <CreateNoteModal {...collaborationDialogProps} isTodo={collaborationDialog === 'todo'} onCreated={postNote} />
+      )}
+      {collaborationDialog === 'report' && <CreateProgressReportModal {...collaborationDialogProps} onCreated={postReport} />}
+      {collaborationDialog === 'transfer' && <TaskTransferModal {...collaborationDialogProps} onCreated={postTransfer} />}
+      {taskToInspect && <TaskDetailsModal task={taskToInspect} onClose={() => setTaskToInspect(null)} />}
     </div>
   );
 };

@@ -2,29 +2,32 @@ import { createClient } from '@supabase/supabase-js';
 
 const supabaseUrl =
   (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_URL : undefined) ??
-  (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_URL : undefined) ??
+  globalThis.process?.env?.VITE_SUPABASE_URL ??
   '';
 
 const supabaseAnonKey =
   (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_ANON_KEY : undefined) ??
-  (typeof process !== 'undefined' ? process.env?.VITE_SUPABASE_ANON_KEY : undefined) ??
+  globalThis.process?.env?.VITE_SUPABASE_ANON_KEY ??
   '';
 
 // Check if valid production credentials exist
-export const isConfigured = Boolean(
+const isConfigured = Boolean(
   supabaseUrl &&
   supabaseAnonKey &&
   !supabaseUrl.includes('placeholder') &&
   !supabaseAnonKey.includes('placeholder')
 );
 
-// In production, isDemoMode is strictly false unless explicitly set to 'true'
-const useMockData =
-  (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_USE_MOCK_DATA : undefined) ??
-  (typeof process !== 'undefined' ? process.env?.VITE_USE_MOCK_DATA : undefined) ??
-  '';
+// The client closes its connection in a pagehide listener of its own, and listeners run in the order
+// they were added. This one is added first, so handlers can still send a message.
+const pageCloseHandlers = new Set();
+globalThis.addEventListener?.('pagehide', () => pageCloseHandlers.forEach((handler) => handler()));
 
-export const isDemoMode = useMockData === 'true';
+/** Runs the handler when the page closes. Returns a function that removes it. */
+export const onPageClose = (handler) => {
+  pageCloseHandlers.add(handler);
+  return () => pageCloseHandlers.delete(handler);
+};
 
 export const supabase = isConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)

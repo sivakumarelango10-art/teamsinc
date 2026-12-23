@@ -1,8 +1,8 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
 import { app } from '../server/app.js';
+import { startTestApi } from './helpers/testApi.js';
 import { getDatabaseSslConfig, sanitizeDbErrorMessage } from '../server/db.js';
 
 describe('TeamSync API security middleware', () => {
@@ -41,10 +41,27 @@ describe('TeamSync API security middleware', () => {
   });
 
   it('rejects a forged identity header without a Supabase bearer token', async () => {
-    const response = await fetch(baseUrl + '/api/v1/users', {
+    const response = await fetch(baseUrl + '/api/v1/meetings', {
       headers: { 'x-teamsync-user-email': 'founder@example.com', 'x-teamsync-role': 'FOUNDER' }
     });
     assert.equal(response.status, 401);
+  });
+
+  it('rejects expired, foreign and malformed sessions', async () => {
+    const api = await startTestApi();
+    const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url');
+    const now = Math.floor(Date.now() / 1000);
+    const sub = '00000000-0000-4000-8000-000000000001';
+    const status = async (claims) => (await fetch(api.baseUrl + '/api/v1/meetings', {
+      headers: { Authorization: `Bearer ${encode({})}.${encode(claims)}.test` }
+    })).status;
+    try {
+      assert.equal(await status({ sub, iat: now - 7200, exp: now - 120 }), 401);
+      assert.equal(await status({ sub, iat: now + 600, exp: now + 3600 }), 401);
+      assert.equal(await status({ sub: 'not-an-id', exp: now + 3600 }), 401);
+    } finally {
+      await api.close();
+    }
   });
 
   it('rejects workspace headers as a substitute for a server API key', async () => {
@@ -78,9 +95,11 @@ describe('TeamSync API security middleware', () => {
     assert.ok(msg.includes('postgresql://[REDACTED]'));
   });
 
-  it('keeps scripts/sync_avatars_db.js free of hardcoded credentials or disabled TLS', () => {
-    const script = readFileSync(new URL('../scripts/sync_avatars_db.js', import.meta.url), 'utf8');
-    assert.equal(/postgresql:\/\/[^\s'"]+/.test(script), false);
-    assert.equal(/rejectUnauthorized\s*:\s*false/.test(script), false);
+  it('limits integration calls per address, whatever headers a caller sends', async () => {
+    const attempt = (n) => fetch(baseUrl + '/api/v1/tickets', { headers: { 'x-api-key': `guess-${n}`, 'x-forwarded-for': `10.0.0.${n}` } });
+    const statuses = [];
+    for (let n = 0; n < 61; n += 1) statuses.push((await attempt(n)).status);
+    assert.equal(statuses[0], 401);
+    assert.equal(statuses.at(-1), 429);
   });
 });

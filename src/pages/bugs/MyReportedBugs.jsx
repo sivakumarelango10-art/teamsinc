@@ -1,23 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Bug,
-  PlusCircle,
-  Clock,
-  CheckCircle2,
-  AlertTriangle,
-  User,
-  Image as ImageIcon,
-  RefreshCw
-} from 'lucide-react';
+import { Bug, PlusCircle, Clock, CheckCircle2, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { bugsApi } from '../../api/bugsApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useRealtime } from '../../hooks/useRealtime';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import ReportBugModal from '../../components/bugs/ReportBugModal';
+import { showError } from '../../utils/notices';
 
-export const MyReportedBugs = () => {
-  const { profile, user } = useAuth();
+const MyReportedBugs = () => {
+  const { profile } = useAuth();
   const [bugs, setBugs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -25,17 +17,13 @@ export const MyReportedBugs = () => {
   const fetchMyBugs = useCallback(async (isSilent = false) => {
     try {
       if (!isSilent) setLoading(true);
-      const userId = profile?.id || user?.id;
-      const data = await bugsApi.getBugs({
-        reported_by: userId
-      });
-      setBugs(data || []);
+      setBugs(await bugsApi.getBugs({ reported_by: profile.id }));
     } catch (err) {
-      console.error('Failed to load my bugs:', err);
+      showError(err, 'Your bug reports could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [profile?.id, user?.id]);
+  }, [profile.id]);
 
   useEffect(() => {
     fetchMyBugs(false);
@@ -44,8 +32,7 @@ export const MyReportedBugs = () => {
   // Real-time synchronization for bug reports
   useRealtime(
     'bug_reports',
-    () => fetchMyBugs(true),
-    { channelPrefix: 'my_bugs', broadcastChannel: 'teamsync_bc_bugs' }
+    () => fetchMyBugs(true)
   );
 
   const getSeverityBadge = (sev) => {
@@ -195,11 +182,7 @@ export const MyReportedBugs = () => {
       )}
 
       {/* Report Bug Modal */}
-      <ReportBugModal
-        isOpen={isReportModalOpen}
-        onClose={() => setIsReportModalOpen(false)}
-        onSuccess={fetchMyBugs}
-      />
+      {isReportModalOpen && <ReportBugModal onClose={() => setIsReportModalOpen(false)} onSuccess={fetchMyBugs} />}
     </div>
   );
 };

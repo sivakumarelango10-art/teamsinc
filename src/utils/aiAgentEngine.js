@@ -2,98 +2,17 @@
  * TeamSync Action-Oriented AI Workplace Agent Engine
  * Handles intent understanding, issue context generation, database-backed entity resolution,
  * confirmation processing, controlled action execution, role authorization enforcement,
- * duplicate execution prevention, and sanitized audit logging.
+ * and duplicate execution prevention.
  */
 
 import { tasksApi } from '../api/tasksApi.js';
 import { bugsApi } from '../api/bugsApi.js';
-import { departmentsApi } from '../api/departmentsApi.js';
-import { usersApi } from '../api/usersApi.js';
-
-const AUDIT_STORAGE_KEY = 'teamsync_agent_audit_log';
-
-// In-memory fallback for audit logging during SSR or Node testing
-const memoryAuditLogs = [];
 
 // In-memory idempotency tracker to prevent concurrent duplicate executions
 const executedActionIds = new Set();
 
 /**
- * 1. Recursive Audit Log Credential & Secret Sanitizer
- * Guarantees zero leakage of private tokens, passwords, or API keys into audit logs.
- */
-const SENSITIVE_KEYS = /^(password|token|secret|api[_-]?key|jwt|authorization|auth_token|service_key|service_role_key)$/i;
-
-export const sanitizeAuditDetails = (obj, depth = 0) => {
-  if (!obj || depth > 4) return obj;
-  if (typeof obj !== 'object') return obj;
-  if (Array.isArray(obj)) {
-    return obj.map(item => sanitizeAuditDetails(item, depth + 1));
-  }
-  const sanitized = {};
-  for (const [key, val] of Object.entries(obj)) {
-    if (SENSITIVE_KEYS.test(key)) {
-      sanitized[key] = '[REDACTED_SECRET]';
-    } else if (typeof val === 'object' && val !== null) {
-      sanitized[key] = sanitizeAuditDetails(val, depth + 1);
-    } else {
-      sanitized[key] = val;
-    }
-  }
-  return sanitized;
-};
-
-export const recordAgentAudit = ({
-  actorUserId,
-  actorName,
-  agentAction,
-  targetType,
-  targetId,
-  details = {},
-  success = true,
-  failureReason = null
-}) => {
-  const sanitizedDetails = sanitizeAuditDetails(details);
-
-  const entry = {
-    id: 'audit-' + Date.now() + '-' + Math.random().toString(36).substring(2, 7),
-    actor_user_id: actorUserId || 'anonymous',
-    actor_name: actorName || 'Team Member',
-    agent_action: agentAction,
-    target_type: targetType,
-    target_id: targetId || null,
-    details: sanitizedDetails,
-    success,
-    failure_reason: failureReason,
-    timestamp: new Date().toISOString()
-  };
-
-  memoryAuditLogs.unshift(entry);
-
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
-      const logs = raw ? JSON.parse(raw) : [];
-      logs.unshift(entry);
-      localStorage.setItem(AUDIT_STORAGE_KEY, JSON.stringify(logs.slice(0, 200)));
-    }
-  } catch {}
-
-  return entry;
-};
-
-export const getAgentAuditLogs = () => {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem(AUDIT_STORAGE_KEY);
-      if (raw) return JSON.parse(raw);
-    }
-  } catch {}
-  return memoryAuditLogs;
-};
-
-/**
- * 2. Natural Language Confirmation Evaluator
+ * Natural Language Confirmation Evaluator
  * Rejects questions, conversational text, and phrases with modifying clauses.
  */
 export const isConfirmationPhrase = (text) => {
@@ -137,7 +56,7 @@ export const isConfirmationPhrase = (text) => {
 };
 
 /**
- * 3. Natural Language Cancellation Evaluator
+ * Natural Language Cancellation Evaluator
  */
 const CANCELLATION_PATTERNS = [
   /^(no|no\s+thanks?|cancel|don'?t\s+send|stop|never\s+mind|not\s+now|forget\s+it|abort|nah|nope|don'?t\s+do\s+it)\b/i,
@@ -151,7 +70,7 @@ export const isCancellationPhrase = (text) => {
 };
 
 /**
- * 4. Priority Extractor
+ * Priority Extractor
  */
 export const extractPriority = (text) => {
   if (!text || typeof text !== 'string') return null;
@@ -164,7 +83,7 @@ export const extractPriority = (text) => {
 };
 
 /**
- * 5. Database-Backed Department Resolution
+ * Database-Backed Department Resolution
  * Never hallucinate departments: resolve against active database records.
  */
 export const resolveDepartment = (query, departments = []) => {
@@ -230,7 +149,7 @@ export const resolveDepartment = (query, departments = []) => {
 };
 
 /**
- * 6. Database-Backed User / Team Member Resolution
+ * Database-Backed User / Team Member Resolution
  * Resolves against active profiles in PostgreSQL / Supabase
  * Handles prefixes such as "change the assignee to Yashas", "assign to Yashas", etc.
  */
@@ -290,9 +209,9 @@ export const resolveUser = (query, users = []) => {
 };
 
 /**
- * 7. Issue Category & Potential Area Inference
+ * Issue Category & Potential Area Inference
  */
-export const inferIssueCategory = (text = '') => {
+const inferIssueCategory = (text = '') => {
   const lower = text.toLowerCase();
 
   if (lower.includes('video') || lower.includes('camera') || lower.includes('mic') || lower.includes('audio') || lower.includes('webrtc') || lower.includes('call')) {
@@ -358,7 +277,7 @@ export const inferIssueCategory = (text = '') => {
 };
 
 /**
- * 8. Fast Rule-Based Intent Classifier (Deterministic, Zero-Latency)
+ * Fast Rule-Based Intent Classifier (Deterministic, Zero-Latency)
  */
 export const classifyIntentRuleBased = ({ message, departments = [], users = [], pendingAction = null }) => {
   const text = message.trim();
@@ -545,7 +464,7 @@ export const classifyIntentRuleBased = ({ message, departments = [], users = [],
 };
 
 /**
- * 9. Controlled Action Dispatcher
+ * Controlled Action Dispatcher
  * Directly calls real backend APIs. Never lies or reports success unless API succeeds.
  * Enforces database-level role constraints (MEMBER cannot CREATE or ASSIGN tasks).
  * Enforces action idempotency to prevent duplicate mutations.
@@ -573,218 +492,134 @@ export const executeAgentAction = async ({
   // Per TeamSync database RLS architecture (schema.sql), only Founders and Admins
   // can insert into public.tasks or alter task assignments.
   if (action.type === 'CREATE_TASK' && normalizedRole !== 'FOUNDER' && normalizedRole !== 'ADMIN') {
-    const authError = new Error('Access Denied: Only Founders and Administrators can create workspace tasks. Team members can submit Issue Reports to be prioritized.');
-    recordAgentAudit({
-      actorUserId,
-      actorName,
-      agentAction: 'CREATE_TASK',
-      targetType: 'task',
-      details: { attemptedRole: normalizedRole, title: action.data?.title },
-      success: false,
-      failureReason: authError.message
-    });
-    throw authError;
+    throw new Error('Access Denied: Only Founders and Administrators can create workspace tasks. Team members can submit Issue Reports to be prioritized.');
   }
 
   if (action.type === 'ASSIGN_TASK' && normalizedRole !== 'FOUNDER' && normalizedRole !== 'ADMIN') {
-    const authError = new Error('Access Denied: Only Founders and Administrators have permission to assign or reassign tasks.');
-    recordAgentAudit({
-      actorUserId,
-      actorName,
-      agentAction: 'ASSIGN_TASK',
-      targetType: 'task',
-      details: { attemptedRole: normalizedRole, taskId: action.data?.taskId },
-      success: false,
-      failureReason: authError.message
-    });
-    throw authError;
+    throw new Error('Access Denied: Only Founders and Administrators have permission to assign or reassign tasks.');
   }
 
-  try {
-    switch (action.type) {
-      // ─────────────────────────────────────────────────────────────────────────
-      // A. CREATE_TASK
-      // ─────────────────────────────────────────────────────────────────────────
-      case 'CREATE_TASK': {
-        const { title, description, priority, deadline, assigned_to, department_id } = action.data;
+  switch (action.type) {
+    // ─────────────────────────────────────────────────────────────────────────
+    // A. CREATE_TASK
+    // ─────────────────────────────────────────────────────────────────────────
+    case 'CREATE_TASK': {
+      const { title, description, priority, deadline, assigned_to, department_id } = action.data;
 
-        // Default deadline 3 days out if none specified
-        let taskDeadline = deadline;
-        if (!taskDeadline) {
-          const d = new Date();
-          d.setDate(d.getDate() + 3);
-          taskDeadline = d.toISOString().split('T')[0];
-        }
+      if (!assigned_to) throw new Error('Choose who should do this task first.');
 
-        const task = await tasksApi.createTask({
-          title: title || 'Workspace Deliverable',
-          description: description || '',
-          priority: priority || 'MEDIUM',
-          deadline: taskDeadline,
-          assigned_to: assigned_to || null,
-          assigned_by: actorUserId,
-          department_id: department_id || null,
-          status: 'TODO'
-        });
-
-        if (!task || !task.id) {
-          throw new Error('Task creation did not return a valid task record.');
-        }
-
-        if (action.id) executedActionIds.add(action.id);
-
-        recordAgentAudit({
-          actorUserId,
-          actorName,
-          agentAction: 'CREATE_TASK',
-          targetType: 'task',
-          targetId: task.id,
-          details: { title: task.title, priority: task.priority, department_id, assigned_to },
-          success: true
-        });
-
-        return {
-          success: true,
-          actionType: 'CREATE_TASK',
-          recordId: task.id,
-          record: task,
-          message: `Done. Task "${task.title}" (ID: #${task.id.slice(0, 8)}) was successfully created in the workspace.`
-        };
+      // Default deadline 3 days out if none specified
+      let taskDeadline = deadline;
+      if (!taskDeadline) {
+        const d = new Date();
+        d.setDate(d.getDate() + 3);
+        taskDeadline = d.toISOString().split('T')[0];
       }
 
-      // ─────────────────────────────────────────────────────────────────────────
-      // B. CREATE_BUG / SEND_ISSUE
-      // ─────────────────────────────────────────────────────────────────────────
-      case 'CREATE_BUG':
-      case 'SEND_ISSUE': {
-        const { title, description, severity, steps_to_reproduce, department_id, assigned_to } = action.data;
+      const task = await tasksApi.createTask({
+        title: title || 'Workspace Deliverable',
+        description: description || '',
+        priority: priority || 'MEDIUM',
+        deadline: taskDeadline,
+        assigned_to,
+        assigned_by: actorUserId,
+        department_id: department_id || null,
+        status: 'TODO'
+      });
 
-        const bug = await bugsApi.reportBug({
-          title: title || 'System Operational Issue',
-          description: description || 'Reported via TeamSinc AI Workplace Agent.',
-          steps_to_reproduce: steps_to_reproduce || '',
-          severity: severity || 'MEDIUM',
-          reporterId: actorUserId,
-          reporterName: actorName,
-          reporterEmail: actorEmail
-        });
+      if (action.id) executedActionIds.add(action.id);
 
-        if (!bug || !bug.id) {
-          throw new Error('Bug reporting API did not return a valid record.');
-        }
-
-        // If an assignee was specified, update bug assignment
-        if (assigned_to) {
-          await bugsApi.updateBug(bug.id, { assigned_to }).catch(() => null);
-        }
-
-        if (action.id) executedActionIds.add(action.id);
-
-        recordAgentAudit({
-          actorUserId,
-          actorName,
-          agentAction: action.type,
-          targetType: 'bug_report',
-          targetId: bug.id,
-          details: { title: bug.title, severity: bug.severity, department_id, assigned_to },
-          success: true
-        });
-
-        return {
-          success: true,
-          actionType: action.type,
-          recordId: bug.id,
-          record: bug,
-          message: `Done. Issue report "${bug.title}" (ID: #${bug.id.slice(0, 8)}) was successfully submitted.`
-        };
-      }
-
-      // ─────────────────────────────────────────────────────────────────────────
-      // C. ASSIGN_TASK
-      // ─────────────────────────────────────────────────────────────────────────
-      case 'ASSIGN_TASK': {
-        const { taskId, assigned_to, department_id } = action.data;
-        if (!taskId) throw new Error('Task ID is required for assignment.');
-
-        const updated = await tasksApi.updateTask(taskId, {
-          assigned_to,
-          ...(department_id ? { department_id } : {})
-        });
-
-        if (!updated || !updated.id) {
-          throw new Error(`Failed to update task #${taskId}: Server did not return a record.`);
-        }
-
-        if (action.id) executedActionIds.add(action.id);
-
-        recordAgentAudit({
-          actorUserId,
-          actorName,
-          agentAction: 'ASSIGN_TASK',
-          targetType: 'task',
-          targetId: taskId,
-          details: { assigned_to, department_id },
-          success: true
-        });
-
-        return {
-          success: true,
-          actionType: 'ASSIGN_TASK',
-          recordId: taskId,
-          record: updated,
-          message: `Done. Task #${taskId.slice(0, 8)} was successfully updated and assigned.`
-        };
-      }
-
-      // ─────────────────────────────────────────────────────────────────────────
-      // D. UPDATE_TASK_STATUS
-      // ─────────────────────────────────────────────────────────────────────────
-      case 'UPDATE_TASK_STATUS': {
-        const { taskId, status } = action.data;
-        if (!taskId) throw new Error('Task ID is required to update status.');
-
-        const updated = await tasksApi.updateTaskStatus(taskId, status);
-
-        if (!updated || !updated.id) {
-          throw new Error(`Failed to update status for task #${taskId}.`);
-        }
-
-        if (action.id) executedActionIds.add(action.id);
-
-        recordAgentAudit({
-          actorUserId,
-          actorName,
-          agentAction: 'UPDATE_TASK_STATUS',
-          targetType: 'task',
-          targetId: taskId,
-          details: { status },
-          success: true
-        });
-
-        return {
-          success: true,
-          actionType: 'UPDATE_TASK_STATUS',
-          recordId: taskId,
-          record: updated,
-          message: `Done. Task status was successfully changed to ${status}.`
-        };
-      }
-
-      default:
-        throw new Error(`Unsupported agent action type: ${action.type}`);
+      return {
+        success: true,
+        actionType: 'CREATE_TASK',
+        recordId: task.id,
+        record: task,
+        message: `Done. Task "${task.title}" (ID: #${task.id.slice(0, 8)}) was successfully created in the workspace.`
+      };
     }
-  } catch (err) {
-    recordAgentAudit({
-      actorUserId,
-      actorName,
-      agentAction: action.type,
-      targetType: action.type.toLowerCase(),
-      targetId: action.data?.taskId || null,
-      details: action.data,
-      success: false,
-      failureReason: err.message
-    });
 
-    throw err;
+    // ─────────────────────────────────────────────────────────────────────────
+    // B. CREATE_BUG / SEND_ISSUE
+    // ─────────────────────────────────────────────────────────────────────────
+    case 'CREATE_BUG':
+    case 'SEND_ISSUE': {
+      const { title, description, severity, steps_to_reproduce, assigned_to } = action.data;
+      const department = action.preview?.departmentName;
+
+      const bug = await bugsApi.reportBug({
+        title: title || 'System Operational Issue',
+        description: [
+          description || 'Reported via TeamSinc AI Workplace Agent.',
+          department && `Suggested department: ${department}`
+        ].filter(Boolean).join('\n\n'),
+        stepsToReproduce: steps_to_reproduce,
+        severity: severity || 'MEDIUM',
+        reporter: { id: actorUserId, full_name: actorName, email: actorEmail, role: normalizedRole }
+      });
+
+      // The report is stored at this point, so a failed assignment must not look like a failed report.
+      let assignmentNote = '';
+      if (assigned_to) {
+        await bugsApi.updateBug(bug.id, { assigned_to }).catch((err) => {
+          assignmentNote = ` It could not be assigned: ${err.message}`;
+        });
+      }
+
+      if (action.id) executedActionIds.add(action.id);
+
+      return {
+        success: true,
+        actionType: action.type,
+        recordId: bug.id,
+        record: bug,
+        message: `Done. Issue report "${bug.title}" (ID: #${bug.id.slice(0, 8)}) was successfully submitted.${assignmentNote}`
+      };
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // C. ASSIGN_TASK
+    // ─────────────────────────────────────────────────────────────────────────
+    case 'ASSIGN_TASK': {
+      const { taskId, assigned_to, department_id } = action.data;
+      if (!taskId) throw new Error('Task ID is required for assignment.');
+
+      const updated = await tasksApi.updateTask(taskId, {
+        assigned_to,
+        ...(department_id ? { department_id } : {})
+      });
+
+      if (action.id) executedActionIds.add(action.id);
+
+      return {
+        success: true,
+        actionType: 'ASSIGN_TASK',
+        recordId: taskId,
+        record: updated,
+        message: `Done. Task #${taskId.slice(0, 8)} was successfully updated and assigned.`
+      };
+    }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // D. UPDATE_TASK_STATUS
+    // ─────────────────────────────────────────────────────────────────────────
+    case 'UPDATE_TASK_STATUS': {
+      const { taskId, status } = action.data;
+      if (!taskId) throw new Error('Task ID is required to update status.');
+
+      const updated = await tasksApi.updateTaskStatus(taskId, status);
+
+      if (action.id) executedActionIds.add(action.id);
+
+      return {
+        success: true,
+        actionType: 'UPDATE_TASK_STATUS',
+        recordId: taskId,
+        record: updated,
+        message: `Done. Task status was successfully changed to ${status}.`
+      };
+    }
+
+    default:
+      throw new Error(`Unsupported agent action type: ${action.type}`);
   }
 };

@@ -125,7 +125,7 @@ for (const liveLike of [false, true]) {
       await assert.rejects(send(owner, id), DENIED);
       await assert.rejects(t.as(outsider, 'SELECT public.leave_chat_group($1)', [id]), DENIED);
       await t.as(admin, 'SELECT public.leave_chat_group($1)', [id]);
-      await t.as(member, 'SELECT public.leave_chat_group($1)', [id]);
+      assert.deepEqual(await roles(id), { [member.id]: 'OWNER' });
       assert.equal((await t.query('SELECT count(*)::int n FROM public.messages WHERE group_id = $1', [id])).rows[0].n, 1);
     });
 
@@ -164,10 +164,13 @@ for (const liveLike of [false, true]) {
       const id = await createGroup(owner, [member]);
       const poll = (await t.query("INSERT INTO public.polls (creator_id, group_id, question) VALUES ($1, $2, 'When?') RETURNING id", [owner.id, id])).rows[0].id;
       await t.query("INSERT INTO public.poll_options (poll_id, text) VALUES ($1, 'Now')", [poll]);
-      const visible = async (user) => (await t.as(user, 'SELECT id FROM public.polls WHERE id = $1', [poll])).rows.length
-        + (await t.as(user, 'SELECT id FROM public.poll_options WHERE poll_id = $1', [poll])).rows.length;
-      assert.equal(await visible(member), 2);
-      assert.equal(await visible(outsider), 0);
+      // The server checks membership. Nobody gets around it by asking the database.
+      for (const user of [member, outsider, founder]) {
+        for (const table of ['polls', 'poll_options', 'poll_votes']) {
+          await assert.rejects(t.as(user, `SELECT * FROM public.${table}`), /permission denied/);
+        }
+        await assert.rejects(t.as(user, 'DELETE FROM public.polls WHERE id = $1', [poll]), /permission denied/);
+      }
     });
 
     it('publishes group tables to realtime and never exposes membership in delete events', async () => {
@@ -213,9 +216,7 @@ for (const liveLike of [false, true]) {
       assert.equal(await rooms(outsider), 0);
 
       assert.equal((await t.as(null, 'SELECT * FROM public.profiles')).rows.length, 0);
-      assert.equal((await t.as(null, 'SELECT public.check_email_registered($1) ok', [owner.email])).rows[0].ok, true);
 
-      if (!liveLike) return;
       const upload = (user, name) => t.as(user, "INSERT INTO storage.objects (bucket_id, name) VALUES ('chat-attachments', $1)", [name]);
       await upload(owner, `groups/${id}/plan.pdf`);
       await assert.rejects(upload(outsider, `groups/${id}/evil.pdf`), DENIED);

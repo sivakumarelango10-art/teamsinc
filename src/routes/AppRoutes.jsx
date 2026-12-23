@@ -1,7 +1,8 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+import { getRolePath } from '../utils/roles';
 import ChunkErrorBoundary from '../components/common/ChunkErrorBoundary';
 
 // Layout
@@ -25,14 +26,12 @@ const Reports = lazyWithRetry(() => import('../pages/founder/Reports'), 'Reports
 
 const AdminDashboard = lazyWithRetry(() => import('../pages/admin/AdminDashboard'), 'AdminDashboard');
 const Tasks = lazyWithRetry(() => import('../pages/admin/Tasks'), 'Tasks');
-const AssignTask = lazyWithRetry(() => import('../pages/admin/AssignTask'), 'AssignTask');
 const DailyPlanning = lazyWithRetry(() => import('../pages/admin/DailyPlanning'), 'DailyPlanning');
 
 const MemberDashboard = lazyWithRetry(() => import('../pages/member/MemberDashboard'), 'MemberDashboard');
 const MyTasks = lazyWithRetry(() => import('../pages/member/MyTasks'), 'MyTasks');
 const MyDailyPlan = lazyWithRetry(() => import('../pages/member/MyDailyPlan'), 'MyDailyPlan');
 const TeamChat = lazyWithRetry(() => import('../pages/chat/TeamChat'), 'TeamChat');
-const LeadershipChat = lazyWithRetry(() => import('../pages/chat/LeadershipChat'), 'LeadershipChat');
 const AdvisorDashboard = lazyWithRetry(() => import('../pages/advisor/AdvisorDashboard'), 'AdvisorDashboard');
 const AdvisorTasks = lazyWithRetry(() => import('../pages/advisor/AdvisorTasks'), 'AdvisorTasks');
 
@@ -44,7 +43,7 @@ const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFou
 const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
 export const AppRoutes = () => {
-  const { user, profile, loading } = useAuth();
+  const { profile, loading } = useAuth();
 
   if (loading) {
     return (
@@ -54,35 +53,21 @@ export const AppRoutes = () => {
     );
   }
 
-  const getDefaultRedirect = () => {
-    if (!user || !profile) return <Navigate to="/login" replace />;
-    if (profile.role === 'FOUNDER') return <Navigate to="/founder/dashboard" replace />;
-    if (profile.role === 'ADMIN') return <Navigate to="/admin/dashboard" replace />;
-    if (profile.role === 'FOUNDING_ADVISOR') return <Navigate to="/founding-advisor/dashboard" replace />;
-    return <Navigate to="/member/dashboard" replace />;
-  };
-
-  const getUserDirectoryRedirect = () => {
-    if (!user || !profile) return <Navigate to="/login" replace />;
-    if (profile.role === 'FOUNDER') return <Navigate to="/founder/users" replace />;
-    if (profile.role === 'ADMIN') return <Navigate to="/admin/users" replace />;
-    if (profile.role === 'FOUNDING_ADVISOR') return <Navigate to="/founding-advisor/users" replace />;
-    return <Navigate to="/member/users" replace />;
-  };
+  const goTo = (page) => <Navigate to={profile ? getRolePath(profile.role, page) : '/login'} replace />;
 
   return (
     <Suspense fallback={<PageLoadingFallback />}>
       <Routes>
       {/* Root Route Redirect */}
-      <Route path="/" element={getDefaultRedirect()} />
+      <Route path="/" element={goTo('dashboard')} />
 
       {/* Top-Level User Directory Redirect for all roles */}
-      <Route path="/users" element={getUserDirectoryRedirect()} />
+      <Route path="/users" element={goTo('users')} />
 
       {/* Public Route */}
       <Route
         path="/login"
-        element={user ? getDefaultRedirect() : <Login />}
+        element={profile ? goTo('dashboard') : <Login />}
       />
 
       {/* Founder Protected Routes */}
@@ -116,7 +101,7 @@ export const AppRoutes = () => {
         <Route path="bugs" element={<BugManagement />} />
         <Route path="users" element={<Users />} />
         <Route path="tasks" element={<Tasks />} />
-        <Route path="assign-task" element={<AssignTask />} />
+        <Route path="tasks/new" element={<Tasks startsWithForm />} />
         <Route path="daily-planning" element={<DailyPlanning />} />
         <Route index element={<Navigate to="dashboard" replace />} />
         <Route path="*" element={<NotFound />} />
@@ -160,7 +145,7 @@ export const AppRoutes = () => {
       <Route
         path="/projects"
         element={
-          <ProtectedRoute allowedRoles={['FOUNDER', 'ADMIN', 'MEMBER', 'FOUNDING_ADVISOR']}>
+          <ProtectedRoute>
             <DashboardLayout title="Project Management Hub">
               <ProjectHub />
             </DashboardLayout>
@@ -172,7 +157,7 @@ export const AppRoutes = () => {
       <Route
         path="/chat"
         element={
-          <ProtectedRoute allowedRoles={['FOUNDER', 'ADMIN', 'MEMBER', 'FOUNDING_ADVISOR']}>
+          <ProtectedRoute>
             <DashboardLayout title="Chats">
               <ChunkErrorBoundary routeName="Chats">
                 <TeamChat />
@@ -186,7 +171,7 @@ export const AppRoutes = () => {
       <Route
         path="/meetings"
         element={
-          <ProtectedRoute allowedRoles={['FOUNDER', 'ADMIN', 'MEMBER', 'FOUNDING_ADVISOR']}>
+          <ProtectedRoute>
             <DashboardLayout title="Meeting Hub">
               <MeetingHub />
             </DashboardLayout>
@@ -198,17 +183,20 @@ export const AppRoutes = () => {
       <Route path="/member/meetings" element={<Navigate to="/meetings" replace />} />
       <Route path="/founding-advisor/meetings" element={<Navigate to="/meetings" replace />} />
 
-      {/* User Profile Management Route (All Authenticated Roles) */}
-      <Route
-        path="/profile"
-        element={
-          <ProtectedRoute allowedRoles={['FOUNDER', 'ADMIN', 'MEMBER', 'FOUNDING_ADVISOR']}>
-            <DashboardLayout title="My Profile">
-              <Profile />
-            </DashboardLayout>
-          </ProtectedRoute>
-        }
-      />
+      {/* Profiles: your own without an id, a colleague's with one */}
+      {['/profile', '/profile/:profileId'].map((path) => (
+        <Route
+          key={path}
+          path={path}
+          element={
+            <ProtectedRoute>
+              <DashboardLayout title="Profile">
+                <Profile />
+              </DashboardLayout>
+            </ProtectedRoute>
+          }
+        />
+      ))}
 
       {/* Legacy Redirect for /leadership-chat to unified /chat */}
       <Route path="/leadership-chat" element={<Navigate to="/chat" replace />} />

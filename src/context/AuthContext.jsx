@@ -1,245 +1,126 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback } from 'react';
+import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api/authApi';
+import { profileApi } from '../api/profileApi';
+import { cleanUpDeletedFiles } from '../api/storageCleanupApi';
 import { supabase } from '../api/supabase';
+import { invalidateUsersCache } from '../api/usersApi';
+import { showError } from '../utils/notices';
 import notificationService from '../utils/notificationService';
 
-const AuthContext = createContext(null);
+const NOT_REGISTERED = 'This Google account is not registered in TeamSinc. Ask the Founder to add it.';
+const DEACTIVATED = 'Your account has been deactivated by the Founder.';
+
+export const AuthContext = createContext(null);
+
+// The database refuses accounts nobody registered; Google then sends people back with an error.
+const readRedirectError = () => {
+  const reason = new URLSearchParams(window.location.hash.slice(1) || window.location.search).get('error');
+  if (!reason) return '';
+  return reason === 'access_denied' ? 'Google sign-in was cancelled.' : NOT_REGISTERED;
+};
+
+// "Last seen" changes all the time and is not worth refreshing the whole app for.
+const isSameProfile = (left, right) =>
+  ['full_name', 'email', 'role', 'avatar_url', 'is_active'].every((field) => left[field] === right[field]);
 
 export const AuthProvider = ({ children }) => {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(undefined); // undefined until the saved session has been read
   const [profile, setProfile] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState(readRedirectError);
+  const userId = user?.id;
+  const profileId = profile?.id;
 
-  const currentUserRef = useRef(null);
-  const currentProfileRef = useRef(null);
-  currentUserRef.current = user;
-  currentProfileRef.current = profile;
-
-  useEffect(() => {
-    // 1. Initial Session Check on app mount
-    const initAuth = async () => {
-      try {
-        setLoading(true);
-        const session = await authApi.getCurrentSession();
-        if (session) {
-          setUser(session.user);
-          setProfile(session.profile);
-        } else {
-          setUser(null);
-          setProfile(null);
-        }
-      } catch (err) {
-        console.error('Session initialization error:', err);
-        setError(err.message);
-        setUser(null);
-        setProfile(null);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    initAuth();
-
-    // 2. Listen to Supabase Auth state changes (OAuth callbacks, token refresh, sign-out)
-    let authSubscription = null;
-    if (supabase) {
-      const { data } = supabase.auth.onAuthStateChange(async (event, session) => {
-        if (session?.user) {
-          const email = session.user.email?.toLowerCase();
-          const verification = await authApi.verifyDatabaseRegistration(email);
-
-          if (!verification.registered) {
-            console.warn('Blocked unauthorized sign-in attempt for:', email);
-            await supabase.auth.signOut();
-            setUser(null);
-            setProfile(null);
-            setError(verification.error || 'Access Denied: Your email is not registered in TeamSinc.');
-            return;
-          }
-
-          const googleAvatar = session.user.user_metadata?.avatar_url || session.user.user_metadata?.picture;
-          const profileUpdates = {};
-
-          // Link auth_user_id in profiles if not yet linked
-          if (verification.profile?.id && verification.profile.auth_user_id !== session.user.id) {
-            profileUpdates.auth_user_id = session.user.id;
-          }
-
-          // Sync Google avatar if profile does not yet have an avatar
-          if (googleAvatar && (!verification.profile?.avatar_url || verification.profile.avatar_url.trim() === '')) {
-            profileUpdates.avatar_url = googleAvatar;
-            verification.profile.avatar_url = googleAvatar;
-          }
-
-          if (Object.keys(profileUpdates).length > 0 && verification.profile?.id) {
-            await supabase
-              .from('profiles')
-              .update(profileUpdates)
-              .eq('id', verification.profile.id);
-          }
-
-          setUser(session.user);
-          setProfile(verification.profile);
-          setError(null);
-
-          // Initialize Web Push subscription asynchronously (non-blocking)
-          // Requires VITE_VAPID_PUBLIC_KEY; degrades gracefully if not set.
-          const profileId = verification.profile?.id;
-          if (profileId) {
-            notificationService.initWebPush(profileId).catch(() => {});
-          }
-
-        } else if (event === 'SIGNED_OUT') {
-          // Clean up push subscription for this device on logout
-          const prevProfile = currentProfileRef.current;
-          if (prevProfile?.id) {
-            notificationService.onLogout(prevProfile.id).catch(() => {});
-          }
-          setUser(null);
-          setProfile(null);
-        }
-      });
-      authSubscription = data.subscription;
-    }
-
-    // 3. Supabase Realtime Listener for Profile & Role Changes
-    let profileChannel = null;
-    if (supabase) {
-      profileChannel = supabase
-        .channel('realtime-profile-updates')
-        .on(
-          'postgres_changes',
-          { event: 'UPDATE', schema: 'public', table: 'profiles' },
-          (payload) => {
-            const updatedProfile = payload.new;
-            const currentEmail = currentUserRef.current?.email?.toLowerCase();
-            if (updatedProfile && currentEmail && updatedProfile.email?.toLowerCase() === currentEmail) {
-              console.log('Realtime role change applied for current user:', updatedProfile.role);
-              setProfile(prev => ({
-                ...(prev || {}),
-                ...updatedProfile
-              }));
-            }
-          }
-        )
-        .subscribe();
-    }
-
-    // 4. Cross-tab BroadcastChannel for role changes
-    let bc = null;
-    try {
-      bc = new BroadcastChannel('teamsync_role_changes');
-      bc.onmessage = (event) => {
-        if (event.data?.type === 'ROLE_CHANGED' && event.data.email) {
-          const currentEmail = currentUserRef.current?.email?.toLowerCase();
-          if (event.data.email.toLowerCase() === currentEmail) {
-            setProfile(prev => ({
-              ...(prev || {}),
-              role: event.data.role
-            }));
-          }
-        }
-      };
-    } catch {
-      // BroadcastChannel unavailable
-    }
-
-    return () => {
-      authSubscription?.unsubscribe();
-      if (profileChannel) supabase.removeChannel(profileChannel);
-      if (bc) bc.close();
-    };
+  const refuse = useCallback(async (reason) => {
+    setError(reason);
+    setProfile(null);
+    await authApi.signOut();
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
-    setError(null);
-    try {
-      setLoading(true);
-      await authApi.signInWithGoogle();
-    } catch (err) {
-      setError(err.message || 'Google sign-in failed');
-      throw err;
-    } finally {
-      setLoading(false);
+  useEffect(() => {
+    if (!supabase) {
+      setUser(null);
+      setError('TeamSinc is not configured: the Supabase address or key is missing.');
+      return undefined;
     }
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const next = session?.user ?? null;
+      // A refreshed token reports the same person again.
+      setUser((current) => (current && current.id === next?.id ? current : next));
+    });
+    return () => data.subscription.unsubscribe();
+  }, []);
+
+  useEffect(() => {
+    invalidateUsersCache();
+    setProfile(null);
+    if (!userId) return undefined;
+
+    let isCurrent = true;
+    authApi.getOwnProfile(userId)
+      .then((own) => {
+        if (!isCurrent) return undefined;
+        if (!own?.is_active) return refuse(own ? DEACTIVATED : NOT_REGISTERED);
+        setError('');
+        setProfile(own);
+        notificationService.initWebPush(own.id);
+        return cleanUpDeletedFiles();
+      })
+      .catch((err) => {
+        console.error('Could not load the signed-in profile:', err);
+        if (isCurrent) setError('Your profile could not be loaded. Check your connection and sign in again.');
+      });
+    return () => { isCurrent = false; };
+  }, [userId, refuse]);
+
+  // Role, name and status changes made by others apply at once.
+  useEffect(() => {
+    if (!profileId) return undefined;
+    const channel = supabase
+      .channel(`own-profile:${profileId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${profileId}` },
+        ({ new: next }) => {
+          if (!next.is_active) refuse(DEACTIVATED);
+          else setProfile((current) => (current && isSameProfile(current, next) ? current : next));
+        })
+      .subscribe();
+    return () => { supabase.removeChannel(channel); };
+  }, [profileId, refuse]);
+
+  const signInWithGoogle = useCallback(async () => {
+    setError('');
+    await authApi.signInWithGoogle();
   }, []);
 
   const logout = useCallback(async () => {
     try {
-      await authApi.logout();
-    } finally {
-      setUser(null);
-      setProfile(null);
-      setError(null);
+      // Before signing out: only the owner may remove this device's push address.
+      await notificationService.onLogout(profileId);
+      await authApi.signOut();
+    } catch (err) {
+      showError(err, 'You could not be signed out.');
     }
-  }, []);
+  }, [profileId]);
 
-  const refreshProfile = useCallback(async () => {
-    if (currentUserRef.current?.email) {
-      const verification = await authApi.verifyDatabaseRegistration(currentUserRef.current.email);
-      if (verification.registered) {
-        setProfile(verification.profile);
-      }
-    }
-  }, []);
-
-  const uploadUserAvatar = useCallback(async (file) => {
-    const avatarUrl = await authApi.uploadAvatar(file);
-    return avatarUrl;
-  }, []);
-
-  const updateCurrentUserProfile = useCallback(async (updates) => {
-    const profileId = currentProfileRef.current?.id;
-    if (!profileId) throw new Error('Not authenticated');
-    const updated = await authApi.updateProfile(profileId, updates);
-    setProfile(prev => ({ ...prev, ...updated }));
+  const updateProfile = useCallback(async (updates) => {
+    const updated = await profileApi.updateProfile(profileId, updates);
+    setProfile(updated);
     return updated;
-  }, []);
+  }, [profileId]);
 
   const role = profile?.role || null;
-  const isFounder = role === 'FOUNDER';
-  const isAdmin = role === 'ADMIN';
-  const isMember = role === 'MEMBER';
-  const isFoundingAdvisor = role === 'FOUNDING_ADVISOR';
-  const isLeadership = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(role);
-
-  const value = React.useMemo(() => ({
-    user,
+  const value = useMemo(() => ({
+    user: user ?? null,
     profile,
     role,
-    isFounder,
-    isAdmin,
-    isMember,
-    isFoundingAdvisor,
-    isLeadership,
-    loading,
+    isFounder: role === 'FOUNDER',
+    isAdmin: role === 'ADMIN',
+    isFoundingAdvisor: role === 'FOUNDING_ADVISOR',
+    loading: user === undefined || Boolean(user && !profile && !error),
     error,
     signInWithGoogle,
     logout,
-    refreshProfile,
-    uploadUserAvatar,
-    updateCurrentUserProfile
-  }), [
-    user,
-    profile,
-    role,
-    isFounder,
-    isAdmin,
-    isMember,
-    isFoundingAdvisor,
-    isLeadership,
-    loading,
-    error,
-    signInWithGoogle,
-    logout,
-    refreshProfile,
-    uploadUserAvatar,
-    updateCurrentUserProfile
-  ]);
+    updateProfile
+  }), [user, profile, role, error, signInWithGoogle, logout, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
-
-export { AuthContext };
-export default AuthProvider;

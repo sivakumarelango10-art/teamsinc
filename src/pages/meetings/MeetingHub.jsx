@@ -5,63 +5,36 @@ import {
   Video,
   Plus,
   Search,
-  Filter,
   CheckCircle2,
   AlertCircle,
   Radio,
-  ExternalLink,
   Copy,
   Check,
   RefreshCw,
   Bell,
   Layers,
-  ChevronRight,
-  Sparkles,
   Users
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import { useRealtime } from '../../hooks/useRealtime';
 import { meetingsApi } from '../../api/meetingsApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import LiveCountdown from '../../components/meetings/LiveCountdown';
-import CreateMeetingModal from '../../components/meetings/CreateMeetingModal';
+import { LiveCountdown } from '../../components/meetings/LiveCountdown';
+import { MeetingFormModal } from '../../components/meetings/MeetingFormModal';
 import MeetingDetailModal from '../../components/meetings/MeetingDetailModal';
 import MeetingCalendarView from '../../components/meetings/MeetingCalendarView';
 import MyAttendanceView from '../../components/meetings/MyAttendanceView';
 import AttendanceReportsView from '../../components/meetings/AttendanceReportsView';
 import Avatar from '../../components/common/Avatar';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import ActiveAttendanceBanner from '../../components/meetings/ActiveAttendanceBanner';
+import { StartDiscussionModal } from '../../components/meetings/StartDiscussionModal';
+import PersonLink from '../../components/common/PersonLink';
+import { showError } from '../../utils/notices';
+import { toDayString } from '../../utils/projectMetrics';
+import { formatMeetingTime, getMeetingTypeLabel, MEETING_TYPES } from '../../utils/meetings';
 
-const FOUNDER_EMAIL = 'sivakumarelango10@gmail.com';
-
-const TAB_OPTIONS = [
-  { id: 'overview', label: 'Overview' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'today', label: "Today's Meetings" },
-  { id: 'live', label: 'Live Now' },
-  { id: 'past', label: 'Past Meetings' },
-  { id: 'cancelled', label: 'Cancelled' },
-  { id: 'calendar', label: 'Calendar View' }
-];
-
-const MEETING_TYPES = [
-  { value: 'ALL', label: 'All Types' },
-  { value: 'GENERAL', label: 'General' },
-  { value: 'FOUNDER_ALL_HANDS', label: 'Founder All-Hands' },
-  { value: 'SPRINT_PLANNING', label: 'Sprint Planning' },
-  { value: 'CODE_REVIEW', label: 'Code Review' },
-  { value: 'ONE_ON_ONE', label: '1-on-1' },
-  { value: 'LEADERSHIP_ALIGNMENT', label: 'Leadership Alignment' },
-  { value: 'DEPARTMENT_SYNC', label: 'Department Sync' }
-];
-
-export const MeetingHub = () => {
-  const { user, profile } = useAuth();
-
-  // Role permissions
-  const isFounder = profile?.role === 'FOUNDER' || user?.email?.toLowerCase() === FOUNDER_EMAIL;
-  const isAdmin = profile?.role === 'ADMIN';
+const MeetingHub = () => {
+  const { isFounder, isAdmin } = useAuth();
   const isFounderOrAdmin = isFounder || isAdmin;
 
   // Active navigation tab
@@ -79,35 +52,28 @@ export const MeetingHub = () => {
       { id: 'my-attendance', label: 'My Attendance' }
     ];
     if (isFounderOrAdmin) {
-      list.push({ id: 'attendance-reports', label: 'Attendance Reports' });
+      list.push({ id: 'attendance-reports', label: 'Attendance' });
     }
     return list;
   }, [isFounderOrAdmin]);
 
   // Meeting states
   const [meetings, setMeetings] = useState([]);
-  const [stats, setStats] = useState({
-    totalMeetings: 0,
-    scheduledToday: 0,
-    upcomingMeetings: 0,
-    startingSoon: 0,
-    currentlyLive: 0,
-    completedMeetings: 0,
-    cancelledMeetings: 0,
-    nextMeeting: null
-  });
+  const [stats, setStats] = useState({});
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState('ALL');
-  const [departmentFilter, setDepartmentFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [departmentFilter, setDepartmentFilter] = useState('');
   const [departmentsList, setDepartmentsList] = useState([]);
 
   // Modals
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [selectedMeeting, setSelectedMeeting] = useState(null);
+  const [selectedTab, setSelectedTab] = useState('details');
+  const [isStartingDiscussion, setIsStartingDiscussion] = useState(false);
 
   // Notifications Popover
   const [notifications, setNotifications] = useState([]);
@@ -117,8 +83,8 @@ export const MeetingHub = () => {
   // Fetch departments for filter
   useEffect(() => {
     departmentsApi.getDepartments()
-      .then(depts => setDepartmentsList(depts || []))
-      .catch(() => setDepartmentsList([]));
+      .then(setDepartmentsList)
+      .catch((err) => showError(err, 'The departments could not be loaded.'));
   }, []);
 
   // Primary loader for meetings and stats
@@ -128,26 +94,21 @@ export const MeetingHub = () => {
 
     try {
       const [meetingsRes, statsRes, notifRes] = await Promise.all([
-        meetingsApi.getMeetings({
-          search: searchQuery.trim(),
-          meetingType: typeFilter,
-          departmentId: departmentFilter,
-          limit: 100
-        }),
+        meetingsApi.getMeetings(),
         meetingsApi.getMeetingStats(),
         meetingsApi.getNotifications()
       ]);
 
-      setMeetings(meetingsRes.meetings || []);
-      setStats(statsRes || {});
-      setNotifications(notifRes || []);
+      setMeetings(meetingsRes);
+      setStats(statsRes);
+      setNotifications(notifRes);
     } catch (err) {
-      console.error('Failed to load meeting hub data:', err);
+      showError(err, 'The meetings could not be loaded.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [searchQuery, typeFilter, departmentFilter]);
+  }, []);
 
   // Initial load
   useEffect(() => {
@@ -161,28 +122,16 @@ export const MeetingHub = () => {
       // Automatic non-blocking refresh when database changes occur
       loadData(true);
     },
-    {
-      debounceMs: 250,
-      channelPrefix: 'teamsync_meeting_hub',
-      broadcastChannel: 'teamsync_meetings_channel'
-    }
+    { debounceMs: 250 }
   );
 
-  // Copy link helper
-  const handleCopy = (id, link, e) => {
-    e.stopPropagation();
-    if (link) {
-      navigator.clipboard.writeText(link);
+  const handleCopy = async (id, link) => {
+    try {
+      await navigator.clipboard.writeText(link);
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 2000);
-    }
-  };
-
-  // Safe join meeting
-  const handleJoin = (link, e) => {
-    e.stopPropagation();
-    if (link) {
-      window.open(link, '_blank', 'noopener,noreferrer');
+    } catch (err) {
+      showError(err, 'The link could not be copied.');
     }
   };
 
@@ -191,22 +140,37 @@ export const MeetingHub = () => {
     try {
       await meetingsApi.markNotificationAsRead(notifId);
       setNotifications(prev => prev.map(n => n.id === notifId ? { ...n, is_read: true } : n));
-    } catch {
-      // Ignore
+    } catch (err) {
+      showError(err, 'The notification could not be marked as read.');
+    }
+  };
+
+  const openMeeting = (meeting, tab = 'details') => {
+    setSelectedTab(tab);
+    setSelectedMeeting(meeting);
+  };
+  const openAttendance = async (meetingId) => {
+    try {
+      openMeeting(await meetingsApi.getMeetingById(meetingId), 'attendance');
+    } catch (err) {
+      showError(err, 'The meeting could not be opened.');
     }
   };
 
   // Filter meetings according to active tab
   const filteredMeetings = useMemo(() => {
-    const today = new Date().toISOString().split('T')[0];
+    const today = toDayString(new Date());
+    const search = searchQuery.trim().toLowerCase();
 
     return meetings.filter(m => {
+      if (typeFilter && m.meetingType !== typeFilter) return false;
+      if (departmentFilter && m.departmentId !== departmentFilter) return false;
+      if (search && ![m.title, m.agenda, m.description].some((text) => text?.toLowerCase().includes(search))) return false;
       if (activeTab === 'upcoming') {
         return m.computedStatus === 'SCHEDULED' || m.computedStatus === 'STARTING_SOON';
       }
       if (activeTab === 'today') {
-        const mDate = new Date(m.startTime).toISOString().split('T')[0];
-        return mDate === today && m.status !== 'CANCELLED';
+        return toDayString(new Date(m.startTime)) === today && m.status !== 'CANCELLED';
       }
       if (activeTab === 'live') {
         return m.computedStatus === 'LIVE';
@@ -220,7 +184,7 @@ export const MeetingHub = () => {
       // 'overview' and 'calendar' show all in-scope meetings
       return true;
     });
-  }, [meetings, activeTab]);
+  }, [meetings, activeTab, searchQuery, typeFilter, departmentFilter]);
 
   const unreadCount = useMemo(() => {
     return notifications.filter(n => !n.is_read).length;
@@ -324,6 +288,12 @@ export const MeetingHub = () => {
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-blue-400' : ''}`} />
           </button>
 
+          {isFounder && (
+            <button type="button" onClick={() => setIsStartingDiscussion(true)} className="flex items-center gap-2 whitespace-nowrap rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-neutral-800">
+              <Users className="h-4 w-4" /> Take attendance
+            </button>
+          )}
+
           {/* Founder Schedule Meeting Action */}
           {isFounderOrAdmin && (
             <button
@@ -337,9 +307,6 @@ export const MeetingHub = () => {
           )}
         </div>
       </div>
-
-      {/* Participants see an active five-minute weekly attendance window here. */}
-      {!isFounder && <ActiveAttendanceBanner />}
 
       {/* ================= NEXT SCHEDULED MEETING HERO ================= */}
       {stats.nextMeeting && (
@@ -370,17 +337,16 @@ export const MeetingHub = () => {
               </span>
               <span className="flex items-center gap-1.5 font-mono text-neutral-400">
                 <Clock className="w-3.5 h-3.5 text-blue-400" />
-                {new Date(stats.nextMeeting.startTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - {new Date(stats.nextMeeting.endTime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                {formatMeetingTime(stats.nextMeeting)}
               </span>
-              <span className="text-neutral-500">•</span>
-              <span className="font-mono text-neutral-400 text-[11px]">{stats.nextMeeting.timezone}</span>
             </div>
           </div>
 
           <div className="flex items-center gap-3 w-full lg:w-auto">
             <button
               type="button"
-              onClick={(e) => handleCopy(stats.nextMeeting.id, stats.nextMeeting.meetingLink, e)}
+              disabled={!stats.nextMeeting.meetingLink}
+              onClick={() => handleCopy(stats.nextMeeting.id, stats.nextMeeting.meetingLink)}
               className="p-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white border border-neutral-700 transition flex items-center justify-center gap-1.5 text-xs font-medium"
               title="Copy meeting link"
             >
@@ -388,19 +354,20 @@ export const MeetingHub = () => {
               <span>{copiedId === stats.nextMeeting.id ? 'Copied' : 'Copy Link'}</span>
             </button>
 
-            <button
-              type="button"
-              onClick={(e) => handleJoin(stats.nextMeeting.meetingLink, e)}
-              className="flex-1 lg:flex-initial px-6 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-xl shadow-emerald-600/30 transition"
-            >
-              <Video className="w-4 h-4" />
-              <span>Join Meeting Now</span>
-              <ExternalLink className="w-3.5 h-3.5 text-emerald-200" />
-            </button>
+            {stats.nextMeeting.meetingLink && (
+              <a
+                href={stats.nextMeeting.meetingLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex-1 lg:flex-initial px-6 py-3 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-bold flex items-center justify-center gap-2 transition"
+              >
+                <Video className="w-4 h-4" /> Join
+              </a>
+            )}
 
             <button
               type="button"
-              onClick={() => setSelectedMeeting(stats.nextMeeting)}
+              onClick={() => openMeeting(stats.nextMeeting)}
               className="p-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition text-xs font-medium"
             >
               Details
@@ -563,6 +530,7 @@ export const MeetingHub = () => {
                 onChange={(e) => setTypeFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-white text-xs focus:border-blue-500 focus:outline-none"
               >
+                <option value="">All types</option>
                 {MEETING_TYPES.map(t => (
                   <option key={t.value} value={t.value}>{t.label}</option>
                 ))}
@@ -573,7 +541,7 @@ export const MeetingHub = () => {
                 onChange={(e) => setDepartmentFilter(e.target.value)}
                 className="px-3 py-2 rounded-xl bg-neutral-950 border border-neutral-800 text-white text-xs focus:border-blue-500 focus:outline-none"
               >
-                <option value="ALL">All Departments</option>
+                <option value="">All departments</option>
                 {departmentsList.map(d => (
                   <option key={d.id} value={d.id}>{d.name}</option>
                 ))}
@@ -592,15 +560,12 @@ export const MeetingHub = () => {
         <MyAttendanceView />
       ) : activeTab === 'attendance-reports' ? (
         <AttendanceReportsView
-          onSelectMeeting={async (meetingId) => {
-            const m = await meetingsApi.getMeetingById(meetingId);
-            if (m) setSelectedMeeting(m);
-          }}
+          onOpenMeeting={openAttendance}
         />
       ) : activeTab === 'calendar' ? (
         <MeetingCalendarView
           meetings={meetings}
-          onSelectMeeting={(m) => setSelectedMeeting(m)}
+          onSelectMeeting={openMeeting}
         />
       ) : filteredMeetings.length === 0 ? (
         /* Empty State */
@@ -632,19 +597,17 @@ export const MeetingHub = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredMeetings.map((meeting) => {
             const start = new Date(meeting.startTime);
-            const end = new Date(meeting.endTime);
             const dateStr = start.toLocaleDateString(undefined, {
               weekday: 'short',
               month: 'short',
               day: 'numeric'
             });
-            const timeStr = `${start.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${end.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
             const isCancelled = meeting.status === 'CANCELLED';
 
             return (
               <div
                 key={meeting.id}
-                onClick={() => setSelectedMeeting(meeting)}
+                onClick={() => openMeeting(meeting)}
                 className={`p-5 rounded-2xl border transition flex flex-col justify-between cursor-pointer group ${
                   meeting.computedStatus === 'LIVE'
                     ? 'bg-gradient-to-b from-neutral-900 to-neutral-950 border-emerald-500/60 ring-1 ring-emerald-500/50 shadow-lg shadow-emerald-950/40'
@@ -656,7 +619,7 @@ export const MeetingHub = () => {
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-neutral-900 text-neutral-300 border border-neutral-800">
-                        {meeting.meetingType.replace(/_/g, ' ')}
+                        {getMeetingTypeLabel(meeting.meetingType)}
                       </span>
                       {meeting.isWeeklyMeeting && (
                         <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
@@ -686,8 +649,7 @@ export const MeetingHub = () => {
                     </div>
                     <div className="flex items-center gap-2 font-mono text-[11px]">
                       <Clock className="w-3.5 h-3.5 text-blue-400 shrink-0" />
-                      <span>{timeStr}</span>
-                      <span className="text-neutral-500">({meeting.timezone})</span>
+                      <span>{formatMeetingTime(meeting)}</span>
                     </div>
                   </div>
 
@@ -701,7 +663,7 @@ export const MeetingHub = () => {
 
                 {/* Card Footer Actions */}
                 <div className="pt-4 mt-4 border-t border-neutral-800/80 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
+                  <PersonLink person={meeting.creator} className="flex items-center gap-2">
                     <Avatar
                       src={meeting.creator?.avatar_url}
                       name={meeting.creator?.full_name || 'Founder'}
@@ -710,42 +672,41 @@ export const MeetingHub = () => {
                     <span className="text-[11px] text-neutral-400 truncate max-w-[100px]">
                       {meeting.creator?.full_name || 'Founder'}
                     </span>
-                  </div>
+                  </PersonLink>
 
                   <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
-                    {meeting.isWeeklyMeeting && (
+                    {isFounderOrAdmin && (
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedMeeting(meeting);
-                        }}
-                        className="px-2.5 py-1.5 rounded-lg bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 text-xs font-semibold flex items-center gap-1 transition"
-                        title="View / Manage Attendance"
+                        onClick={() => openMeeting(meeting, 'attendance')}
+                        className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white transition"
+                        title="Attendance"
+                        aria-label={`Attendance of ${meeting.title}`}
                       >
                         <Users className="w-3.5 h-3.5" />
-                        <span className="hidden sm:inline">Attendance</span>
                       </button>
                     )}
 
                     <button
                       type="button"
-                      onClick={(e) => handleCopy(meeting.id, meeting.meetingLink, e)}
+                      disabled={!meeting.meetingLink}
+                      onClick={() => handleCopy(meeting.id, meeting.meetingLink)}
                       className="p-2 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white transition"
                       title="Copy meeting link"
                     >
                       {copiedId === meeting.id ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
                     </button>
 
-                    <button
-                      type="button"
-                      disabled={isCancelled}
-                      onClick={(e) => handleJoin(meeting.meetingLink, e)}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600/90 hover:bg-emerald-500 disabled:opacity-40 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      <span>Join</span>
-                    </button>
+                    {!isCancelled && meeting.meetingLink && (
+                      <a
+                        href={meeting.meetingLink}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-neutral-200 text-black text-xs font-semibold flex items-center gap-1.5 transition"
+                      >
+                        <Video className="w-3.5 h-3.5" /> Join
+                      </a>
+                    )}
                   </div>
                 </div>
               </div>
@@ -755,30 +716,34 @@ export const MeetingHub = () => {
       )}
 
       {/* ================= MODALS ================= */}
-      <CreateMeetingModal
-        isOpen={isCreateModalOpen}
-        onClose={() => setIsCreateModalOpen(false)}
-        onSuccess={() => {
-          loadData(true);
-        }}
-      />
+      {isCreateModalOpen && <MeetingFormModal departments={departmentsList} onClose={() => setIsCreateModalOpen(false)} onSaved={() => loadData(true)} />}
 
-      <MeetingDetailModal
-        isOpen={!!selectedMeeting}
-        meeting={selectedMeeting}
-        currentUser={profile || user}
-        isFounder={isFounder}
-        isFounderOrAdmin={isFounderOrAdmin}
-        onClose={() => setSelectedMeeting(null)}
-        onMeetingUpdated={() => {
-          loadData(true);
-          setSelectedMeeting(null);
-        }}
-        onMeetingDeleted={() => {
-          loadData(true);
-          setSelectedMeeting(null);
-        }}
-      />
+      {isStartingDiscussion && (
+        <StartDiscussionModal
+          departments={departmentsList}
+          onClose={() => setIsStartingDiscussion(false)}
+          onStarted={(meetingId) => {
+            setIsStartingDiscussion(false);
+            loadData(true);
+            openAttendance(meetingId);
+          }}
+        />
+      )}
+
+      {selectedMeeting && (
+        <MeetingDetailModal
+          key={`${selectedMeeting.id}:${selectedTab}`}
+          meeting={selectedMeeting}
+          initialTab={selectedTab}
+          departments={departmentsList}
+          canManage={isFounderOrAdmin}
+          onClose={() => setSelectedMeeting(null)}
+          onChanged={() => {
+            loadData(true);
+            setSelectedMeeting(null);
+          }}
+        />
+      )}
     </div>
   );
 };

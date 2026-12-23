@@ -1,12 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert';
-import {
-  tokenizeInline,
-  parseMarkdownBlocks,
-  isTableSeparatorLine,
-  splitTableCells,
-  parseTableAlignments
-} from '../src/utils/markdownParser.js';
+import { tokenizeInline, parseMarkdownBlocks, isTableSeparatorLine, parseTableAlignments } from '../src/utils/markdownParser.js';
 
 describe('Markdown & Table Parser Unit & Regression Tests', () => {
   describe('1. Bold, Italic & Inline Formatting', () => {

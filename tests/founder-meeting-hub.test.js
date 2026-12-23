@@ -3,20 +3,13 @@ import assert from 'node:assert';
 import { query } from '../server/db.js';
 import { useTestDatabase } from './helpers/testDatabase.js';
 import { authHeaders, startTestApi } from './helpers/testApi.js';
-import {
-  validateMeetingUrl,
-  computeMeetingStatus,
-  formatMeetingResponse,
-  checkMeetingOverlap
-} from '../server/services/meetingService.js';
+import { validateMeetingUrl, computeMeetingStatus, checkMeetingOverlap } from '../server/services/meetingService.js';
 
 describe('Founder Meeting Hub Test Suite', () => {
   let api;
   let baseUrl;
   let founderProfile;
   let memberProfile;
-  const createdMeetingIds = [];
-  const createdSeriesIds = [];
 
   before(async () => {
     await useTestDatabase();
@@ -29,7 +22,7 @@ describe('Founder Meeting Hub Test Suite', () => {
     const founderRes = await query(`
       SELECT id, auth_user_id, email, full_name, role 
       FROM public.profiles 
-      WHERE role = 'FOUNDER' OR email = 'sivakumarelango10@gmail.com'
+      WHERE role = 'FOUNDER'
       LIMIT 1;
     `);
     founderProfile = founderRes.rows[0];
@@ -43,32 +36,7 @@ describe('Founder Meeting Hub Test Suite', () => {
     memberProfile = memberRes.rows[0];
   });
 
-  after(async () => {
-    // Clean up all test meetings and series created during test suite
-    try {
-      await query(`
-        DELETE FROM public.meetings 
-        WHERE title LIKE 'Test Collision Target%' 
-           OR title LIKE 'Founder Engineering Review%' 
-           OR title LIKE 'Sprint 42%' 
-           OR title LIKE 'Weekly SINC Standup%' 
-           OR title LIKE 'Lifecycle Target%' 
-           OR title LIKE 'Rescheduled Lifecycle Target%'
-           OR title LIKE 'Unauthorized Member Meeting%'
-           OR ($1::uuid[] IS NOT NULL AND id = ANY($1::uuid[]));
-      `, [createdMeetingIds.length > 0 ? createdMeetingIds : null]);
-
-      await query(`
-        DELETE FROM public.meeting_series
-        WHERE title LIKE 'Sprint 42%'
-           OR title LIKE 'Weekly SINC Standup%'
-           OR ($1::uuid[] IS NOT NULL AND id = ANY($1::uuid[]));
-      `, [createdSeriesIds.length > 0 ? createdSeriesIds : null]);
-    } catch (_) {}
-
-    // Clean up test server
-    await api.close();
-  });
+  after(() => api.close());
 
   // ================= 1. SECURITY & VALIDATION =================
   describe('1. Security & Meeting Link Validation', () => {
@@ -165,7 +133,6 @@ describe('Founder Meeting Hub Test Suite', () => {
         RETURNING id;
       `, [start.toISOString(), end.toISOString(), founderProfile.id]);
       const targetId = ins.rows[0].id;
-      createdMeetingIds.push(targetId);
 
       // Check partial overlap (15:30 to 16:30)
       const overlapStart = new Date(tomorrow);
@@ -246,7 +213,6 @@ describe('Founder Meeting Hub Test Suite', () => {
       assert.strictEqual(body.meeting.meetingType, 'FOUNDER_ALL_HANDS');
       assert.strictEqual(body.meeting.computedStatus, 'SCHEDULED');
 
-      createdMeetingIds.push(body.meeting.id);
     });
   });
 
@@ -288,8 +254,6 @@ describe('Founder Meeting Hub Test Suite', () => {
       assert.strictEqual(body.count, 2);
       assert.strictEqual(body.meetings.length, 2);
 
-      if (body.series?.id) createdSeriesIds.push(body.series.id);
-      body.meetings.forEach(m => createdMeetingIds.push(m.id));
     });
 
     it('should expand a recurring series into individual occurrence records', async () => {
@@ -323,8 +287,6 @@ describe('Founder Meeting Hub Test Suite', () => {
       assert.strictEqual(body.count, 3);
       assert.strictEqual(body.meetings.length, 3);
 
-      if (body.series?.id) createdSeriesIds.push(body.series.id);
-      body.meetings.forEach(m => createdMeetingIds.push(m.id));
     });
   });
 
@@ -365,7 +327,6 @@ describe('Founder Meeting Hub Test Suite', () => {
         RETURNING id;
       `, [start.toISOString(), end.toISOString(), founderProfile.id]);
       targetMeetingId = ins.rows[0].id;
-      createdMeetingIds.push(targetMeetingId);
     });
 
     it('should allow Founder to reschedule/update meeting details', async () => {

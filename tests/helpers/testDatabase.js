@@ -4,6 +4,7 @@
  * Database tests run here and never against the project in .env: they exercise the actual
  * constraints, triggers and RLS policies without being able to touch production data.
  */
+import { after } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,7 +19,8 @@ const SUPABASE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 
 const SUPABASE_STUB = `
   CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
   CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO anon, authenticated;
-  CREATE TABLE auth.users (id UUID PRIMARY KEY, email TEXT, raw_user_meta_data JSONB DEFAULT '{}');
+  CREATE TABLE auth.users (id UUID PRIMARY KEY, email TEXT, email_confirmed_at TIMESTAMPTZ DEFAULT now(),
+    raw_user_meta_data JSONB DEFAULT '{}');
   CREATE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS
     $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;
   CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS $$ SELECT NULLIF(auth.jwt()->>'sub', '')::uuid $$;
@@ -36,6 +38,11 @@ const SUPABASE_STUB = `
   CREATE FUNCTION supabase_functions.http_request() RETURNS TRIGGER LANGUAGE plpgsql SECURITY DEFINER AS
     $$ BEGIN INSERT INTO supabase_functions.calls VALUES (NEW.id); RETURN NEW; END $$;
   CREATE PUBLICATION supabase_realtime;
+  CREATE SCHEMA realtime; GRANT USAGE ON SCHEMA realtime TO authenticated;
+  CREATE TABLE realtime.messages (id UUID DEFAULT gen_random_uuid(), topic TEXT, extension TEXT);
+  CREATE FUNCTION realtime.topic() RETURNS TEXT LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('realtime.topic', true), '') $$;
+  ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY;
+  GRANT SELECT, INSERT ON realtime.messages TO anon, authenticated;
   ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
   GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
 `;
@@ -53,11 +60,12 @@ const LIVE_DIFFERENCES = `
   CREATE POLICY "Public can view chat-attachments" ON storage.objects FOR SELECT TO public USING (bucket_id = 'chat-attachments');
   CREATE POLICY "Authenticated can upload chat-attachments" ON storage.objects FOR INSERT TO public WITH CHECK (bucket_id = 'chat-attachments');
   CREATE POLICY "Authenticated users upload chat attachments" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = 'chat-attachments');
+  CREATE POLICY "Authenticated users can upload avatars" ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id IN ('avatars', 'chat-attachments'));
 `;
 
 const readSql = (file) => fs.readFileSync(path.join(SUPABASE_DIR, file), 'utf8');
 
-export const listMigrations = () => fs.readdirSync(path.join(SUPABASE_DIR, 'migrations')).filter((f) => f.endsWith('.sql')).sort();
+const listMigrations = () => fs.readdirSync(path.join(SUPABASE_DIR, 'migrations')).filter((f) => f.endsWith('.sql')).sort();
 
 /**
  * @param {object} [options]
@@ -107,7 +115,7 @@ export async function createTestDatabase({ liveLike = false } = {}) {
 }
 
 /** pg.Pool-compatible adapter so server routes can run against the in-memory database. */
-export function poolFor({ db }) {
+function poolFor({ db }) {
   const run = async (sql, params) => {
     const result = await db.query(sql, params);
     return { rows: result.rows, rowCount: result.affectedRows || result.rows.length };
@@ -124,12 +132,16 @@ export function poolFor({ db }) {
   return { query: run, connect, end: async () => {} };
 }
 
+let database;
+// An open database keeps the test process running for another ten seconds.
+after(() => database?.close());
+
 /**
  * Points server/db.js at a fresh in-memory database with synthetic people, for suites that use
  * `query`, `pool` or the Express app. Call it first in before().
  */
 export async function useTestDatabase() {
-  const database = await createTestDatabase();
+  database = await createTestDatabase();
   for (const [name, role] of [['Test Founder', 'FOUNDER'], ['Test Admin', 'ADMIN'], ['Member One', 'MEMBER'], ['Member Two', 'MEMBER'], ['Member Three', 'MEMBER']]) {
     await database.createUser(name, role);
   }

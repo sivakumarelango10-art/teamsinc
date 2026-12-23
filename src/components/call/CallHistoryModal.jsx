@@ -1,30 +1,38 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Phone, Video, Users, Calendar, Clock, Loader2, ArrowUpRight } from 'lucide-react';
+import { useDialog } from '../../hooks/useDialog';
+import { X, Phone, Video, Users, Calendar, Clock, Loader2 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { callApi } from '../../api/callApi';
 
-export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
+const CallHistoryModal = ({ roomId, isOpen, onClose }) => {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); // 'all' | 'video' | 'voice'
 
-  useEffect(() => {
-    if (!isOpen) return;
+  const dialogRef = useDialog(isOpen, onClose);
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+
+    let isCurrent = true;
     const loadHistory = async () => {
       setLoading(true);
+      setError('');
       try {
         const list = await callApi.getCallHistory(roomId, 50);
-        setHistory(list);
+        if (isCurrent) setHistory(list);
       } catch (err) {
         console.error('Failed to load call history:', err);
+        if (isCurrent) setError('The call history could not be loaded. Close this window and try again.');
       } finally {
-        setLoading(false);
+        if (isCurrent) setLoading(false);
       }
     };
 
     loadHistory();
+    return () => { isCurrent = false; };
   }, [isOpen, roomId]);
 
   if (!isOpen) return null;
@@ -59,7 +67,7 @@ export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-xl bg-neutral-950 border border-neutral-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh] modal-enter">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Call history" tabIndex={-1} className="outline-none w-full max-w-xl bg-neutral-950 border border-neutral-800 rounded-3xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh] modal-enter">
         {/* Modal Header */}
         <div className="px-6 py-4 border-b border-neutral-800 flex items-center justify-between bg-neutral-900/60">
           <div className="flex items-center gap-2.5">
@@ -68,7 +76,7 @@ export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
             </div>
             <div>
               <h3 className="text-sm md:text-base font-bold text-white">Call History</h3>
-              <p className="text-[11px] text-neutral-400">Past group calls in #{roomId}</p>
+              <p className="text-[11px] text-neutral-400">Past calls in this chat</p>
             </div>
           </div>
 
@@ -76,7 +84,7 @@ export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
             type="button"
             onClick={onClose}
             className="p-1.5 text-neutral-400 hover:text-white rounded-xl hover:bg-neutral-800 transition cursor-pointer"
-            title="Close"
+            aria-label="Close call history"
           >
             <X className="w-5 h-5" />
           </button>
@@ -126,12 +134,14 @@ export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
               <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
               <p className="text-xs">Loading call history...</p>
             </div>
+          ) : error ? (
+            <p role="alert" className="py-12 text-center text-xs text-red-300">{error}</p>
           ) : filteredHistory.length === 0 ? (
             <div className="py-12 text-center text-neutral-500 space-y-2">
               <Clock className="w-8 h-8 mx-auto opacity-30 text-neutral-400" />
               <p className="text-xs text-neutral-300 font-semibold">No call records found</p>
               <p className="text-[11px] text-neutral-500">
-                Calls started in this group chat will automatically appear here with duration and participants.
+                Calls started in this chat appear here with their length and participants.
               </p>
             </div>
           ) : (
@@ -156,7 +166,7 @@ export const CallHistoryModal = ({ roomId = 'general', isOpen, onClose }) => {
                     <div>
                       <div className="flex items-center gap-2">
                         <h4 className="text-xs md:text-sm font-bold text-white">
-                          {isVoice ? 'Group Voice Call' : 'Group Video Call'}
+                          {isVoice ? 'Voice call' : 'Video call'}
                         </h4>
                         <span className="text-[10px] font-semibold text-neutral-400">
                           by {item.caller_name}

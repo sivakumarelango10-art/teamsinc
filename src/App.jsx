@@ -5,6 +5,7 @@ import { PresenceProvider } from './context/PresenceContext';
 import { CallNotificationProvider } from './context/CallNotificationContext';
 import AppRoutes from './routes/AppRoutes';
 import PushPermissionPrompt from './components/notifications/PushPermissionPrompt';
+import Notices from './components/common/Notices';
 
 function App() {
   return (
@@ -14,6 +15,7 @@ function App() {
           <CallNotificationProvider>
             <AppRoutes />
             <PushPermissionPrompt />
+            <Notices />
           </CallNotificationProvider>
         </PresenceProvider>
       </AuthProvider>

@@ -11,7 +11,6 @@ import {
   PlusCircle,
   LogOut,
   MessageSquare,
-  Shield,
   Bug,
   User,
   ChevronRight,
@@ -50,7 +49,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/admin/users', label: 'User Management', icon: Users },
         { to: '/admin/tasks', label: 'Task Management', icon: CheckSquare },
         { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/admin/assign-task', label: 'Assign New Task', icon: PlusCircle },
+        { to: '/admin/tasks/new', label: 'Assign New Task', icon: PlusCircle },
         { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
         { to: '/profile', label: 'My Profile', icon: User }
       ];
@@ -148,6 +147,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
                 <NavLink
                   key={item.to}
                   to={item.to}
+                  end={item.to === '/admin/tasks'}
                   onClick={onClose}
                   className={({ isActive }) =>
                     `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
@@ -188,13 +188,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
         </div>
       </aside>
 
-      {/* Report Bug Modal (Members Only) */}
-      {!isFounder && !isAdmin && (
-        <ReportBugModal
-          isOpen={isReportBugModalOpen}
-          onClose={() => setIsReportBugModalOpen(false)}
-        />
-      )}
+      {isReportBugModalOpen && <ReportBugModal onClose={() => setIsReportBugModalOpen(false)} />}
     </>
   );
 };

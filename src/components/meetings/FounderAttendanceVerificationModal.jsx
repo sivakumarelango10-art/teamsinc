@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useDialog } from '../../hooks/useDialog';
 import { AlertCircle, CheckCircle2, Fingerprint, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { supabase } from '../../api/supabase';
 
@@ -30,7 +32,10 @@ const getWebAuthnOptions = () => ({
   rpOrigins: [window.location.origin]
 });
 
-export const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => {
+const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => {
+  const onVerifiedRef = useRef(onVerified);
+  onVerifiedRef.current = onVerified;
+  const dialogRef = useDialog(isOpen, onClose);
   const [loading, setLoading] = useState(false);
   const [initializing, setInitializing] = useState(false);
   const [factor, setFactor] = useState(null);
@@ -54,15 +59,13 @@ export const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified
       setWebAuthnReady(webAuthnAvailable());
 
       try {
-        if (!supabase) throw new Error('Supabase authentication is not configured.');
-
         const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
         if (assuranceError) throw assuranceError;
         const currentMethod = recentFactorMethod(assurance?.currentAuthenticationMethods || []);
         if (assurance?.currentLevel === 'aal2' && currentMethod) {
           if (!cancelled) {
             setStep('verified');
-            await onVerified?.(currentMethod);
+            await onVerifiedRef.current(currentMethod);
           }
           return;
         }
@@ -256,9 +259,9 @@ export const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified
     ? `data:image/svg+xml;utf8,${encodeURIComponent(enrollment.totp.qr_code)}`
     : '';
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="presentation">
-      <div className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-950 shadow-2xl overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="founder-attendance-verify-title">
+      <div className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-950 shadow-2xl overflow-hidden outline-none" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="founder-attendance-verify-title">
         <div className="flex items-center justify-between p-5 border-b border-neutral-800">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-300">
@@ -375,7 +378,8 @@ export const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

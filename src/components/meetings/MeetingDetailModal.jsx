@@ -1,648 +1,157 @@
 import React, { useState } from 'react';
-import {
-  X,
-  Calendar,
-  Clock,
-  Video,
-  ExternalLink,
-  Copy,
-  Check,
-  Users,
-  AlertTriangle,
-  Trash2,
-  Edit2,
-  Slash,
-  MessageSquare,
-  Building2,
-  Globe,
-  Radio,
-  FileText
-} from 'lucide-react';
-import { LiveCountdown } from './LiveCountdown';
-import Avatar from '../common/Avatar';
+import { createPortal } from 'react-dom';
+import { Check, Copy, Pencil, Trash2, Video, X } from 'lucide-react';
 import { meetingsApi } from '../../api/meetingsApi';
-import WeeklyAttendanceManager from './WeeklyAttendanceManager';
+import { useDialog } from '../../hooks/useDialog';
+import { formatMeetingTime, getAudienceLabel, getMeetingTypeLabel } from '../../utils/meetings';
+import { showError } from '../../utils/notices';
+import { ROLE_LABELS } from '../../utils/roles';
+import Avatar from '../common/Avatar';
+import ConfirmModal from '../common/ConfirmModal';
+import { FIELD } from '../common/FormDialog';
+import PersonLink from '../common/PersonLink';
+import { LiveCountdown } from './LiveCountdown';
+import { MeetingAttendance } from './MeetingAttendance';
+import { MeetingFormModal } from './MeetingFormModal';
 
-export const MeetingDetailModal = ({
-  isOpen,
-  meeting,
-  currentUser,
-  isFounder = false,
-  isFounderOrAdmin = false,
-  onClose,
-  onMeetingUpdated,
-  onMeetingDeleted
-}) => {
-  const [copied, setCopied] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [cancelReason, setCancelReason] = useState('');
-  const [showCancelPrompt, setShowCancelPrompt] = useState(false);
-  const [showDeletePrompt, setShowDeletePrompt] = useState(false);
-  const [actionLoading, setActionLoading] = useState(false);
-  const [actionError, setActionError] = useState(null);
+const ANSWERS = [{ value: 'ACCEPTED', label: 'Going' }, { value: 'TENTATIVE', label: 'Maybe' }, { value: 'DECLINED', label: "Can't go" }];
+const TABS = [{ id: 'details', label: 'Details' }, { id: 'attendance', label: 'Attendance' }];
+const QUIET = 'inline-flex items-center gap-1.5 rounded-xl border border-neutral-700 px-3 py-2 text-xs font-semibold text-neutral-300 transition hover:bg-neutral-900 hover:text-white disabled:opacity-50';
 
-  // RSVP state
-  const [rsvpLoading, setRsvpLoading] = useState(false);
+const TextSection = ({ label, text }) => (text ? (
+  <section>
+    <h3 className="text-xs font-semibold text-neutral-400">{label}</h3>
+    <p className="mt-1 whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-200">{text}</p>
+  </section>
+) : null);
 
-  // Edit Mode state
-  const [isEditing, setIsEditing] = useState(false);
-  const [editForm, setEditForm] = useState(null);
+/** One meeting. `onChanged` runs after it was changed, cancelled or deleted. */
+const MeetingDetailModal = ({ meeting: opened, initialTab = 'details', departments, canManage, onClose, onChanged }) => {
+  const [meeting, setMeeting] = useState(opened);
+  const [tab, setTab] = useState(initialTab);
+  const [step, setStep] = useState(null); // 'edit' | 'cancel' | 'delete'
+  const [reason, setReason] = useState('');
+  const [isCopied, setIsCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const dialogRef = useDialog(step !== 'edit' && step !== 'delete', onClose);
+  const isOver = meeting.status !== 'SCHEDULED' || new Date(meeting.endTime) <= new Date();
 
-  // Tab state (Meeting Details vs Weekly Attendance)
-  const [activeModalTab, setActiveModalTab] = useState('details');
-
-  if (!isOpen || !meeting) return null;
-
-  // Initialize edit form when opening edit mode
-  const handleStartEdit = () => {
-    const sDate = new Date(meeting.startTime);
-    const eDate = new Date(meeting.endTime);
-    const dateStr = sDate.toISOString().split('T')[0];
-    const pad = (n) => String(n).padStart(2, '0');
-    const startStr = `${pad(sDate.getHours())}:${pad(sDate.getMinutes())}`;
-    const endStr = `${pad(eDate.getHours())}:${pad(eDate.getMinutes())}`;
-
-    setEditForm({
-      title: meeting.title,
-      date: dateStr,
-      startTime: startStr,
-      endTime: endStr,
-      meetingLink: meeting.meetingLink,
-      meetingType: meeting.meetingType,
-      agenda: meeting.agenda || '',
-      description: meeting.description || '',
-      visibility: meeting.visibility || 'ALL'
-    });
-    setIsEditing(true);
-  };
-
-  const handleCopyLink = () => {
-    if (meeting.meetingLink) {
-      navigator.clipboard.writeText(meeting.meetingLink);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
-  // Safe join meeting
-  const handleJoinMeeting = () => {
-    if (meeting.meetingLink) {
-      window.open(meeting.meetingLink, '_blank', 'noopener,noreferrer');
-    }
-  };
-
-  // Submit Edit
-  const handleSaveEdit = async (e) => {
-    e.preventDefault();
-    setActionLoading(true);
-    setActionError(null);
+  const run = async (request, failure) => {
+    setSaving(true);
     try {
-      const startIso = new Date(`${editForm.date}T${editForm.startTime}:00`).toISOString();
-      const endIso = new Date(`${editForm.date}T${editForm.endTime}:00`).toISOString();
-
-      if (new Date(endIso) <= new Date(startIso)) {
-        throw new Error('End time must be after start time.');
-      }
-
-      const updated = await meetingsApi.updateMeeting(meeting.id, {
-        title: editForm.title.trim(),
-        startTime: startIso,
-        endTime: endIso,
-        meetingLink: editForm.meetingLink.trim(),
-        meetingType: editForm.meetingType,
-        agenda: editForm.agenda.trim(),
-        description: editForm.description.trim(),
-        visibility: editForm.visibility
-      });
-
-      setIsEditing(false);
-      if (onMeetingUpdated) onMeetingUpdated(updated);
-    } catch (err) {
-      setActionError(err.message || 'Failed to update meeting');
+      await request();
+    } catch (error) {
+      showError(error, failure);
     } finally {
-      setActionLoading(false);
+      setSaving(false);
     }
   };
+  const answer = (status) => run(async () => setMeeting(await meetingsApi.respondToInvitation(meeting.id, status)), 'Your answer could not be saved.');
+  const cancel = () => run(async () => {
+    await meetingsApi.cancelMeeting(meeting.id, reason);
+    onChanged();
+  }, 'The meeting could not be cancelled.');
+  const remove = () => run(async () => {
+    await meetingsApi.deleteMeeting(meeting.id);
+    onChanged();
+  }, 'The meeting could not be deleted.');
+  const copyLink = () => run(async () => {
+    await navigator.clipboard.writeText(meeting.meetingLink);
+    setIsCopied(true);
+  }, 'The link could not be copied.');
 
-  // Confirm Cancellation
-  const handleConfirmCancel = async () => {
-    setActionLoading(true);
-    setActionError(null);
-    try {
-      const updated = await meetingsApi.cancelMeeting(meeting.id, cancelReason);
-      setShowCancelPrompt(false);
-      if (onMeetingUpdated) onMeetingUpdated(updated);
-    } catch (err) {
-      setActionError(err.message || 'Failed to cancel meeting');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Confirm Deletion
-  const handleConfirmDelete = async () => {
-    setActionLoading(true);
-    setActionError(null);
-    try {
-      await meetingsApi.deleteMeeting(meeting.id);
-      setShowDeletePrompt(false);
-      onClose();
-      if (onMeetingDeleted) onMeetingDeleted(meeting.id);
-    } catch (err) {
-      setActionError(err.message || 'Failed to delete meeting');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // RSVP response
-  const handleRsvp = async (status) => {
-    setRsvpLoading(true);
-    try {
-      await meetingsApi.respondToInvitation(meeting.id, status);
-      // Refresh single meeting
-      const refetched = await meetingsApi.getMeetingById(meeting.id);
-      if (onMeetingUpdated && refetched) onMeetingUpdated(refetched);
-    } catch (err) {
-      console.error('RSVP error:', err);
-    } finally {
-      setRsvpLoading(false);
-    }
-  };
-
-  const startDate = new Date(meeting.startTime);
-  const endDate = new Date(meeting.endTime);
-  const formattedDate = startDate.toLocaleDateString(undefined, {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  });
-  const formattedTime = `${startDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} - ${endDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-
-  const myParticipantRecord = meeting.participants?.find(
-    p => p.profile_id === currentUser?.id || p.profile?.email === currentUser?.email
-  );
-
-  return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="relative w-full max-w-2xl bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden my-8">
-        {/* Header */}
-        <div className="px-6 py-5 border-b border-neutral-800 flex items-start justify-between bg-neutral-900/40">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
-                {meeting.meetingType.replace(/_/g, ' ')}
-              </span>
-              {meeting.isWeeklyMeeting && (
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
-                  <Users className="w-3 h-3" />
-                  Weekly Meeting · Attendance
-                </span>
-              )}
-              <LiveCountdown
-                startTime={meeting.startTime}
-                endTime={meeting.endTime}
-                status={meeting.status}
-              />
-            </div>
-            <h2 className="text-xl font-bold text-white mt-1">{meeting.title}</h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-
-        {/* Action Error Banner */}
-        {actionError && (
-          <div className="mx-6 mt-4 p-3 rounded-xl bg-red-950/60 border border-red-800/80 text-red-300 text-xs flex items-center gap-2">
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" />
-            <span>{actionError}</span>
-          </div>
-        )}
-
-        {/* Cancellation Notice Banner if Cancelled */}
-        {meeting.status === 'CANCELLED' && (
-          <div className="mx-6 mt-4 p-4 rounded-xl bg-red-950/40 border border-red-800/60 text-red-300 space-y-1">
-            <div className="flex items-center gap-2 font-semibold text-sm">
-              <AlertTriangle className="w-4 h-4 text-red-400" />
-              <span>This meeting has been cancelled by leadership</span>
-            </div>
-            {meeting.cancellationReason && (
-              <p className="text-xs text-red-200/90 pl-6">
-                Reason: &ldquo;{meeting.cancellationReason}&rdquo;
-              </p>
-            )}
-          </div>
-        )}
-
-        {/* Weekly Meeting Tab Switcher */}
-        {meeting.isWeeklyMeeting && !isEditing && (
-          <div className="flex border-b border-neutral-800 bg-neutral-900/40 px-6 pt-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setActiveModalTab('details')}
-              className={`px-4 py-2 text-xs font-semibold border-b-2 transition ${
-                activeModalTab === 'details'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-neutral-400 hover:text-white'
-              }`}
-            >
-              Meeting Details
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveModalTab('attendance')}
-              className={`px-4 py-2 text-xs font-semibold border-b-2 transition flex items-center gap-1.5 ${
-                activeModalTab === 'attendance'
-                  ? 'border-blue-500 text-blue-400'
-                  : 'border-transparent text-neutral-400 hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Attendance</span>
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 font-bold">
-                Weekly
-              </span>
-            </button>
-          </div>
-        )}
-
-        {/* Normal Content or Edit Form */}
-        {!isEditing ? (
-          activeModalTab === 'attendance' && meeting.isWeeklyMeeting ? (
-            <div className="px-6 py-5 max-h-[70vh] overflow-y-auto">
-              <WeeklyAttendanceManager
-                meetingId={meeting.id}
-                isFounder={isFounder}
-                isFounderOrAdmin={isFounderOrAdmin}
-                currentUser={currentUser}
-                onAttendanceUpdated={() => {
-                  if (onMeetingUpdated) {
-                    meetingsApi.getMeetingById(meeting.id).then(m => {
-                      if (m) onMeetingUpdated(m);
-                    });
-                  }
-                }}
-              />
-            </div>
-          ) : (
-            <div className="px-6 py-5 space-y-6 max-h-[70vh] overflow-y-auto">
-            {/* Join Banner */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-blue-950/50 via-neutral-900/60 to-neutral-900/80 border border-blue-500/30 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="space-y-1 text-center sm:text-left">
-                <span className="text-xs font-semibold text-blue-400 uppercase tracking-wider">
-                  Meeting Access URL
-                </span>
-                <p className="text-xs text-neutral-300 font-mono truncate max-w-sm">
-                  {meeting.meetingLink}
-                </p>
+  return createPortal(
+    <>
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="meeting-title" tabIndex={-1} className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
+          <header className="flex shrink-0 items-start justify-between gap-3 border-b border-neutral-800 px-5 py-4">
+            <div className="min-w-0 space-y-1.5">
+              <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                {getMeetingTypeLabel(meeting.meetingType)}
+                <LiveCountdown startTime={meeting.startTime} endTime={meeting.endTime} status={meeting.status} />
               </div>
-
-              <div className="flex items-center gap-2 w-full sm:w-auto">
-                <button
-                  type="button"
-                  onClick={handleCopyLink}
-                  className="p-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition flex items-center justify-center gap-1.5 text-xs font-medium"
-                  title="Copy meeting link"
-                >
-                  {copied ? <Check className="w-4 h-4 text-emerald-400" /> : <Copy className="w-4 h-4" />}
-                  <span>{copied ? 'Copied' : 'Copy'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleJoinMeeting}
-                  disabled={meeting.status === 'CANCELLED'}
-                  className="flex-1 sm:flex-initial px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/30 transition"
-                >
-                  <Video className="w-4 h-4" />
-                  <span>Join Meeting</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-emerald-200" />
-                </button>
-              </div>
+              <h2 id="meeting-title" className="break-words text-xl font-bold text-white">{meeting.title}</h2>
             </div>
+            <button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-900 hover:text-white"><X className="h-5 w-5" /></button>
+          </header>
 
-            {/* Time & Location Details */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="p-3.5 rounded-xl bg-neutral-900/50 border border-neutral-800 space-y-1">
-                <span className="text-[11px] text-neutral-400 flex items-center gap-1.5 font-medium">
-                  <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                  Date & Time
-                </span>
-                <p className="text-sm font-semibold text-white">{formattedDate}</p>
-                <p className="text-xs text-neutral-300 font-mono">{formattedTime}</p>
-              </div>
-
-              <div className="p-3.5 rounded-xl bg-neutral-900/50 border border-neutral-800 space-y-1">
-                <span className="text-[11px] text-neutral-400 flex items-center gap-1.5 font-medium">
-                  <Globe className="w-3.5 h-3.5 text-blue-400" />
-                  Timezone & Scope
-                </span>
-                <p className="text-sm font-semibold text-white font-mono text-xs">{meeting.timezone}</p>
-                <p className="text-xs text-neutral-400">
-                  Visibility: <span className="text-neutral-200 font-medium">{meeting.visibility.replace(/_/g, ' ')}</span>
-                </p>
-              </div>
+          {canManage && (
+            <div role="tablist" className="flex shrink-0 gap-2 border-b border-neutral-800 px-5">
+              {TABS.map(({ id, label }) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)} className={`border-b-2 px-2 py-3 text-xs font-semibold transition ${tab === id ? 'border-white text-white' : 'border-transparent text-neutral-400 hover:text-white'}`}>{label}</button>
+              ))}
             </div>
+          )}
 
-            {/* Agenda & Description */}
-            {meeting.agenda && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
-                  <FileText className="w-3.5 h-3.5 text-blue-400" />
-                  Agenda
-                </h4>
-                <div className="p-3.5 rounded-xl bg-neutral-900/40 border border-neutral-800 text-xs text-neutral-300 whitespace-pre-wrap leading-relaxed">
-                  {meeting.agenda}
+          <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+            {tab === 'attendance' ? <MeetingAttendance meetingId={meeting.id} /> : (
+              <>
+                {meeting.status === 'CANCELLED' && (
+                  <p className="rounded-xl border border-red-900 bg-red-950/40 p-3 text-sm text-red-200">This meeting was cancelled.{meeting.cancellationReason && ` Reason: ${meeting.cancellationReason}`}</p>
+                )}
+                <div>
+                  <p className="text-sm font-semibold text-white">{new Date(meeting.startTime).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' })}</p>
+                  <p className="text-sm text-neutral-300">{formatMeetingTime(meeting)}</p>
+                  <p className="mt-1 text-xs text-neutral-400">For: {getAudienceLabel(meeting.visibility)}</p>
                 </div>
-              </div>
-            )}
-
-            {meeting.description && (
-              <div className="space-y-2">
-                <h4 className="text-xs font-bold text-neutral-300 uppercase tracking-wider">
-                  Notes & Details
-                </h4>
-                <div className="p-3.5 rounded-xl bg-neutral-900/40 border border-neutral-800 text-xs text-neutral-300 whitespace-pre-wrap leading-relaxed">
-                  {meeting.description}
-                </div>
-              </div>
-            )}
-
-            {/* Organizer & RSVP */}
-            <div className="p-4 rounded-xl bg-neutral-900/40 border border-neutral-800 space-y-3">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-3">
-                  <Avatar
-                    src={meeting.creator?.avatar_url}
-                    name={meeting.creator?.full_name || 'Founder'}
-                    size="sm"
-                  />
-                  <div>
-                    <span className="text-xs font-semibold text-white block">
-                      Organized by {meeting.creator?.full_name || 'Founder'}
-                    </span>
-                    <span className="text-[11px] text-neutral-400">
-                      {meeting.creator?.email}
-                    </span>
-                  </div>
-                </div>
-
-                {/* RSVP Controls for Authorized User */}
-                {currentUser && meeting.status !== 'CANCELLED' && meeting.status !== 'COMPLETED' && (
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-[11px] text-neutral-400 mr-1">RSVP:</span>
-                    <button
-                      type="button"
-                      disabled={rsvpLoading}
-                      onClick={() => handleRsvp('ACCEPTED')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
-                        myParticipantRecord?.status === 'ACCEPTED'
-                          ? 'bg-emerald-600 text-white font-bold'
-                          : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
-                      }`}
-                    >
-                      Going
-                    </button>
-                    <button
-                      type="button"
-                      disabled={rsvpLoading}
-                      onClick={() => handleRsvp('TENTATIVE')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
-                        myParticipantRecord?.status === 'TENTATIVE'
-                          ? 'bg-amber-600 text-white font-bold'
-                          : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
-                      }`}
-                    >
-                      Maybe
-                    </button>
-                    <button
-                      type="button"
-                      disabled={rsvpLoading}
-                      onClick={() => handleRsvp('DECLINED')}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-medium transition ${
-                        myParticipantRecord?.status === 'DECLINED'
-                          ? 'bg-red-700 text-white font-bold'
-                          : 'bg-neutral-800 text-neutral-300 hover:bg-neutral-700'
-                      }`}
-                    >
-                      Can&apos;t go
-                    </button>
+                {meeting.meetingLink && !isOver && (
+                  <div className="flex flex-wrap gap-2">
+                    <a href={meeting.meetingLink} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-2 rounded-xl bg-white px-4 py-2 text-sm font-bold text-black transition hover:bg-neutral-200"><Video className="h-4 w-4" /> Join</a>
+                    <button type="button" onClick={copyLink} className={QUIET}>{isCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {isCopied ? 'Copied' : 'Copy link'}</button>
                   </div>
                 )}
-              </div>
-            </div>
+                <TextSection label="Agenda" text={meeting.agenda} />
+                <TextSection label="Notes" text={meeting.description} />
 
-            {/* Cancel Prompt Modal View */}
-            {showCancelPrompt && (
-              <div className="p-4 rounded-xl bg-red-950/40 border border-red-800/80 space-y-3">
-                <span className="text-xs font-bold text-red-300 uppercase tracking-wide flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400" />
-                  Cancel this meeting?
-                </span>
-                <p className="text-xs text-neutral-300">
-                  Authorized participants will receive an immediate in-app cancellation notification.
-                </p>
-                <input
-                  type="text"
-                  placeholder="Cancellation reason (e.g. Rescheduled to next week)"
-                  value={cancelReason}
-                  onChange={(e) => setCancelReason(e.target.value)}
-                  className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-700 text-white text-xs"
-                />
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowCancelPrompt(false)}
-                    className="px-3 py-1.5 rounded-lg text-neutral-400 hover:text-white text-xs"
-                  >
-                    Nevermind
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleConfirmCancel}
-                    className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
-                  >
-                    {actionLoading ? 'Cancelling...' : 'Confirm Cancellation'}
-                  </button>
-                </div>
-              </div>
-            )}
+                {meeting.creator?.id && (
+                  <PersonLink person={meeting.creator} className="flex items-center gap-3">
+                    <Avatar src={meeting.creator.avatar_url} name={meeting.creator.full_name} size="sm" rounded="rounded-full" />
+                    <span>
+                      <span className="block text-sm font-semibold text-white">{meeting.creator.full_name}</span>
+                      <span className="block text-xs text-neutral-400">Organizer, {ROLE_LABELS[meeting.creator.role]}</span>
+                    </span>
+                  </PersonLink>
+                )}
+                {!isOver && (
+                  <div role="group" aria-label="Will you be there?" className="flex flex-wrap items-center gap-2">
+                    <span className="mr-1 text-xs text-neutral-400">Will you be there?</span>
+                    {ANSWERS.map(({ value, label }) => (
+                      <button key={value} type="button" disabled={saving} aria-pressed={meeting.myResponse === value} onClick={() => answer(value)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${meeting.myResponse === value ? 'border-white bg-white text-black' : 'border-neutral-700 text-neutral-300 hover:text-white'}`}>{label}</button>
+                    ))}
+                  </div>
+                )}
+                {meeting.responses && <p className="text-xs text-neutral-400">Answers: {ANSWERS.map(({ value, label }) => `${label} ${meeting.responses[value] || 0}`).join(', ')}</p>}
 
-            {/* Delete Prompt Modal View */}
-            {showDeletePrompt && (
-              <div className="p-4 rounded-xl bg-red-950/40 border border-red-800/80 space-y-3">
-                <span className="text-xs font-bold text-red-300 uppercase tracking-wide flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400" />
-                  Permanently delete meeting?
-                </span>
-                <p className="text-xs text-neutral-300">
-                  This action is permanent and completely removes this meeting and its participant records from the database.
-                </p>
-                <div className="flex items-center justify-end gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setShowDeletePrompt(false)}
-                    className="px-3 py-1.5 rounded-lg text-neutral-400 hover:text-white text-xs"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    disabled={actionLoading}
-                    onClick={handleConfirmDelete}
-                    className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-semibold"
-                  >
-                    {actionLoading ? 'Deleting...' : 'Permanently Delete'}
-                  </button>
-                </div>
-              </div>
+                {step === 'cancel' && (
+                  <form onSubmit={(e) => { e.preventDefault(); cancel(); }} className="space-y-3 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
+                    <label className="block space-y-1.5 text-xs font-semibold text-neutral-300">
+                      <span>Why is it cancelled? <span className="font-normal text-neutral-500">(optional)</span></span>
+                      <input autoFocus maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className={FIELD} />
+                    </label>
+                    <p className="text-xs text-neutral-400">Everyone this meeting is for gets a notification.</p>
+                    <div className="flex justify-end gap-2">
+                      <button type="button" onClick={() => setStep(null)} className={QUIET}>Keep it</button>
+                      <button type="submit" disabled={saving} className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-500 disabled:opacity-50">Cancel the meeting</button>
+                    </div>
+                  </form>
+                )}
+              </>
             )}
           </div>
-        )
-      ) : (
-          /* ================= EDIT MODE ================= */
-          <form onSubmit={handleSaveEdit} className="px-6 py-5 space-y-4 max-h-[70vh] overflow-y-auto">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-neutral-300">Title</label>
-              <input
-                type="text"
-                required
-                value={editForm.title}
-                onChange={(e) => setEditForm({ ...editForm, title: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-sm"
-              />
-            </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div>
-                <label className="text-xs font-medium text-neutral-300">Date</label>
-                <input
-                  type="date"
-                  required
-                  value={editForm.date}
-                  onChange={(e) => setEditForm({ ...editForm, date: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-neutral-300">Start Time</label>
-                <input
-                  type="time"
-                  required
-                  value={editForm.startTime}
-                  onChange={(e) => setEditForm({ ...editForm, startTime: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-sm"
-                />
-              </div>
-              <div>
-                <label className="text-xs font-medium text-neutral-300">End Time</label>
-                <input
-                  type="time"
-                  required
-                  value={editForm.endTime}
-                  onChange={(e) => setEditForm({ ...editForm, endTime: e.target.value })}
-                  className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-neutral-300">Meeting Link (HTTPS)</label>
-              <input
-                type="url"
-                required
-                value={editForm.meetingLink}
-                onChange={(e) => setEditForm({ ...editForm, meetingLink: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-sm"
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-neutral-300">Agenda</label>
-              <textarea
-                rows={2}
-                value={editForm.agenda}
-                onChange={(e) => setEditForm({ ...editForm, agenda: e.target.value })}
-                className="w-full px-3 py-2 rounded-lg bg-neutral-900 border border-neutral-800 text-white text-xs"
-              />
-            </div>
-
-            <div className="pt-2 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setIsEditing(false)}
-                className="px-4 py-2 rounded-xl text-neutral-400 hover:text-white text-xs"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={actionLoading}
-                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold"
-              >
-                {actionLoading ? 'Saving...' : 'Save Changes'}
-              </button>
-            </div>
-          </form>
-        )}
-
-        {/* Footer Actions */}
-        {!isEditing && (
-          <div className="px-6 py-4 border-t border-neutral-800 flex items-center justify-between bg-neutral-900/30">
-            {isFounderOrAdmin && meeting.status !== 'CANCELLED' && activeModalTab !== 'attendance' ? (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleStartEdit}
-                  className="px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white text-xs font-medium flex items-center gap-1.5 transition"
-                >
-                  <Edit2 className="w-3.5 h-3.5" />
-                  <span>Reschedule / Edit</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCancelPrompt(true)}
-                  className="px-3 py-1.5 rounded-lg bg-red-950/40 hover:bg-red-950/70 border border-red-800/40 text-red-300 text-xs font-medium flex items-center gap-1.5 transition"
-                >
-                  <Slash className="w-3.5 h-3.5" />
-                  <span>Cancel Meeting</span>
-                </button>
-              </div>
-            ) : (
-              <div />
-            )}
-
-            <div className="flex items-center gap-2">
-              {isFounderOrAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setShowDeletePrompt(true)}
-                  className="p-2 rounded-lg text-neutral-500 hover:text-red-400 hover:bg-neutral-800 transition"
-                  title="Delete Meeting"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={onClose}
-                className="px-4 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-xs font-semibold transition"
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        )}
+          {canManage && tab === 'details' && step !== 'cancel' && (
+            <footer className="flex shrink-0 flex-wrap gap-2 border-t border-neutral-800 px-5 py-4">
+              {!isOver && <button type="button" onClick={() => setStep('edit')} className={QUIET}><Pencil className="h-3.5 w-3.5" /> Change</button>}
+              {!isOver && <button type="button" onClick={() => setStep('cancel')} className={QUIET}>Cancel the meeting</button>}
+              <button type="button" onClick={() => setStep('delete')} className={`${QUIET} ml-auto`}><Trash2 className="h-3.5 w-3.5" /> Delete</button>
+            </footer>
+          )}
+        </div>
       </div>
-    </div>
+      <ConfirmModal isOpen={step === 'delete'} title="Delete this meeting?" message="Its answers, attendance and attendance photos are deleted for good." loading={saving} onConfirm={remove} onCancel={() => setStep(null)} />
+      {step === 'edit' && <MeetingFormModal meeting={meeting} departments={departments} onClose={() => setStep(null)} onSaved={onChanged} />}
+    </>,
+    document.body
   );
 };
 

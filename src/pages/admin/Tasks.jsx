@@ -1,19 +1,21 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { useAuth } from '../../hooks/useAuth';
-import { supabase } from '../../api/supabase';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import TaskCard from '../../components/tasks/TaskCard';
 import TaskForm from '../../components/tasks/TaskForm';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import EmptyState from '../../components/common/EmptyState';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import { CheckSquare, Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
+import { describeError, showError } from '../../utils/notices';
 
-export const Tasks = () => {
-  const { user } = useAuth();
+const Tasks = ({ startsWithForm = false }) => {
+  const { profile } = useAuth();
+  const navigate = useNavigate();
 
   const [tasks, setTasks] = useState([]);
   const [members, setMembers] = useState([]);
@@ -39,14 +41,14 @@ export const Tasks = () => {
       if (!isSilent) setLoading(true);
       const [allTasks, allUsers, allDepts] = await Promise.all([
         tasksApi.getTasks(),
-        usersApi.getUsers(),
+        usersApi.getUsers(isSilent),
         departmentsApi.getDepartments()
       ]);
       setTasks(allTasks);
-      setMembers(allUsers.filter(u => u.role === 'MEMBER' && u.is_active));
+      setMembers(allUsers.filter(u => u.is_active));
       setDepartments(allDepts);
     } catch (err) {
-      console.error('Failed to load tasks:', err);
+      showError(err, 'Tasks could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -59,8 +61,7 @@ export const Tasks = () => {
   // Real-time synchronization on tasks, members, and departments
   useRealtime(
     ['tasks', 'profiles', 'departments'],
-    () => loadData(true),
-    { channelPrefix: 'admin_tasks', broadcastChannel: 'teamsync_bc_tasks' }
+    () => loadData(true)
   );
 
   const handleCreateOrUpdateTask = async (taskData) => {
@@ -81,11 +82,10 @@ export const Tasks = () => {
 
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      broadcastRealtimeEvent('teamsync_bc_tasks', { taskId, newStatus });
       loadData(true);
     } catch (err) {
       setTasks(prevTasks);
-      alert(err.message || 'Failed to update task status');
+      showError(err, 'The status could not be changed.');
     }
   };
 
@@ -100,11 +100,10 @@ export const Tasks = () => {
       setActionLoading(true);
       await tasksApi.deleteTask(target.id);
       setFeedback({ type: 'success', text: `Task "${target.title}" has been deleted.` });
-      broadcastRealtimeEvent('teamsync_bc_tasks', { taskId: target.id, action: 'DELETE' });
       loadData(true);
     } catch (err) {
       setTasks(prevTasks);
-      setFeedback({ type: 'error', text: err.message || 'Failed to delete task' });
+      setFeedback({ type: 'error', text: describeError(err, 'The task could not be deleted.') });
     } finally {
       setActionLoading(false);
     }
@@ -311,16 +310,17 @@ export const Tasks = () => {
 
       {/* Task Form Modal */}
       <TaskForm
-        isOpen={isFormOpen}
+        isOpen={isFormOpen || startsWithForm}
         onClose={() => {
           setIsFormOpen(false);
           setEditingTask(null);
+          if (startsWithForm) navigate('/admin/tasks');
         }}
         onSubmit={handleCreateOrUpdateTask}
         initialData={editingTask}
         members={members}
         departments={departments}
-        currentUserId={user?.id}
+        currentUserId={profile.id}
       />
 
       {/* Delete Confirmation Modal */}

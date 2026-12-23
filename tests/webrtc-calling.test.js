@@ -1,303 +1,311 @@
-import { describe, it } from 'node:test';
-import assert from 'node:assert';
-import { generateCallId, isValidUuid, callApi } from '../src/api/callApi.js';
+import { describe, it, beforeEach, afterEach, mock } from 'node:test';
+import assert from 'node:assert/strict';
+import { CallMesh } from '../src/utils/callMesh.js';
+import { getIceServers } from '../server/routes/callsRoutes.js';
 
-describe('TeamSync WebRTC & Real-Time Call System Regression Tests', () => {
+globalThis.MediaStream = class {
+  tracks = [];
+  getTracks() { return [...this.tracks]; }
+  addTrack(track) { this.tracks.push(track); }
+  removeTrack(track) { this.tracks = this.tracks.filter((t) => t !== track); }
+};
 
-  describe('1. Canonical UUID Generation & Integrity', () => {
-    it('Generates a valid standard RFC4122 v4 UUID', () => {
-      const id1 = generateCallId();
-      const id2 = generateCallId();
-      assert.ok(isValidUuid(id1), `Expected valid UUID but got ${id1}`);
-      assert.ok(isValidUuid(id2), `Expected valid UUID but got ${id2}`);
-      assert.notStrictEqual(id1, id2, 'Successive UUIDs must be strictly unique');
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+const settle = async () => { for (let i = 0; i < 20; i += 1) await tick(); };
+const track = (kind, id = kind) => ({ kind, id });
+
+/** The signalling rules of a browser's RTCPeerConnection, without any media. */
+class FakeConnection {
+  signalingState = 'stable';
+  connectionState = 'new';
+  localDescription = null;
+  remoteDescription = null;
+  candidates = [];
+  senders = [];
+  restarts = 0;
+  received = new Set();
+
+  constructor() { this.needsNegotiation = false; }
+  #negotiate() {
+    this.needsNegotiation = true;
+    setImmediate(() => {
+      if (!this.needsNegotiation || this.signalingState !== 'stable') return;
+      this.needsNegotiation = false;
+      this.onnegotiationneeded?.();
     });
-
-    it('Rejects non-UUID formatted string IDs to protect PostgreSQL schema', () => {
-      assert.strictEqual(isValidUuid('call_general_1725619200000'), false);
-      assert.strictEqual(isValidUuid('call-12345'), false);
-      assert.strictEqual(isValidUuid(null), false);
-      assert.strictEqual(isValidUuid(''), false);
-    });
-
-    it('Creates call session with canonical UUID matching PostgreSQL primary key', async () => {
-      const caller = { id: 'usr-1', full_name: 'Test Founder', email: 'founder@teamsync.io', role: 'FOUNDER' };
-      const session = await callApi.createCallSession({
-        roomId: 'general',
-        roomTitle: 'Company HQ',
-        caller,
-        callType: 'video'
-      });
-      assert.ok(session.id, 'Session must have an ID');
-      assert.ok(isValidUuid(session.id), `Session ID ${session.id} must be a valid UUID`);
-      assert.strictEqual(session.room_id, 'general');
-      assert.strictEqual(session.status, 'ongoing');
-    });
-  });
-
-  describe('2. Outbound Realtime Signaling Queue Mechanics', () => {
-    it('Queues signals when Realtime channel is not subscribed and drains upon connection', () => {
-      const queue = [];
-      let isSubscribed = false;
-      const sentDispatches = [];
-
-      function sendSignal(payload) {
-        if (isSubscribed) {
-          sentDispatches.push(payload);
-        } else {
-          queue.push(payload);
-        }
-      }
-
-      // 1. Dispatch before subscription
-      sendSignal({ type: 'USER_JOINED', sender: 'peer-A' });
-      sendSignal({ type: 'OFFER', sdp: 'v=0...' });
-
-      assert.strictEqual(queue.length, 2, 'Signals must be buffered in outbound queue');
-      assert.strictEqual(sentDispatches.length, 0, 'No signals should be sent before channel is subscribed');
-
-      // 2. Channel connects -> drain
-      isSubscribed = true;
-      while (queue.length > 0) {
-        const item = queue.shift();
-        sentDispatches.push(item);
-      }
-
-      assert.strictEqual(queue.length, 0, 'Outbound queue must be completely drained');
-      assert.strictEqual(sentDispatches.length, 2, 'All queued signals must be dispatched');
-      assert.strictEqual(sentDispatches[0].type, 'USER_JOINED');
-      assert.strictEqual(sentDispatches[1].type, 'OFFER');
-    });
-  });
-
-  describe('3. WebRTC Glare Collision & Perfect Negotiation Logic', () => {
-    it('Polite peer rolls back local description when simultaneous offer collision occurs', () => {
-      const myPeerId = 'peer-B-polite';
-      const remotePeerId = 'peer-A-impolite';
-      const isPolite = myPeerId > remotePeerId; // 'peer-B' > 'peer-A' -> true
-
-      let signalingState = 'have-local-offer';
-      let rollbackPerformed = false;
-      let remoteDescriptionSet = false;
-
-      const offerCollision = signalingState !== 'stable';
-
-      if (offerCollision && isPolite) {
-        rollbackPerformed = true;
-        signalingState = 'stable';
-      }
-
-      if (signalingState === 'stable') {
-        remoteDescriptionSet = true;
-      }
-
-      assert.strictEqual(isPolite, true, 'Peer B must be designated polite peer');
-      assert.strictEqual(rollbackPerformed, true, 'Polite peer must roll back local offer to prevent InvalidStateError');
-      assert.strictEqual(remoteDescriptionSet, true, 'Remote description must be accepted following rollback');
-    });
-
-    it('Impolite peer ignores incoming conflicting offer while waiting for answer', () => {
-      const myPeerId = 'peer-A-impolite';
-      const remotePeerId = 'peer-B-polite';
-      const isPolite = myPeerId > remotePeerId; // false
-
-      const signalingState = 'have-local-offer';
-      const offerCollision = signalingState !== 'stable';
-      const ignoreOffer = !isPolite && offerCollision;
-
-      assert.strictEqual(isPolite, false, 'Peer A must be impolite peer');
-      assert.strictEqual(ignoreOffer, true, 'Impolite peer must ignore incoming colliding offer');
-    });
-  });
-
-  describe('4. MediaStream Track Lifecycle & Autoplay Safety', () => {
-    it('Maintains stable MediaStream instance without resetting HTML5 video decoder', () => {
-      // Mock MediaStream container
-      class MockMediaStream {
-        constructor() {
-          this.tracks = [];
-        }
-        addTrack(t) { this.tracks.push(t); }
-        getTracks() { return this.tracks; }
-      }
-
-      const stableStream = new MockMediaStream();
-      let streamAssignmentCount = 0;
-      let currentBoundObject = null;
-
-      function bindVideoSrcObject(stream) {
-        if (currentBoundObject !== stream) {
-          currentBoundObject = stream;
-          streamAssignmentCount++;
-        }
-      }
-
-      // Initial attachment
-      bindVideoSrcObject(stableStream);
-      assert.strictEqual(streamAssignmentCount, 1);
-
-      // Track added later (audio or video arrives)
-      stableStream.addTrack({ id: 'track-v1', kind: 'video' });
-      bindVideoSrcObject(stableStream); // Same stable object passed
-
-      assert.strictEqual(streamAssignmentCount, 1, 'srcObject must NOT be reassigned when stream instance is stable');
-    });
-
-    it('Guarantees video element is muted to eliminate browser autoplay policy rejections', () => {
-      // Autoplay policy: unmuted video throws NotAllowedError without gesture
-      const isVideoMuted = true;
-      const isAudioOnly = false;
-      const canAutoplayUnconditionally = isVideoMuted;
-
-      assert.strictEqual(canAutoplayUnconditionally, true, 'Muted video elements are guaranteed unconditional autoplay');
-    });
-  });
-
-  describe('5. Screen Share & Camera Track Reversion Engine', () => {
-    it('Properly transitions from screen share back to camera track without tearing down connection', () => {
-      let activeTrackKind = 'video-camera';
-      let isScreenSharing = false;
-
-      function startScreenShare() {
-        activeTrackKind = 'video-screen';
-        isScreenSharing = true;
-      }
-
-      function stopScreenShare() {
-        activeTrackKind = 'video-camera';
-        isScreenSharing = false;
-      }
-
-      startScreenShare();
-      assert.strictEqual(isScreenSharing, true);
-      assert.strictEqual(activeTrackKind, 'video-screen');
-
-      // Native browser "Stop sharing" event trigger
-      stopScreenShare();
-      assert.strictEqual(isScreenSharing, false);
-      assert.strictEqual(activeTrackKind, 'video-camera', 'Camera track must be restored immediately');
-    });
-  });
-
-  describe('6. Room Isolation & Role Call Permissions', () => {
-    function canJoinCallRoom(roomId, role) {
-      if (roomId === 'leadership') {
-        return role === 'FOUNDER' || role === 'ADMIN' || role === 'FOUNDING_ADVISOR';
-      }
-      if (roomId === 'general') {
-        return role !== 'FOUNDING_ADVISOR'; // Founding Advisor isolated from #general
-      }
-      return true;
+  }
+  createDataChannel() { this.#negotiate(); }
+  addTrack(t) {
+    const sender = {
+      track: t,
+      replaceTrack: async (next) => { sender.track = next; },
+      getParameters: () => ({ encodings: [{}] }),
+      setParameters: async (value) => { sender.parameters = value; }
+    };
+    this.senders.push(sender);
+    this.#negotiate();
+    return sender;
+  }
+  restartIce() { this.restarts += 1; this.#negotiate(); }
+  async setLocalDescription() {
+    await tick();
+    const type = this.signalingState === 'have-remote-offer' ? 'answer' : 'offer';
+    this.localDescription = { type, tracks: this.senders.map((s) => s.track).filter(Boolean) };
+    this.signalingState = type === 'offer' ? 'have-local-offer' : 'stable';
+    this.onicecandidate?.({ candidate: { for: type } });
+  }
+  async setRemoteDescription(description) {
+    await tick();
+    if (description.type === 'answer' && this.signalingState !== 'have-local-offer') {
+      throw new Error(`InvalidStateError: answer while ${this.signalingState}`);
     }
-
-    it('Permits Founder, Admin, and Founding Advisor to enter #leadership call', () => {
-      assert.strictEqual(canJoinCallRoom('leadership', 'FOUNDER'), true);
-      assert.strictEqual(canJoinCallRoom('leadership', 'ADMIN'), true);
-      assert.strictEqual(canJoinCallRoom('leadership', 'FOUNDING_ADVISOR'), true);
-    });
-
-    it('Rejects standard Member from entering #leadership call', () => {
-      assert.strictEqual(canJoinCallRoom('leadership', 'MEMBER'), false);
-    });
-
-    it('Permits standard Member in #general call while isolating Founding Advisor', () => {
-      assert.strictEqual(canJoinCallRoom('general', 'MEMBER'), true);
-      assert.strictEqual(canJoinCallRoom('general', 'FOUNDING_ADVISOR'), false);
-    });
-  });
-
-  describe('7. Call Termination & Room Cleanup Synchronization', () => {
-    it('Matches end-call notifications by either UUID or Room ID to guarantee full participant exit', () => {
-      const activeCall = { id: '7e2c9d1a-45b8-4c12-8e39-1f4a5c6d7e8f', room_id: 'general' };
-
-      function shouldTerminateSession(incomingEndedSignal) {
-        return Boolean(
-          (incomingEndedSignal.callId && incomingEndedSignal.callId === activeCall.id) ||
-          (incomingEndedSignal.roomId && incomingEndedSignal.roomId === activeCall.room_id)
-        );
-      }
-
-      // Signal with exact callId
-      assert.strictEqual(shouldTerminateSession({ callId: '7e2c9d1a-45b8-4c12-8e39-1f4a5c6d7e8f' }), true);
-
-      // Signal with roomId (resilient fallback if ID had a discrepancy)
-      assert.strictEqual(shouldTerminateSession({ roomId: 'general' }), true);
-
-      // Signal for different room
-      assert.strictEqual(shouldTerminateSession({ roomId: 'leadership', callId: 'other-id' }), false);
-    });
-  });
-
-  describe('8. Host Identification, Host Departure, and Session Safety', () => {
-    function computeIsHost(currentUser, callSession) {
-      const myEmail = (currentUser?.email || '').trim().toLowerCase();
-      const myId = String(currentUser?.id || '');
-      const hostEmail = (callSession?.caller_email || '').trim().toLowerCase();
-      const hostId = String(callSession?.caller_id || '');
-
-      return Boolean(
-        (hostEmail && myEmail === hostEmail) ||
-        (hostId && myId === hostId) ||
-        (!callSession?.caller_email && !callSession?.caller_id)
-      );
+    // An offer that arrives while ours is pending rolls ours back.
+    if (description.type === 'offer' && this.signalingState === 'have-local-offer' && this.senders.length) this.needsNegotiation = true;
+    this.remoteDescription = description;
+    this.signalingState = description.type === 'offer' ? 'have-remote-offer' : 'stable';
+    for (const t of description.tracks) {
+      if (this.received.has(t)) continue;
+      this.received.add(t);
+      this.ontrack?.({ track: t });
     }
+  }
+  async addIceCandidate(candidate) {
+    if (!this.remoteDescription) throw new Error('InvalidStateError: no remote description');
+    this.candidates.push(candidate);
+  }
+  setState(state) { this.connectionState = state; this.onconnectionstatechange?.(); }
+  close() { this.signalingState = 'closed'; }
+}
 
-    it('Correctly designates the caller as Host using email or user id', () => {
-      const hostUser = { id: 'usr-100', email: 'Alice@TeamSync.io', full_name: 'Alice Host' };
-      const participantUser = { id: 'usr-200', email: 'bob@teamsync.io', full_name: 'Bob Participant' };
-      const session = {
-        id: '11111111-2222-3333-4444-555555555555',
-        caller_id: 'usr-100',
-        caller_email: 'alice@teamsync.io',
-        room_id: 'general'
-      };
-
-      assert.strictEqual(computeIsHost(hostUser, session), true, 'Host must be recognized as host');
-      assert.strictEqual(computeIsHost(participantUser, session), false, 'Participant must not be recognized as host');
-    });
-
-    it('Dispatches host termination when host disconnects or leaves room (USER_LEFT)', () => {
-      const hostEmail = 'alice@teamsync.io';
-      const hostId = 'usr-100';
-
-      function checkHostDeparture(leavingUser) {
-        const leavingEmail = (leavingUser?.email || '').trim().toLowerCase();
-        const leavingId = String(leavingUser?.id || '');
-        const isLeavingUserHost = Boolean(
-          (hostEmail && leavingEmail === hostEmail) ||
-          (hostId && leavingId === hostId)
-        );
-        return isLeavingUserHost;
+/** A room whose people hear each other's signals, in order, unless they are offline. */
+class Room {
+  meshes = new Map();
+  offline = new Set();
+  sent = [];
+  constructor({ connectTimeout = 60_000 } = {}) { this.connectTimeout = connectTimeout; }
+  join(id, tracks = {}) {
+    const mesh = new CallMesh({
+      myId: id,
+      createConnection: () => new FakeConnection(),
+      reconnectDelay: 5,
+      connectTimeout: this.connectTimeout,
+      onChange: () => {},
+      send: (to, signal) => {
+        this.sent.push(`${id}: ${signal.description?.type || 'candidate'}`);
+        if (this.offline.has(id) || this.offline.has(to)) return;
+        setImmediate(() => this.meshes.get(to)?.receive(id, signal));
       }
-
-      // 1. Host departs -> should trigger full termination
-      assert.strictEqual(checkHostDeparture({ id: 'usr-100', email: 'alice@teamsync.io' }), true);
-      // 2. Regular participant departs -> should NOT trigger full termination
-      assert.strictEqual(checkHostDeparture({ id: 'usr-200', email: 'bob@teamsync.io' }), false);
     });
+    for (const [kind, value] of Object.entries(tracks)) mesh.setTrack(kind, value);
+    this.meshes.set(id, mesh);
+    return mesh;
+  }
+  pc(from, to) { return this.meshes.get(from).peers.get(to).pc; }
+  close() { this.meshes.forEach((mesh) => mesh.close()); }
+  heard(from, to) { return this.meshes.get(from).peers.get(to).stream.getTracks().map((t) => t.id).sort(); }
+}
 
-    it('Redirects to join ongoing call if room already has an ongoing session', () => {
-      const ongoingCall = {
-        id: 'session-active-1',
-        room_id: 'general',
-        status: 'ongoing',
-        caller_name: 'Alice'
-      };
+describe('Call connections', () => {
+  let room;
+  let errors;
+  beforeEach(() => {
+    room = new Room();
+    errors = mock.method(console, 'error', () => {}).mock;
+  });
+  afterEach(() => {
+    room.close();
+    mock.restoreAll();
+  });
 
-      let actionTaken = '';
-      function handleStartCall(channel, ongoing) {
-        if (ongoing && ongoing.room_id === channel && ongoing.status === 'ongoing') {
-          actionTaken = 'JOIN_EXISTING';
-          return;
-        }
-        actionTaken = 'CREATE_NEW';
-      }
+  it('connects two people who call each other at the same moment', async () => {
+    const a = room.join('a', { audio: track('audio', 'a-mic') });
+    const b = room.join('b', { audio: track('audio', 'b-mic') });
+    a.connect('b');
+    b.connect('a');
+    await settle();
 
-      handleStartCall('general', ongoingCall);
-      assert.strictEqual(actionTaken, 'JOIN_EXISTING', 'Must join existing call to avoid duplicate session');
+    assert.deepEqual([room.pc('a', 'b').signalingState, room.pc('b', 'a').signalingState], ['stable', 'stable']);
+    assert.deepEqual([room.heard('a', 'b'), room.heard('b', 'a')], [['b-mic'], ['a-mic']]);
+    assert.equal(errors.callCount(), 0);
+  });
 
-      handleStartCall('leadership', ongoingCall);
-      assert.strictEqual(actionTaken, 'CREATE_NEW', 'Must create new session if different room');
-    });
+  it('lets only one side make the first offer', async () => {
+    // Chrome never finds a network path when an offer that was only just made is rolled back.
+    room.join('b', { audio: track('audio') }).connect('a');
+    room.join('a', { audio: track('audio') }).connect('b');
+    await settle();
+    assert.deepEqual(room.sent.filter((signal) => !signal.endsWith('candidate')), ['a: offer', 'b: answer']);
+  });
+
+  it('starts over when a connection never comes about', async () => {
+    room = new Room({ connectTimeout: 5 });
+    room.join('b');
+    room.join('a').connect('b');
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    assert.ok(room.pc('a', 'b').restarts >= 1);
+  });
+
+  it('repeats an offer that nobody answered', async () => {
+    room = new Room({ connectTimeout: 5 });
+    room.join('b');
+    room.offline.add('b');
+    room.join('a').connect('b');
+    await settle();
+    room.offline.delete('b');
+    const isAnswered = () => room.pc('a', 'b').remoteDescription && room.pc('a', 'b').signalingState === 'stable';
+    for (let i = 0; i < 500 && !isAnswered(); i += 1) await tick();
+    assert.ok(isAnswered());
+  });
+
+  it('accepts only the first of two answers to a repeated offer', async () => {
+    const a = room.join('a');
+    room.join('b');
+    a.connect('b');
+    await settle();
+    await a.receive('b', { description: { type: 'answer', tracks: [] } });
+    assert.equal(room.pc('a', 'b').signalingState, 'stable');
+    assert.equal(errors.callCount(), 0);
+  });
+
+  it('stays closed when a signal arrives after leaving the call', async () => {
+    const a = room.join('a');
+    a.close();
+    await a.receive('b', { description: { type: 'offer', tracks: [] } });
+    assert.equal(a.peers.size, 0);
+  });
+
+  it('answers someone it has not seen join yet', async () => {
+    room.join('a', { audio: track('audio', 'a-mic') }).connect('b');
+    room.join('b', { audio: track('audio', 'b-mic') });
+    await settle();
+    assert.deepEqual(room.heard('a', 'b'), ['b-mic']);
+  });
+
+  it('keeps network candidates that arrive before the connection exists', async () => {
+    const b = room.join('b');
+    await b.receive('a', { candidate: { id: 'early' } });
+    await b.receive('a', { description: { type: 'offer', tracks: [] } });
+    assert.deepEqual(room.pc('b', 'a').candidates, [{ id: 'early' }]);
+  });
+
+  it('lets people without a microphone or camera listen in', async () => {
+    room.join('listener').connect('speaker');
+    room.join('speaker', { audio: track('audio', 'mic') }).connect('listener');
+    await settle();
+    assert.deepEqual(room.heard('listener', 'speaker'), ['mic']);
+    assert.equal(room.pc('listener', 'speaker').signalingState, 'stable');
+  });
+
+  it('gives someone who joins during a screen share both the screen and the voice', async () => {
+    const a = room.join('a', { audio: track('audio', 'a-mic'), video: track('video', 'a-camera') });
+    await a.setTrack('video', track('video', 'a-screen'));
+    room.join('late').connect('a');
+    a.connect('late');
+    await settle();
+    assert.deepEqual(room.heard('late', 'a'), ['a-mic', 'a-screen']);
+  });
+
+  it('can turn the picture off and on again without adding another sender', async () => {
+    const a = room.join('a', { video: track('video', 'camera') });
+    room.join('b');
+    a.connect('b');
+    await settle();
+    await a.setTrack('video', null);
+    assert.equal(room.pc('a', 'b').senders[0].track, null);
+    await a.setTrack('video', track('video', 'camera-2'));
+    assert.deepEqual(room.pc('a', 'b').senders.map((s) => s.track.id), ['camera-2']);
+  });
+
+  it('starts sending a picture in the middle of a voice call', async () => {
+    const a = room.join('a', { audio: track('audio', 'mic') });
+    room.join('b');
+    a.connect('b');
+    await settle();
+    await a.setTrack('video', track('video', 'camera'));
+    await settle();
+    assert.deepEqual(room.heard('b', 'a'), ['camera', 'mic']);
+  });
+
+  it('looks for a new network path when the connection fails or stays interrupted', async () => {
+    const a = room.join('a');
+    room.join('b');
+    a.connect('b');
+    await settle();
+    const pc = room.pc('a', 'b');
+    pc.setState('failed');
+    assert.equal(pc.restarts, 1);
+
+    pc.setState('disconnected');
+    pc.setState('connected');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(pc.restarts, 1, 'a short interruption that recovers needs no restart');
+
+    pc.setState('disconnected');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(pc.restarts, 2);
+  });
+
+  it('repeats an unanswered offer to someone who was offline when it was sent', async () => {
+    const a = room.join('a', { audio: track('audio', 'a-mic') });
+    const b = room.join('b', { audio: track('audio', 'b-mic') });
+    room.offline.add('b');
+    a.connect('b');
+    await settle();
+    assert.equal(room.pc('a', 'b').signalingState, 'have-local-offer');
+
+    room.offline.delete('b');
+    a.resend('b');
+    await settle();
+    assert.equal(room.pc('a', 'b').signalingState, 'stable');
+    assert.deepEqual(b.peers.size, 1);
+    assert.deepEqual(room.heard('b', 'a'), ['a-mic']);
+  });
+
+  it('shares the upload between the people it sends to', async () => {
+    const a = room.join('a', { video: track('video', 'camera') });
+    for (const id of ['b', 'c', 'd', 'e']) { room.join(id); a.connect(id); }
+    await settle();
+    room.pc('a', 'b').setState('connected');
+    await settle();
+    const { maxBitrate } = room.pc('a', 'b').senders[0].parameters.encodings[0];
+    assert.ok(maxBitrate > 100_000 && maxBitrate <= 1_000_000, String(maxBitrate));
+  });
+
+  it('forgets a person who left and ignores their late signals', async () => {
+    const a = room.join('a');
+    room.join('b');
+    a.connect('b');
+    await settle();
+    const pc = room.pc('a', 'b');
+    a.remove('b');
+    await a.receive('b', { candidate: { id: 'late' } });
+    assert.equal(pc.signalingState, 'closed');
+    assert.equal(a.peers.size, 0);
+    assert.equal(errors.callCount(), 0);
+  });
+});
+
+describe('Connection servers', () => {
+  it('works without a relay', () => {
+    assert.deepEqual(Object.keys(getIceServers('user-1', {})[0]), ['urls']);
+    assert.equal(getIceServers('user-1', {}).length, 1);
+  });
+
+  it('issues relay credentials that expire and never contain the shared secret', () => {
+    const env = { TURN_URLS: 'turn:relay.test:3478, turns:relay.test:5349', TURN_SECRET: 'keep-me-private' };
+    const now = Date.UTC(2026, 0, 1);
+    const [, relay] = getIceServers('user-1', env, now);
+    assert.deepEqual(relay.urls, ['turn:relay.test:3478', 'turns:relay.test:5349']);
+    const [expiry, user] = relay.username.split(':');
+    assert.equal(user, 'user-1');
+    assert.ok(Number(expiry) * 1000 > now && Number(expiry) * 1000 <= now + 24 * 3600_000);
+    assert.match(relay.credential, /^[A-Za-z0-9+/]+=*$/);
+    assert.doesNotMatch(JSON.stringify(relay), /keep-me-private/);
+  });
+
+  it('supports a relay with a fixed account', () => {
+    const [, relay] = getIceServers('user-1', { TURN_URLS: 'turn:relay.test', TURN_USERNAME: 'u', TURN_CREDENTIAL: 'c' });
+    assert.deepEqual([relay.username, relay.credential], ['u', 'c']);
   });
 });

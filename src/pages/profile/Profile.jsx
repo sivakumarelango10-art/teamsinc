@@ -1,458 +1,250 @@
-import React, { useState, useEffect, useRef } from 'react';
-import {
-  User,
-  Camera,
-  Mail,
-  Shield,
-  Calendar,
-  Save,
-  CheckCircle2,
-  AlertCircle,
-  Loader2,
-  Award,
-  Building2,
-  Edit2
-} from 'lucide-react';
-import { useAuth } from '../../hooks/useAuth';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { format, formatDistanceToNow, parseISO } from 'date-fns';
+import { Building2, Camera, ExternalLink, FileText, ImagePlus, Loader2, Mail, MessageSquare, Pencil, Phone, Play, Trash2 } from 'lucide-react';
 import { departmentsApi } from '../../api/departmentsApi';
-import { format, parseISO } from 'date-fns';
+import { validatePicture } from '../../api/pictureApi';
+import { MEDIA_ACCEPT, profileApi, RESUME_ACCEPT } from '../../api/profileApi';
+import Avatar from '../../components/common/Avatar';
+import ConfirmModal from '../../components/common/ConfirmModal';
+import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { EditProfileModal } from '../../components/profile/EditProfileModal';
 import ImageCropperModal from '../../components/profile/ImageCropperModal';
+import { MediaViewer } from '../../components/profile/MediaViewer';
+import { usePresence } from '../../context/PresenceContext';
+import { useAuth } from '../../hooks/useAuth';
+import { describeError, showError, showNotice } from '../../utils/notices';
+import { NETWORKS, profileLink } from '../../utils/profileFields';
+import { ROLE_LABELS } from '../../utils/roles';
 
-export const Profile = () => {
-  const { user, profile, role, updateCurrentUserProfile, uploadUserAvatar } = useAuth();
+const BUTTON = 'inline-flex items-center justify-center gap-2 rounded-xl border border-neutral-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50';
+const PRIMARY = 'inline-flex items-center justify-center gap-2 rounded-xl bg-white px-4 py-2 text-xs font-bold text-black transition hover:bg-neutral-200 disabled:opacity-50';
 
-  const [fullName, setFullName] = useState(profile?.full_name || '');
-  const [avatarUrl, setAvatarUrl] = useState(profile?.avatar_url || '');
-  const [avatarPreview, setAvatarPreview] = useState(profile?.avatar_url || null);
-  const [userDepartments, setUserDepartments] = useState([]);
-  const [saving, setSaving] = useState(false);
-  const [avatarSaving, setAvatarSaving] = useState(false);
-  const [successMsg, setSuccessMsg] = useState('');
-  const [errorMsg, setErrorMsg] = useState('');
-  const [nameError, setNameError] = useState('');
+const Row = ({ icon: Icon, label, children }) => (
+  <div className="flex items-center gap-3 py-3">
+    <Icon className="h-4 w-4 shrink-0 text-neutral-500" aria-hidden="true" />
+    <dt className="w-24 shrink-0 text-xs text-neutral-400">{label}</dt>
+    <dd className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-sm text-white">{children}</dd>
+  </div>
+);
 
-  // Cropper Modal State
-  const [cropImageSrc, setCropImageSrc] = useState(null);
-  const [isCropperOpen, setIsCropperOpen] = useState(false);
+/** A button that opens the file picker. */
+const FileButton = ({ accept, multiple, onFiles, className, children, ...rest }) => {
+  const inputRef = useRef(null);
+  return (
+    <>
+      <button type="button" onClick={() => inputRef.current.click()} className={className} {...rest}>{children}</button>
+      <input ref={inputRef} type="file" accept={accept} multiple={multiple} hidden onChange={(event) => {
+        const files = [...event.target.files];
+        event.target.value = ''; // so the same file can be chosen again
+        if (files.length) onFiles(files);
+      }} />
+    </>
+  );
+};
 
-  const fileInputRef = useRef(null);
+/** Your own profile without an id in the address, a colleague's with one. */
+const Profile = () => {
+  const { profile: me } = useAuth();
+  const { profileId = me.id } = useParams();
+  const { isUserOnline } = usePresence();
+  const isOwn = profileId === me.id;
+
+  const [person, setPerson] = useState(null);
+  const [departments, setDepartments] = useState([]);
+  const [status, setStatus] = useState('loading'); // loading | ready | missing | the reason it failed
+  const [busy, setBusy] = useState(''); // what is being saved
+  const [isEditing, setIsEditing] = useState(false);
+  const [cropSource, setCropSource] = useState(null);
+  const [viewer, setViewer] = useState(null); // { items, index }
+  const [confirm, setConfirm] = useState(null); // { title, message, run }
+  const shownIdRef = useRef(profileId);
+  shownIdRef.current = profileId;
+
+  const load = useCallback(async () => {
+    const [found, theirDepartments] = await Promise.all([profileApi.getProfile(profileId), departmentsApi.getUserDepartments(profileId)]);
+    if (shownIdRef.current !== profileId) return; // another profile was opened meanwhile
+    setPerson(found);
+    setDepartments(theirDepartments);
+    setStatus(found ? 'ready' : 'missing');
+  }, [profileId]);
 
   useEffect(() => {
-    if (profile) {
-      setFullName(profile.full_name || '');
-      setAvatarUrl(profile.avatar_url || '');
-      setAvatarPreview(profile.avatar_url || null);
-    }
-  }, [profile]);
+    setStatus('loading');
+    setViewer(null);
+    load().catch((err) => setStatus(describeError(err, 'The profile could not be loaded.')));
+  }, [load]);
 
-  useEffect(() => {
-    const userId = profile?.id || user?.id;
-    if (userId) {
-      departmentsApi.getUserDepartments(userId)
-        .then(depts => setUserDepartments(depts || []))
-        .catch(() => setUserDepartments([]));
-    }
-  }, [profile?.id, user?.id]);
+  useEffect(() => () => { if (cropSource) URL.revokeObjectURL(cropSource); }, [cropSource]);
 
-  // File Selection & Validation
-  const handleFileChange = (e) => {
-    const file = e.target.files?.[0];
-    // Reset input so user can pick the same file again if desired
-    if (e.target) e.target.value = '';
-    if (!file) return;
-
-    setErrorMsg('');
-    setSuccessMsg('');
-
-    // Validate MIME type
-    const validMimes = ['image/jpeg', 'image/png', 'image/webp'];
-    if (!validMimes.includes(file.type.toLowerCase())) {
-      setErrorMsg('Please select a supported image file (JPEG, PNG, or WebP).');
-      return;
-    }
-
-    // Validate size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Image size exceeds the 5MB limit. Please choose a smaller photo.');
-      return;
-    }
-
-    // Read image into Data URL for cropper preview
-    const reader = new FileReader();
-    reader.onload = () => {
-      setCropImageSrc(reader.result);
-      setIsCropperOpen(true);
-    };
-    reader.onerror = () => {
-      setErrorMsg('Failed to read image file from device. Please try again.');
-    };
-    reader.readAsDataURL(file);
-  };
-
-  // Save Cropped Avatar
-  const handleSaveCroppedAvatar = async (croppedFile) => {
-    try {
-      setAvatarSaving(true);
-      setErrorMsg('');
-      setSuccessMsg('');
-
-      // 1. Upload cropped image to storage
-      const uploadedUrl = await uploadUserAvatar(croppedFile);
-
-      // 2. Persist new avatar URL to user profile
-      const updated = await updateCurrentUserProfile({
-        avatar_url: uploadedUrl,
-        full_name: fullName.trim() || profile?.full_name
-      });
-
-      setAvatarUrl(uploadedUrl);
-      setAvatarPreview(uploadedUrl);
-      setIsCropperOpen(false);
-      setCropImageSrc(null);
-      setSuccessMsg('Profile picture updated successfully!');
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err) {
-      console.error('Failed to save profile picture:', err);
-      // Clean, actionable user error message without exposing SQL/internal details
-      const msg = err.message || '';
-      if (msg.includes('subquery')) {
-        setErrorMsg('Database configuration error prevented update. Please try again.');
-      } else {
-        setErrorMsg(msg || 'Failed to update profile picture. Please try again.');
-      }
-    } finally {
-      setAvatarSaving(false);
-    }
-  };
-
-  // Full Name Input Validation
-  const handleNameChange = (e) => {
-    const val = e.target.value;
-    setFullName(val);
-    if (!val.trim()) {
-      setNameError('Full name cannot be empty.');
-    } else if (val.trim().length < 2) {
-      setNameError('Full name must be at least 2 characters.');
-    } else if (val.trim().length > 60) {
-      setNameError('Full name cannot exceed 60 characters.');
-    } else {
-      setNameError('');
-    }
-  };
-
-  // Save Profile Details
-  const handleSave = async (e) => {
-    e.preventDefault();
-    const cleanName = fullName.trim();
-
-    if (!cleanName) {
-      setNameError('Full name is required.');
-      setErrorMsg('Please enter a valid display name.');
-      return;
-    }
-
-    if (cleanName.length < 2 || cleanName.length > 60) {
-      setErrorMsg('Full name must be between 2 and 60 characters.');
-      return;
-    }
-
-    try {
-      setSaving(true);
-      setErrorMsg('');
-      setSuccessMsg('');
-
-      await updateCurrentUserProfile({
-        full_name: cleanName,
-        avatar_url: avatarUrl
-      });
-
-      setSuccessMsg('Profile updated successfully!');
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err) {
-      console.error('Failed to update profile:', err);
-      const msg = err.message || '';
-      if (msg.includes('subquery')) {
-        setErrorMsg('Database error prevented saving. Please try again.');
-      } else {
-        setErrorMsg(msg || 'Failed to update profile. Please try again.');
-      }
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const getRoleBadge = () => {
-    if (role === 'FOUNDER') {
-      return (
-        <span className="px-3 py-1 rounded-full text-xs font-black bg-white text-black border border-neutral-200 flex items-center gap-1.5 shadow-sm">
-          <Shield className="w-3.5 h-3.5" />
-          FOUNDER
-        </span>
-      );
-    }
-    if (role === 'FOUNDING_ADVISOR') {
-      return (
-        <span className="px-3 py-1 rounded-full text-xs font-bold bg-purple-950/80 text-purple-200 border border-purple-800 flex items-center gap-1.5 shadow-sm">
-          <Award className="w-3.5 h-3.5 text-purple-400" />
-          FOUNDING ADVISOR
-        </span>
-      );
-    }
-    if (role === 'ADMIN') {
-      return (
-        <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-950/80 text-indigo-300 border border-indigo-800 flex items-center gap-1.5 shadow-sm">
-          <Shield className="w-3.5 h-3.5 text-indigo-400" />
-          ADMIN
-        </span>
-      );
-    }
+  if (status === 'loading') return <LoadingSpinner text="Loading profile..." size="large" />;
+  if (status !== 'ready') {
     return (
-      <span className="px-3 py-1 rounded-full text-xs font-semibold bg-neutral-900 text-neutral-300 border border-neutral-700 flex items-center gap-1.5">
-        <User className="w-3.5 h-3.5 text-neutral-400" />
-        TEAM MEMBER
-      </span>
+      <div className="mx-auto max-w-md py-20 text-center">
+        <h1 className="text-lg font-bold text-white">{status === 'missing' ? 'This profile does not exist' : 'Something went wrong'}</h1>
+        <p className="mt-1 text-sm text-neutral-400">{status === 'missing' ? 'The person may have left the team.' : status}</p>
+        <Link to="/chat" className={`${BUTTON} mt-5`}>Go to chats</Link>
+      </div>
     );
+  }
+
+  const run = async (name, action, { done, failed }) => {
+    setBusy(name);
+    try {
+      await action();
+      await load();
+      if (done) showNotice(done, 'success');
+      return true;
+    } catch (err) {
+      showError(err, failed);
+      return false;
+    } finally {
+      setBusy('');
+    }
   };
+
+  const choosePicture = ([file]) => {
+    const problem = validatePicture(file);
+    if (problem) showNotice(problem, 'error');
+    else setCropSource(URL.createObjectURL(file));
+  };
+  const savePicture = async (file) => {
+    const isSaved = await run('picture', async () => profileApi.updateProfile(me.id, { avatar_url: await profileApi.uploadAvatar(file) }), { failed: 'The picture could not be saved.' });
+    if (isSaved) setCropSource(null);
+  };
+  const addMedia = (files) => run('media', async () => {
+    for (const file of files) await profileApi.addMedia(me.id, file);
+  }, { failed: 'Not everything could be uploaded.' }).then((isSaved) => { if (!isSaved) load().catch(() => {}); });
+  const confirmed = async () => {
+    await confirm.run();
+    setConfirm(null);
+  };
+  const askToDelete = (item) => {
+    setViewer(null);
+    setConfirm({
+      title: `Delete this ${item.media_type === 'video' ? 'video' : 'photo'}?`, message: 'It is removed from your profile and from storage.',
+      run: () => run('delete', () => profileApi.deleteMedia(item.id), { failed: 'It could not be deleted.' })
+    });
+  };
+
+  const isOnline = isUserOnline(person.email);
+  const lastSeen = person.last_seen_at && `Last seen ${formatDistanceToNow(parseISO(person.last_seen_at), { addSuffix: true })}`;
+  const links = Object.keys(NETWORKS).filter((network) => person[network]);
 
   return (
-    <div className="max-w-2xl mx-auto space-y-6 animate-fadeIn pb-10">
-      {/* Top Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
-            <User className="w-7 h-7 text-white" />
-            My Profile
-          </h1>
-          <p className="text-xs text-neutral-400 mt-1">
-            Manage your personal information, profile photo, and account details.
-          </p>
-        </div>
-      </div>
-
-      {/* Main Profile Card */}
-      <div className="p-6 sm:p-8 rounded-3xl bg-neutral-950 border border-neutral-800 shadow-2xl space-y-8 relative overflow-hidden">
-        {/* Accent Bar */}
-        <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 via-indigo-500 to-purple-500" />
-
-        {/* Notifications */}
-        {successMsg && (
-          <div
-            role="status"
-            className="p-3.5 rounded-2xl bg-emerald-950/60 border border-emerald-800/80 text-emerald-300 text-xs font-semibold flex items-center gap-2.5 animate-fadeIn"
+    <div className="mx-auto w-full max-w-3xl pb-10">
+      <header className="flex flex-col gap-6 sm:flex-row sm:items-center sm:gap-10">
+        <div className="relative w-fit">
+          <button
+            type="button"
+            disabled={!person.avatar_url}
+            onClick={() => setViewer({ items: [{ id: 'avatar', url: person.avatar_url, media_type: 'image' }], index: 0 })}
+            aria-label={`View ${person.full_name}'s picture`}
+            className="block rounded-full"
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>{successMsg}</span>
-          </div>
-        )}
-
-        {errorMsg && (
-          <div
-            role="alert"
-            className="p-3.5 rounded-2xl bg-red-950/60 border border-red-800/80 text-red-300 text-xs font-semibold flex items-center gap-2.5 animate-fadeIn"
-          >
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0" />
-            <span>{errorMsg}</span>
-          </div>
-        )}
-
-        {/* Avatar Section */}
-        <div className="flex flex-col sm:flex-row items-center gap-6 pb-6 border-b border-neutral-850">
-          <div className="relative group shrink-0">
-            {/* Avatar Image or Initial */}
-            <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-3xl overflow-hidden bg-neutral-900 border-2 border-neutral-700 flex items-center justify-center text-3xl font-black text-white shadow-xl relative">
-              {avatarPreview ? (
-                <img
-                  src={avatarPreview}
-                  alt={fullName || 'Profile Avatar'}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full object-cover"
-                  onError={() => setAvatarPreview(null)}
-                />
-              ) : (
-                <span>{(fullName?.trim().charAt(0) || 'U').toUpperCase()}</span>
-              )}
-            </div>
-
-            {/* Change Photo Overlay Button */}
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="absolute -bottom-2 -right-2 p-2.5 rounded-2xl bg-white text-black hover:bg-neutral-200 border-2 border-black shadow-lg transition-all duration-150 active:scale-90 cursor-pointer"
-              title="Upload and crop photo"
-              aria-label="Upload and crop photo"
-            >
-              <Camera className="w-4 h-4" />
-            </button>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              onChange={handleFileChange}
-              className="hidden"
-              aria-label="Upload profile photo"
-            />
-          </div>
-
-          <div className="text-center sm:text-left space-y-1.5 min-w-0">
-            <div className="flex items-center justify-center sm:justify-start gap-2.5 flex-wrap">
-              <h2 className="text-xl font-extrabold text-white truncate">
-                {fullName || 'Team Member'}
-              </h2>
-              {getRoleBadge()}
-            </div>
-            <p className="text-xs text-neutral-400 flex items-center justify-center sm:justify-start gap-1.5">
-              <Mail className="w-3.5 h-3.5 text-neutral-500" />
-              <span>{profile?.email || user?.email}</span>
-            </p>
-            <p className="text-[11px] text-neutral-500">
-              Click the camera icon to upload and crop a custom photo (JPEG, PNG, WebP up to 5MB).
-            </p>
-          </div>
-        </div>
-
-        {/* Profile Edit Form */}
-        <form onSubmit={handleSave} className="space-y-5">
-          {/* Full Name */}
-          <div className="space-y-1.5">
-            <label htmlFor="profile-full-name" className="text-xs font-bold text-neutral-300 block flex items-center justify-between">
-              <span>Full Name</span>
-              <span className="text-[11px] text-neutral-500 font-normal">Editable</span>
-            </label>
-            <div className="relative">
-              <User className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="profile-full-name"
-                type="text"
-                value={fullName}
-                onChange={handleNameChange}
-                placeholder="Your display name"
-                maxLength={60}
-                className={`w-full pl-10 pr-4 py-2.5 bg-neutral-900 border rounded-2xl text-sm text-white placeholder-neutral-500 focus:outline-none transition ${
-                  nameError ? 'border-red-600 focus:border-red-500' : 'border-neutral-800 focus:border-white'
-                }`}
-                aria-invalid={Boolean(nameError)}
-                aria-describedby={nameError ? 'name-error-msg' : undefined}
-              />
-            </div>
-            {nameError && (
-              <p id="name-error-msg" className="text-[11px] text-red-400 font-medium">
-                {nameError}
-              </p>
-            )}
-          </div>
-
-          {/* Email Address (Read-Only) */}
-          <div className="space-y-1.5">
-            <label htmlFor="profile-email" className="text-xs font-bold text-neutral-400 block">
-              Email Address <span className="text-[10px] text-neutral-500 font-normal">(Primary Google Workspace ID)</span>
-            </label>
-            <div className="relative">
-              <Mail className="w-4 h-4 text-neutral-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="profile-email"
-                type="email"
-                value={profile?.email || user?.email || ''}
-                disabled
-                className="w-full pl-10 pr-4 py-2.5 bg-neutral-900/40 border border-neutral-850 rounded-2xl text-sm text-neutral-400 cursor-not-allowed"
-              />
-            </div>
-          </div>
-
-          {/* Role & Access (Read-Only) */}
-          <div className="space-y-1.5">
-            <label htmlFor="profile-role" className="text-xs font-bold text-neutral-400 block">
-              Assigned Role
-            </label>
-            <div className="relative">
-              <Shield className="w-4 h-4 text-neutral-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                id="profile-role"
-                type="text"
-                value={role || 'MEMBER'}
-                disabled
-                className="w-full pl-10 pr-4 py-2.5 bg-neutral-900/40 border border-neutral-850 rounded-2xl text-sm text-neutral-400 cursor-not-allowed font-mono"
-              />
-            </div>
-          </div>
-
-          {/* Responsible Departments */}
-          <div className="space-y-2 pt-1">
-            <label className="text-xs font-bold text-neutral-300 block flex items-center justify-between">
-              <span>My Responsible Departments</span>
-              <span className="text-[10px] text-neutral-500 font-mono">
-                {userDepartments.length} assigned
-              </span>
-            </label>
-            {userDepartments.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {userDepartments.map(dept => (
-                  <div
-                    key={dept.id}
-                    className="p-3 rounded-xl bg-neutral-900/80 border border-neutral-800 flex items-start gap-2.5"
-                  >
-                    <div className="p-1.5 rounded-lg bg-purple-950/60 border border-purple-800 text-purple-400 shrink-0 mt-0.5">
-                      <Building2 className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <h5 className="text-xs font-bold text-white">{dept.name}</h5>
-                      <p className="text-[11px] text-neutral-400 line-clamp-2 mt-0.5">
-                        {dept.description || 'Core department assignment.'}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="p-3 rounded-xl bg-neutral-900/40 border border-neutral-850 text-xs text-neutral-400 flex items-center gap-2">
-                <Building2 className="w-4 h-4 text-neutral-500 shrink-0" />
-                <span>No departments assigned yet. Contact your Founder or Admin.</span>
-              </div>
-            )}
-          </div>
-
-          {/* Account Created Date */}
-          {profile?.created_at && (
-            <div className="pt-2 flex items-center gap-2 text-xs text-neutral-500">
-              <Calendar className="w-3.5 h-3.5" />
-              <span>Member since {format(parseISO(profile.created_at), 'MMMM d, yyyy')}</span>
-            </div>
+            <Avatar key={person.avatar_url} src={person.avatar_url} name={person.full_name} size="w-28 h-28 sm:w-40 sm:h-40 text-4xl" rounded="rounded-full" />
+          </button>
+          {isOwn && (
+            <FileButton accept="image/png,image/jpeg,image/webp" onFiles={choosePicture} aria-label="Change picture" className="absolute bottom-0 right-0 rounded-full border-2 border-black bg-white p-2.5 text-black transition hover:bg-neutral-200 sm:bottom-1 sm:right-1">
+              <Camera className="h-4 w-4" />
+            </FileButton>
           )}
+        </div>
 
-          {/* Submit Button */}
-          <div className="pt-4 flex justify-end">
-            <button
-              type="submit"
-              disabled={saving || Boolean(nameError)}
-              className="px-6 py-3 bg-white text-black hover:bg-neutral-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-2xl text-xs font-extrabold transition-all duration-150 active:scale-95 flex items-center gap-2 shadow-lg cursor-pointer"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Saving Profile...</span>
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  <span>Save Changes</span>
-                </>
-              )}
-            </button>
+        <div className="min-w-0 flex-1">
+          <h1 className="break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{person.full_name}</h1>
+          <p className="mt-1 text-sm text-neutral-400">
+            {ROLE_LABELS[person.role]}{!person.is_active && ', account deactivated'}
+          </p>
+          {!isOwn && person.is_active && (isOnline || lastSeen) && (
+            <p className={`mt-1 text-xs ${isOnline ? 'text-emerald-400' : 'text-neutral-500'}`}>{isOnline ? 'Online now' : lastSeen}</p>
+          )}
+          {person.bio && <p className="mt-3 max-w-prose whitespace-pre-line break-words text-sm leading-relaxed text-neutral-200">{person.bio}</p>}
+          <div className="mt-4 flex flex-wrap gap-2">
+            {isOwn && <button type="button" onClick={() => setIsEditing(true)} className={PRIMARY}><Pencil className="h-3.5 w-3.5" /> Edit profile</button>}
+            {isOwn && person.avatar_url && (
+              <button type="button" className={BUTTON} onClick={() => setConfirm({
+                title: 'Remove your picture?', message: 'Your initial is shown instead.', confirmText: 'Remove',
+                run: () => run('delete', () => profileApi.updateProfile(me.id, { avatar_url: null }), { failed: 'The picture could not be removed.' })
+              })}>Remove picture</button>
+            )}
+            {!isOwn && person.is_active && <Link to={`/chat?dm=${person.id}`} className={PRIMARY}><MessageSquare className="h-3.5 w-3.5" /> Message</Link>}
           </div>
-        </form>
-      </div>
+        </div>
+      </header>
 
-      {/* Image Cropper Modal */}
-      <ImageCropperModal
-        isOpen={isCropperOpen}
-        imageSrc={cropImageSrc}
-        saving={avatarSaving}
-        onCancel={() => {
-          setIsCropperOpen(false);
-          setCropImageSrc(null);
-        }}
-        onSave={handleSaveCroppedAvatar}
-      />
+      <dl className="mt-8 divide-y divide-neutral-900 border-y border-neutral-800">
+        <Row icon={Mail} label="Email"><a href={`mailto:${person.email}`} className="break-all hover:underline">{person.email}</a></Row>
+        {person.phone && <Row icon={Phone} label="Phone"><a href={`tel:${person.phone.replace(/[^+\d]/g, '')}`} className="hover:underline">{person.phone}</a></Row>}
+        <Row icon={Building2} label="Departments">{departments.map((d) => d.name).join(', ') || <span className="text-neutral-500">None yet</span>}</Row>
+        {links.length > 0 && (
+          <Row icon={ExternalLink} label="Links">
+            {links.map((network) => (
+              <a key={network} href={profileLink(network, person[network])} target="_blank" rel="noopener noreferrer" className={BUTTON}>{NETWORKS[network].label}</a>
+            ))}
+          </Row>
+        )}
+        {(person.resume || isOwn) && (
+          <Row icon={FileText} label="Resume">
+            {person.resume && <a href={person.resume.url} target="_blank" rel="noopener noreferrer" className="min-w-0 truncate underline underline-offset-4 hover:text-neutral-300">{person.resume.name}</a>}
+            {isOwn && (
+              <span className="flex gap-2">
+                <FileButton accept={RESUME_ACCEPT} disabled={Boolean(busy)} className={BUTTON} onFiles={([file]) => run('resume', () => profileApi.saveResume(me.id, file), { done: 'Resume saved.', failed: 'The resume could not be saved.' })}>
+                  {busy === 'resume' && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{person.resume ? 'Replace' : 'Upload PDF or Word'}
+                </FileButton>
+                {person.resume && (
+                  <button type="button" aria-label="Delete resume" disabled={Boolean(busy)} className={BUTTON} onClick={() => setConfirm({
+                    title: 'Delete your resume?', message: 'The file is removed from storage.',
+                    run: () => run('delete', () => profileApi.removeResume(me.id), { failed: 'The resume could not be deleted.' })
+                  })}><Trash2 className="h-3.5 w-3.5" /></button>
+                )}
+              </span>
+            )}
+          </Row>
+        )}
+      </dl>
+
+      <section className="mt-8" aria-labelledby="media-title">
+        <div className="mb-4 flex items-center justify-between gap-3">
+          <h2 id="media-title" className="text-base font-bold text-white">Photos and videos</h2>
+          {isOwn && (
+            <FileButton accept={MEDIA_ACCEPT} multiple disabled={Boolean(busy)} onFiles={addMedia} className={BUTTON}>
+              {busy === 'media' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />} Add
+            </FileButton>
+          )}
+        </div>
+        {person.media.length === 0
+          ? <p className="border-t border-neutral-900 py-10 text-center text-sm text-neutral-500">{isOwn ? 'Add photos or videos up to 25 MB each.' : 'Nothing shared yet.'}</p>
+          : (
+            <ul className="-mx-3 grid grid-cols-3 gap-0.5 sm:mx-0 sm:gap-1">
+              {person.media.map((item, index) => (
+                <li key={item.id} className="relative aspect-square bg-neutral-900">
+                  <button type="button" onClick={() => setViewer({ items: person.media, index })} aria-label={`Open ${item.media_type === 'video' ? 'video' : 'photo'} ${index + 1}`} className="block h-full w-full focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white">
+                    {item.media_type === 'video'
+                      ? <><video src={`${item.url}#t=0.1`} preload="metadata" muted playsInline className="h-full w-full object-cover" /><Play className="absolute right-2 top-2 h-4 w-4 fill-white text-white" /></>
+                      : <img src={item.url} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+      </section>
+
+      <p className="mt-8 text-xs text-neutral-500">In the team since {format(parseISO(person.created_at), 'MMMM yyyy')}</p>
+
+      {isEditing && <EditProfileModal person={person} onClose={() => setIsEditing(false)} onSaved={load} />}
+      <ImageCropperModal isOpen={Boolean(cropSource)} imageSrc={cropSource} onCancel={() => setCropSource(null)} onSave={savePicture} saving={busy === 'picture'} />
+      {viewer && (
+        <MediaViewer
+          items={viewer.items}
+          index={viewer.index}
+          label={`Shared by ${person.full_name}`}
+          onIndexChange={(index) => setViewer((prev) => ({ ...prev, index }))}
+          onClose={() => setViewer(null)}
+          onDelete={isOwn && viewer.items === person.media ? askToDelete : undefined}
+        />
+      )}
+      <ConfirmModal isOpen={Boolean(confirm)} title={confirm?.title} message={confirm?.message} confirmText={confirm?.confirmText} onConfirm={confirmed} onCancel={() => setConfirm(null)} loading={busy === 'delete'} />
     </div>
   );
 };

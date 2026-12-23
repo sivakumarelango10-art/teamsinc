@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Clock, Radio, CheckCircle, AlertCircle } from 'lucide-react';
 
-export function formatDurationMs(ms) {
+function formatDurationMs(ms) {
   if (ms <= 0) return '00:00:00';
   const totalSeconds = Math.floor(ms / 1000);
   const days = Math.floor(totalSeconds / 86400);
@@ -117,5 +117,3 @@ export const LiveCountdown = ({
     </span>
   );
 };
-
-export default LiveCountdown;

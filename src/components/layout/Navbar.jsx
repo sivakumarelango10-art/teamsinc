@@ -4,6 +4,7 @@ import { Menu, Calendar, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../../hooks/useAuth';
 import Avatar from '../common/Avatar';
+import { NotificationsMenu } from './NotificationsMenu';
 
 const LiveClock = React.memo(() => {
   const [currentDateTime, setCurrentDateTime] = useState(() => new Date());
@@ -25,7 +26,7 @@ const LiveClock = React.memo(() => {
   );
 });
 
-export const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
+const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
   const { profile, role, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
   const canAccessAI = Boolean(isFounder || isAdmin || isFoundingAdvisor);
 
@@ -33,6 +34,8 @@ export const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }
     <header className="h-16 px-4 md:px-8 bg-black/90 backdrop-blur-md border-b border-neutral-800 sticky top-0 z-30 flex items-center justify-between">
       <div className="flex items-center gap-3">
         <button
+          type="button"
+          aria-label="Open menu"
           onClick={onToggleSidebar}
           className="p-2 text-neutral-400 hover:text-white hover:bg-neutral-900 rounded-lg transition lg:hidden"
         >
@@ -62,6 +65,8 @@ export const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }
           </button>
         )}
 
+        <NotificationsMenu />
+
         {/* Quick Team Chat Link */}
         <Link
           to="/chat"
@@ -75,7 +80,7 @@ export const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }
         {/* User Info & Avatar (Clickable to /profile) */}
         <Link
           to="/profile"
-          className="flex items-center gap-2.5 pl-2 border-l border-neutral-800 hover:opacity-90 transition-all duration-250 cursor-pointer group active:scale-98"
+          className="flex items-center gap-2.5 pl-2 border-l border-neutral-800 hover:opacity-90 transition-all duration-250 cursor-pointer group active:scale-95"
           title="View My Profile"
         >
           <Avatar

@@ -1,17 +1,9 @@
 import express from 'express';
-import fs from 'node:fs';
+import { getServerEnv } from '../env.js';
 import { requireUserAuth } from '../middleware/auth.js';
 
 const router = express.Router();
 
-function getServerEnv(key) {
-  if (process.env[key]) return process.env[key];
-  try {
-    const line = fs.readFileSync('.env', 'utf8').split(/\r?\n/).find((entry) => entry.trim().startsWith(key + '='));
-    if (!line) return '';
-    return line.trim().slice(key.length + 1).replace(/^"/, '').replace(/"$/, '');
-  } catch { return ''; }
-}
 const REQUEST_WINDOW_MS = 60_000;
 const MAX_REQUESTS_PER_WINDOW = 20;
 const requestWindows = new Map();
@@ -55,12 +47,6 @@ router.use((req, res, next) => {
   return next();
 });
 
-router.get('/health', (req, res) => {
-  const roles = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR', 'MEMBER'];
-  const configuredRoles = Object.fromEntries(roles.map((role) => [role, Boolean(getApiKeyForRole(role))]));
-  return res.status(200).json({ success: true, configuredRoles });
-});
-
 router.post('/generate', rateLimit, async (req, res) => {
   const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
   const systemInstruction = typeof req.body?.systemInstruction === 'string' ? req.body.systemInstruction.trim() : '';
@@ -76,7 +62,7 @@ router.post('/generate', rateLimit, async (req, res) => {
   let lastError = null;
   for (const model of MODELS) {
     try {
-      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
+      const endpoint = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent';
       const body = {
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         generationConfig: { temperature, maxOutputTokens: 2048, responseMimeType: responseJson ? 'application/json' : 'text/plain' }
@@ -84,7 +70,7 @@ router.post('/generate', rateLimit, async (req, res) => {
       if (systemInstruction) body.systemInstruction = { parts: [{ text: systemInstruction }] };
       const response = await fetch(endpoint, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(10000)
       });

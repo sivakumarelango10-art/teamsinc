@@ -1,426 +1,224 @@
-import React, { createContext, useContext, useState, useEffect, useRef, useCallback, useMemo } from 'react';
-import { Phone, Video, PhoneOff, ArrowRight } from 'lucide-react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Phone, PhoneOff, Video } from 'lucide-react';
 import { useAuth } from '../hooks/useAuth';
-import { callApi, generateCallId, isPrivateCallRoom, isValidUuid } from '../api/callApi';
+import { useDialog } from '../hooks/useDialog';
+import { callApi, isDirectRoom } from '../api/callApi';
 import { supabase } from '../api/supabase';
+import { showNotice } from '../utils/notices';
 import notificationService from '../utils/notificationService';
 
 const VideoCallModal = React.lazy(() => import('../components/call/VideoCallModal'));
 
+const RING_MS = 45_000;
+const REFRESH_MS = 60_000;
+
 const CallNotificationContext = createContext(null);
 
+const IncomingCallDialog = ({ call, isInAnotherCall, onJoin, onDecline }) => {
+  const dialogRef = useDialog(true, onDecline);
+  const isVoice = call.call_type === 'voice';
+  const Icon = isVoice ? Phone : Video;
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fadeIn">
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="incoming-call-name"
+        tabIndex={-1}
+        className="flex w-full max-w-sm flex-col items-center rounded-3xl border border-emerald-500/50 bg-neutral-950 p-6 text-center shadow-2xl focus:outline-none"
+      >
+        <div className="relative mb-4">
+          <div className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-emerald-400 bg-neutral-900 text-2xl font-bold text-white">
+            {call.caller_name.charAt(0).toUpperCase()}
+          </div>
+          <span className="absolute inset-0 rounded-full border-2 border-emerald-400 opacity-75 motion-safe:animate-ping" />
+        </div>
+        <p className="text-xs font-semibold text-emerald-400">Incoming {isVoice ? 'voice' : 'video'} call</p>
+        <h3 id="incoming-call-name" className="mt-1 max-w-full truncate text-base font-bold text-white">{call.caller_name}</h3>
+        <p className="max-w-full truncate text-xs text-neutral-400">{isDirectRoom(call.room_id) ? 'Private call' : call.room_title}</p>
+        <div className="mt-6 flex w-full items-center gap-4">
+          <button
+            type="button"
+            onClick={onDecline}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl border border-neutral-800 bg-neutral-900 py-3 text-xs font-bold text-neutral-300 transition hover:text-white"
+          >
+            <PhoneOff className="h-4 w-4 text-red-400" /> Decline
+          </button>
+          <button
+            type="button"
+            data-autofocus
+            onClick={onJoin}
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3 text-xs font-bold text-black transition hover:bg-emerald-400"
+          >
+            <Icon className="h-4 w-4" /> {isInAnotherCall ? 'Leave and join' : 'Join'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/** Rings for new calls on every page and shows the call this person is in. */
 export const CallNotificationProvider = ({ children }) => {
-  const { user, profile } = useAuth();
-  const [activeCallSession, setActiveCallSession] = useState(null); // When user is inside call
-  const [incomingCall, setIncomingCall] = useState(null); // When someone else is calling
-  const [ongoingCall, setOngoingCall] = useState(null); // General active call in room
-  const dismissedCallIdsRef = useRef(new Set());
-  const endedCallIdsRef = useRef(new Set());
-  const handleSignalRef = useRef(null);
-  const incomingCallRef = useRef(null);
-  const activeCallSessionRef = useRef(null);
-  const ringTimeoutRef = useRef(null);
-  const globalChannelRef = useRef(null);
-  const isChannelSubscribedRef = useRef(false);
-  const pendingBroadcastsRef = useRef([]);
+  const { profile } = useAuth();
+  const navigateRef = useRef(null);
+  navigateRef.current = useNavigate();
+  const [ongoingCalls, setOngoingCalls] = useState([]);
+  const [incomingCall, setIncomingCall] = useState(null);
+  const [activeCall, setActiveCall] = useState(null);
+  const dismissedIdsRef = useRef(new Set());
+  const activeCallRef = useRef(null);
+  activeCallRef.current = activeCall;
 
-  const currentUser = {
-    id: profile?.id || user?.id || 'local-user',
-    email: (profile?.email || user?.email || '').toLowerCase().trim(),
-    full_name: profile?.full_name || user?.user_metadata?.full_name || profile?.email?.split('@')[0] || user?.email?.split('@')[0] || 'Team Member',
-    role: profile?.role || 'MEMBER'
-  };
-  incomingCallRef.current = incomingCall;
-  activeCallSessionRef.current = activeCallSession;
-
-  // Clear incoming ring
-  const clearIncomingRing = () => {
+  const stopRinging = useCallback((callId) => {
     notificationService.stopIncomingCallRingtone();
-    if (ringTimeoutRef.current) {
-      clearTimeout(ringTimeoutRef.current);
-      ringTimeoutRef.current = null;
-    }
-    setIncomingCall(null);
-  };
+    notificationService.closeCallNotification(callId);
+    setIncomingCall((call) => (call?.id === callId ? null : call));
+  }, []);
 
-  // Safe Realtime broadcaster with queuing if channel is connecting
-  const broadcastGlobal = (event, payload) => {
-    if (globalChannelRef.current && isChannelSubscribedRef.current) {
-      globalChannelRef.current.send({
-        type: 'broadcast',
-        event,
-        payload
-      }).catch(err => console.warn('[Call] Broadcast error:', err));
-    } else {
-      pendingBroadcastsRef.current.push({ event, payload });
-    }
-  };
+  const joinCall = useCallback((call) => {
+    dismissedIdsRef.current.add(call.id);
+    stopRinging(call.id);
+    setActiveCall(call);
+  }, [stopRinging]);
 
-  // Check active calls on app load
-  useEffect(() => {
-    if (!currentUser?.email) return;
+  const endCall = useCallback((callId, participants) => {
+    setOngoingCalls((calls) => calls.filter((call) => call.id !== callId));
+    callApi.endCall(callId, participants).catch((err) => {
+      // The record is closed automatically once nobody reports in, so nothing is left open.
+      console.error('[Call] Could not end the call record:', err);
+    });
+  }, []);
 
-    const checkActive = async () => {
-      try {
-        const active = await callApi.getActiveCall('general');
-        if (active) {
-          setOngoingCall(active);
-        }
-      } catch (err) {
-        console.warn('Initial call check notice:', err);
-      }
-    };
+  const declineCall = useCallback((call) => {
+    dismissedIdsRef.current.add(call.id);
+    stopRinging(call.id);
+    if (isDirectRoom(call.room_id)) endCall(call.id); // tells the only other person right away
+  }, [endCall, stopRinging]);
 
-    checkActive();
-
-    // Cross-tab broadcast listener
-    let callBc = null;
-    try {
-      callBc = new BroadcastChannel('teamsync_global_call_status');
-      callBc.onmessage = (event) => {
-        if (event.data?.type === 'CALL_STATUS') {
-          handleSignalRef.current(event.data.call);
-        } else if (event.data?.type === 'CALL_ENDED') {
-          const endedCallId = event.data?.callId;
-          const endedRoomId = event.data?.roomId;
-          setOngoingCall(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
-          setActiveCallSession(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
-          if (incomingCallRef.current?.id === endedCallId || incomingCallRef.current?.room_id === endedRoomId) {
-            clearIncomingRing();
-          }
-        }
-      };
-    } catch {}
-
-    // Supabase Realtime global call notification channel
-    let callSub = null;
-    if (supabase) {
-      callSub = supabase
-        .channel('global-call-notifications', {
-          config: { broadcast: { self: false } }
-        })
-        .on('broadcast', { event: 'incoming_call' }, ({ payload }) => {
-          if (payload) handleSignalRef.current(payload);
-        })
-        .on('broadcast', { event: 'call_ended' }, ({ payload }) => {
-          const endedCallId = payload?.callId;
-          endedCallIdsRef.current.add(endedCallId);
-          const endedRoomId = payload?.roomId;
-          setOngoingCall(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
-          setActiveCallSession(prev => (prev?.id === endedCallId || prev?.room_id === endedRoomId ? null : prev));
-          if (incomingCallRef.current?.id === endedCallId || incomingCallRef.current?.room_id === endedRoomId) {
-            clearIncomingRing();
-          }
-        })
-        .on(
-          'postgres_changes',
-          { event: '*', schema: 'public', table: 'call_history' },
-          (payload) => {
-            if (payload.new?.status === 'ongoing') {
-              handleSignalRef.current(payload.new);
-            } else if (payload.new?.status === 'ended') {
-              const endedId = payload.new.id;
-              endedCallIdsRef.current.add(endedId);
-              const endedRoom = payload.new.room_id;
-              setOngoingCall(prev => (prev?.id === endedId || prev?.room_id === endedRoom ? null : prev));
-              if (incomingCallRef.current?.id === endedId || incomingCallRef.current?.room_id === endedRoom) {
-                clearIncomingRing();
-              }
-              // If call ended by host, terminate call modal for all active participants
-              setActiveCallSession(prev => (prev?.id === endedId || prev?.room_id === endedRoom ? null : prev));
-            }
-          }
-        )
-        .subscribe((status) => {
-          if (status === 'SUBSCRIBED') {
-            isChannelSubscribedRef.current = true;
-            // Drain any pending broadcasts queued while connecting
-            while (pendingBroadcastsRef.current.length > 0) {
-              const item = pendingBroadcastsRef.current.shift();
-              if (item) {
-                callSub.send({
-                  type: 'broadcast',
-                  event: item.event,
-                  payload: item.payload
-                }).catch(() => {});
-              }
-            }
-          } else {
-            isChannelSubscribedRef.current = false;
-          }
-        });
-      
-      globalChannelRef.current = callSub;
-    }
-
-    return () => {
-      if (callBc) callBc.close();
-      if (callSub && supabase) supabase.removeChannel(callSub);
-      globalChannelRef.current = null;
-      isChannelSubscribedRef.current = false;
-    };
-  }, [currentUser?.email]);
-
-  const handleIncomingCallSignal = async (signal) => {
-    if (!signal || signal.status !== 'ongoing') return;
-    let call = signal;
-
-    // Private calls ring only for people in that conversation or group.
-    if (isPrivateCallRoom(signal.room_id)) {
-      if (signal.caller_id && signal.caller_id === currentUser.id) return;
-      const details = await callApi.resolvePrivateCall(signal).catch(() => null);
-      if (!details || endedCallIdsRef.current.has(signal.id)) return;
-      call = { ...signal, ...details };
-    }
-
-    // Role-based room access guard
-    const userRole = profile?.role || user?.role || user?.user_metadata?.role;
-    if (call.room_id === 'leadership' && userRole !== 'FOUNDER' && userRole !== 'ADMIN' && userRole !== 'FOUNDING_ADVISOR') {
-      return;
-    }
-    if (call.room_id === 'general' && userRole === 'FOUNDING_ADVISOR') {
-      return;
-    }
-
-    setOngoingCall(call);
-
-    // If current user is already in this call, do not ring
-    if (activeCallSessionRef.current?.id === call.id || activeCallSessionRef.current?.room_id === call.room_id) return;
-
-    // If current user was the caller, do not ring themselves
-    const myEmail = (currentUser?.email || profile?.email || user?.email)?.toLowerCase();
-    if (call.caller_email && myEmail && call.caller_email.toLowerCase() === myEmail) {
-      return;
-    }
-
-    // If already dismissed, skip ring
-    if (dismissedCallIdsRef.current.has(call.id)) return;
-
-    // If already ringing for this call/room, merge metadata seamlessly without restarting ringtone
-    if (incomingCallRef.current && (incomingCallRef.current.id === call.id || incomingCallRef.current.room_id === call.room_id)) {
-      setIncomingCall(prev => ({ ...prev, ...call }));
-      return;
-    }
-
-    // Trigger incoming ringing notification
+  const ring = useCallback((call) => {
+    const current = activeCallRef.current;
+    const isRecent = Date.now() - new Date(call.started_at).getTime() < RING_MS;
+    if (!isRecent || call.caller_email === profile.email || dismissedIdsRef.current.has(call.id) || current?.room_id === call.room_id) return;
     setIncomingCall(call);
-    notificationService.notifyIncomingCall({
-      callerName: call.caller_name,
-      callType: call.call_type,
-      onAccept: () => acceptCall(call)
-    });
+    if (!current) notificationService.notifyIncomingCall({ call, onAccept: () => joinCall(call) });
+  }, [profile?.email, joinCall]);
 
-    // 45s Ring Timeout (auto-missed call)
-    if (ringTimeoutRef.current) clearTimeout(ringTimeoutRef.current);
-    ringTimeoutRef.current = setTimeout(() => {
-      clearIncomingRing();
-    }, 45000);
-  };
+  const closeEndedCall = useCallback((callId) => {
+    setOngoingCalls((calls) => calls.filter((call) => call.id !== callId));
+    stopRinging(callId);
+    if (activeCallRef.current?.id !== callId) return;
+    setActiveCall(null);
+    showNotice('The call has ended.');
+  }, [stopRinging]);
 
-  // Subscriptions outlive renders; go through a ref so they see the current profile and role.
-  handleSignalRef.current = handleIncomingCallSignal;
-
-  const acceptCall = useCallback((call) => {
-    clearIncomingRing();
-    const targetCall = call || incomingCall || ongoingCall;
-    if (targetCall) {
-      // Tell SW to close the incoming-call push notification if showing
-      notificationService.notifyCallAnswered(targetCall.id);
-      setActiveCallSession(targetCall);
-    }
-  }, [incomingCall, ongoingCall]);
-
-  const declineCall = useCallback(() => {
-    if (incomingCall) {
-      dismissedCallIdsRef.current.add(incomingCall.id);
-      // Tell SW to close the ringing notification
-      notificationService.notifyCallCancelled(incomingCall.id);
-    }
-    clearIncomingRing();
-  }, [incomingCall]);
-
-  const startCall = useCallback(async (callType = 'video', roomId = 'general', roomTitle = 'TeamSinc Company HQ') => {
-    // Generate canonical UUID for call session
-    const callId = generateCallId();
-    const callerId = currentUser.id;
-    const callerEmail = currentUser.email;
-    const callerName = currentUser.full_name;
-
-    const sessionData = {
-      id: callId,
-      room_id: roomId,
-      room_title: roomTitle,
-      call_type: callType,
-      caller_id: callerId,
-      caller_name: callerName,
-      caller_email: callerEmail,
-      started_at: new Date().toISOString(),
-      status: 'ongoing',
-      participants: [{
-        id: callerId,
-        name: callerName,
-        email: callerEmail,
-        role: currentUser.role,
-        joined_at: new Date().toISOString()
-      }]
-    };
-
-    setActiveCallSession(sessionData);
-    setOngoingCall(sessionData);
-
-    // Cross-tab broadcast
+  const refresh = useCallback(async () => {
     try {
-      const bc = new BroadcastChannel('teamsync_global_call_status');
-      bc.postMessage({ type: 'CALL_STATUS', call: sessionData });
-      bc.close();
-    } catch {}
-
-    // Supabase Realtime broadcast to all online team members
-    // This topic reaches everyone, so a private call announces neither its title nor its caller's name.
-    broadcastGlobal('incoming_call', isPrivateCallRoom(roomId)
-      ? { id: callId, room_id: roomId, call_type: callType, caller_id: callerId, started_at: sessionData.started_at, status: 'ongoing' }
-      : sessionData);
-
-    // Background DB synchronization with the same canonical UUID
-    callApi.createCallSession({
-      id: callId,
-      roomId,
-      roomTitle,
-      caller: currentUser,
-      callType
-    }).catch(err => {
-      console.warn('Call background sync notice:', err);
-    });
-
-    return sessionData;
-  }, [currentUser.id, currentUser.email, currentUser.full_name, currentUser.role]);
-
-  const leaveCall = useCallback(() => {
-    // Participant leaving only their local view
-    setActiveCallSession(null);
-    clearIncomingRing();
-  }, []);
-
-  const handleHostEndedCall = useCallback(() => {
-    // When the host ends the call, terminate session and clear ongoing state for all participants
-    setActiveCallSession(null);
-    setOngoingCall(null);
-    clearIncomingRing();
-  }, []);
-
-  // Host ends the call for everyone
-  const endCall = useCallback(async (callId, { duration = 0, participants = [] } = {}) => {
-    const targetCallId = callId || activeCallSession?.id || ongoingCall?.id;
-    const currentRoomId = activeCallSession?.room_id || ongoingCall?.room_id || 'general';
-
-    if (targetCallId) {
-      try {
-        await callApi.endCallSession(targetCallId, { duration, participants, roomId: currentRoomId });
-      } catch (err) {
-        console.warn('Error ending call session:', err);
+      const calls = await callApi.getOngoingCalls();
+      setOngoingCalls(calls);
+      const isOver = (call) => call && !calls.some(({ id }) => id === call.id);
+      if (isOver(activeCallRef.current)) closeEndedCall(activeCallRef.current.id);
+      // Opened from the notification's Join button
+      const url = new URL(window.location.href);
+      const requested = calls.find(({ id }) => id === url.searchParams.get('call'));
+      if (url.searchParams.has('call')) {
+        url.searchParams.delete('call');
+        navigateRef.current(url.pathname + url.search, { replace: true });
+        if (!requested) showNotice('This call has already ended.');
       }
-
-      // Supabase Realtime broadcast to close call for all participants
-      broadcastGlobal('call_ended', { callId: targetCallId, roomId: currentRoomId });
-
-      try {
-        const bc = new BroadcastChannel('teamsync_global_call_status');
-        bc.postMessage({ type: 'CALL_ENDED', callId: targetCallId, roomId: currentRoomId });
-        bc.close();
-      } catch {}
+      if (requested) joinCall(requested);
+      else calls.forEach(ring);
+    } catch (err) {
+      console.warn('[Call] Could not load calls in progress:', err.message);
     }
+  }, [closeEndedCall, joinCall, ring]);
 
-    setOngoingCall(null);
-    setActiveCallSession(null);
-    clearIncomingRing();
-  }, [activeCallSession?.id, activeCallSession?.room_id, ongoingCall?.id, ongoingCall?.room_id]);
+  useEffect(() => {
+    if (!profile?.id) return undefined;
+    // Row level security only delivers calls of rooms this person can use.
+    const channel = supabase
+      .channel(`call-updates-${crypto.randomUUID()}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'call_history' }, ({ eventType, new: call, old }) => {
+        if (eventType === 'DELETE') closeEndedCall(old.id);
+        else if (call.status !== 'ongoing') closeEndedCall(call.id);
+        else {
+          setOngoingCalls((calls) => [...calls.filter(({ id }) => id !== call.id), call]);
+          if (eventType === 'INSERT') ring(call);
+        }
+      })
+      // Also after every reconnect, because changes made while offline are not delivered later.
+      .subscribe((status) => status === 'SUBSCRIBED' && refresh());
+    return () => { supabase.removeChannel(channel); };
+  }, [profile?.id, closeEndedCall, refresh, ring]);
 
-  const contextValue = useMemo(() => ({
-    activeCallSession,
-    incomingCall,
-    ongoingCall,
-    startCall,
-    acceptCall,
-    declineCall,
-    leaveCall,
-    endCall
-  }), [
-    activeCallSession,
-    incomingCall,
-    ongoingCall,
-    startCall,
-    acceptCall,
-    declineCall,
-    leaveCall,
-    endCall
-  ]);
+  useEffect(() => notificationService.onNotificationClick(({ url, callId }) => {
+    if (!callId) {
+      navigateRef.current(url);
+      return;
+    }
+    const call = ongoingCalls.find(({ id }) => id === callId);
+    if (call) joinCall(call);
+    else showNotice('This call has already ended.');
+  }), [ongoingCalls, joinCall]);
+
+  // Signing out ends this person's part in a call.
+  useEffect(() => () => {
+    setActiveCall(null);
+    setIncomingCall(null);
+    setOngoingCalls([]);
+  }, [profile?.id]);
+
+  // A caller whose device died cannot end the call, so calls nobody is in disappear here.
+  const hasOngoingCalls = ongoingCalls.length > 0;
+  useEffect(() => {
+    if (!hasOngoingCalls) return undefined;
+    const timer = setInterval(refresh, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [hasOngoingCalls, refresh]);
+
+  useEffect(() => {
+    if (!incomingCall) return undefined;
+    const timer = setTimeout(() => stopRinging(incomingCall.id), RING_MS);
+    return () => clearTimeout(timer);
+  }, [incomingCall, stopRinging]);
+
+  const startCall = useCallback(async ({ callType, roomId, roomTitle }) => {
+    const call = await callApi.startCall({ roomId, roomTitle, callType, caller: profile });
+    setActiveCall(call);
+  }, [profile]);
+
+  /** isOver: nobody is left, or the call was ended for everyone. */
+  const leaveCall = useCallback(({ isOver, participants, message = '' }) => {
+    if (isOver) endCall(activeCallRef.current.id, participants);
+    setActiveCall(null);
+    if (message) showNotice(message);
+  }, [endCall]);
+
+  const value = useMemo(() => ({ activeCall, ongoingCalls, startCall, joinCall }), [activeCall, ongoingCalls, startCall, joinCall]);
 
   return (
-    <CallNotificationContext.Provider value={contextValue}>
+    <CallNotificationContext.Provider value={value}>
       {children}
 
-      {/* Global Incoming Call Ringing Modal (Renders on any route) */}
-      {incomingCall && !activeCallSession && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-fadeIn">
-          <div className="w-full max-w-sm bg-neutral-950 border border-emerald-500/50 rounded-3xl p-6 shadow-2xl flex flex-col items-center text-center relative overflow-hidden">
-            {/* Background glowing aura */}
-            <div className="absolute -top-16 -left-16 w-36 h-36 rounded-full bg-emerald-500/20 blur-3xl pointer-events-none" />
-            <div className="absolute -bottom-16 -right-16 w-36 h-36 rounded-full bg-emerald-500/20 blur-3xl pointer-events-none" />
-
-            {/* Pulsing Avatar */}
-            <div className="relative mb-4">
-              <div className="w-20 h-20 rounded-full bg-neutral-900 border-2 border-emerald-400 flex items-center justify-center font-bold text-2xl text-white shadow-xl">
-                {incomingCall.caller_name?.charAt(0) || 'T'}
-              </div>
-              <span className="absolute inset-0 rounded-full border-2 border-emerald-400 animate-ping opacity-75" />
-            </div>
-
-            <div className="space-y-1 mb-6">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 uppercase tracking-wider">
-                Incoming {incomingCall.call_type === 'voice' ? 'Voice' : 'Video'} Call
-              </span>
-              <h3 className="text-base font-bold text-white tracking-tight mt-1 truncate max-w-[240px]">
-                {incomingCall.caller_name}
-              </h3>
-              <p className="text-xs text-neutral-400">{incomingCall.room_title || 'TeamSinc Company Channel (#general)'}</p>
-            </div>
-
-            {/* Actions: Decline / Join */}
-            <div className="flex items-center gap-4 w-full">
-              <button
-                type="button"
-                onClick={declineCall}
-                className="flex-1 py-3 rounded-2xl bg-neutral-900 hover:bg-neutral-850 text-neutral-300 hover:text-white border border-neutral-800 transition flex items-center justify-center gap-2 text-xs font-bold cursor-pointer"
-              >
-                <PhoneOff className="w-4 h-4 text-red-400" />
-                <span>Decline</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => acceptCall(incomingCall)}
-                className="flex-1 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-black font-bold transition flex items-center justify-center gap-2 text-xs cursor-pointer shadow-lg shadow-emerald-950/60"
-              >
-                {incomingCall.call_type === 'voice' ? <Phone className="w-4 h-4" /> : <Video className="w-4 h-4" />}
-                <span>Join</span>
-              </button>
-            </div>
-          </div>
-        </div>
+      {incomingCall && (
+        <IncomingCallDialog
+          call={incomingCall}
+          isInAnotherCall={Boolean(activeCall)}
+          onJoin={() => joinCall(incomingCall)}
+          onDecline={() => declineCall(incomingCall)}
+        />
       )}
 
-      {/* Global Video Call Modal (Visible across entire application) */}
-      {activeCallSession && (
+      {activeCall && (
         <React.Suspense fallback={null}>
           <VideoCallModal
-            callSession={activeCallSession}
-            currentUser={currentUser}
-            roomId={activeCallSession.room_id || 'general'}
-            roomTitle={activeCallSession.room_title || 'TeamSinc Company HQ'}
-            isAudioOnly={activeCallSession.call_type === 'voice'}
-            onLeaveCall={leaveCall}
-            onEndCall={endCall}
-            onHostEndedCall={handleHostEndedCall}
+            key={activeCall.id}
+            call={activeCall}
+            currentUser={profile}
+            onLeave={leaveCall}
+            onEnded={() => closeEndedCall(activeCall.id)}
           />
         </React.Suspense>
       )}
@@ -429,11 +227,7 @@ export const CallNotificationProvider = ({ children }) => {
 };
 
 export const useCallNotification = () => {
-  const ctx = useContext(CallNotificationContext);
-  if (!ctx) {
-    throw new Error('useCallNotification must be used within CallNotificationProvider');
-  }
-  return ctx;
+  const context = useContext(CallNotificationContext);
+  if (!context) throw new Error('useCallNotification must be used within CallNotificationProvider');
+  return context;
 };
-
-export default CallNotificationContext;

@@ -1,17 +1,20 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { useDialog } from '../../hooks/useDialog';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
-import { X, Search, Check, Users, Shield, Building2, Loader2, Info } from 'lucide-react';
+import { X, Search, Check, Building2, Loader2, Info } from 'lucide-react';
 
-export const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
+const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
   const [allUsers, setAllUsers] = useState([]);
   const [allMemberships, setAllMemberships] = useState({});
   const [selectedUserIds, setSelectedUserIds] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  // Saving a list that never loaded would remove everybody.
   const [error, setError] = useState('');
+  const dialogRef = useDialog(true, onClose);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -86,7 +89,7 @@ export const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="bg-neutral-950 border border-neutral-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] modal-enter">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={`Members of ${department.name}`} tabIndex={-1} className="outline-none bg-neutral-950 border border-neutral-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[90vh] modal-enter">
         {/* Header */}
         <div className="p-6 border-b border-neutral-850 flex items-center justify-between bg-black/40">
           <div className="flex items-center gap-3">
@@ -108,6 +111,8 @@ export const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Close"
             onClick={onClose}
             className="p-2 text-neutral-400 hover:text-white rounded-xl hover:bg-neutral-900 transition cursor-pointer"
           >
@@ -216,7 +221,7 @@ export const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
                         <span className="text-xs font-bold text-white">
                           {user.full_name || 'Team Member'}
                         </span>
-                        <span className="text-[10px] px-2 py-0.2 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300 font-semibold uppercase">
+                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-800 border border-neutral-700 text-neutral-300 font-semibold uppercase">
                           {user.role}
                         </span>
                       </div>

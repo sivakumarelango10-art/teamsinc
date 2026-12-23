@@ -1,11 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import { Check, Search, X } from 'lucide-react';
 import Avatar from '../common/Avatar';
-
-const ROLE_LABELS = { FOUNDER: 'Founder', ADMIN: 'Admin', FOUNDING_ADVISOR: 'Advisor', MEMBER: 'Member' };
+import { ROLE_LABELS } from '../../utils/roles';
 
 /** Search plus multi-select over workspace users, with the selection shown as removable chips. */
-export const MemberPicker = ({ people, selectedIds, onChange, disabled = false, autoFocus = false, emptyText = 'Everyone is already in this group.' }) => {
+const MemberPicker = ({ people, selectedIds, onChange, disabled = false, autoFocus = false, emptyText = 'Everyone is already in this group.' }) => {
   const [search, setSearch] = useState('');
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
   const matches = useMemo(() => {

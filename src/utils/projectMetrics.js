@@ -44,13 +44,24 @@ export function isPastDue(value, now = new Date()) {
 export const isOpenTask = (task) => task.status !== 'COMPLETED' && task.status !== 'CANCELLED';
 export const isOverdueTask = (task, now) => isOpenTask(task) && isPastDue(task.deadline, now);
 
+/** The plan of a day is what is due on it. Today also holds unfinished work that is late or has no date. */
+export function isInDayPlan(task, day, now = new Date()) {
+  const due = parseDay(task.deadline);
+  if (due && toDayString(due) === day) return task.status !== 'CANCELLED';
+  return day === toDayString(now) && isOpenTask(task) && (!due || toDayString(due) < day);
+}
+
+/** open = todo + started. Blocked, on hold and in review count as started, so no task drops out of the numbers. */
 export function summarizeTasks(tasks, now = new Date()) {
-  const summary = { total: 0, completed: 0, open: 0, overdue: 0, progress: 0 };
+  const summary = { total: 0, completed: 0, open: 0, todo: 0, started: 0, overdue: 0, progress: 0 };
   for (const task of tasks) {
     if (task.status === 'CANCELLED') continue; // Dropped work must not hold progress below 100%.
     summary.total += 1;
     if (task.status === 'COMPLETED') summary.completed += 1;
-    else summary.open += 1;
+    else {
+      summary.open += 1;
+      summary[task.status === 'TODO' ? 'todo' : 'started'] += 1;
+    }
     if (isOverdueTask(task, now)) summary.overdue += 1;
   }
   summary.progress = summary.total ? Math.round((summary.completed / summary.total) * 100) : 0;
@@ -80,7 +91,7 @@ export function getProjectHealth(project, summary, now = new Date()) {
   return { key: 'ON_TRACK', label: 'On track', reasons: [] };
 }
 
-export function groupBy(rows, key) {
+function groupBy(rows, key) {
   const groups = new Map();
   for (const row of rows) {
     const list = groups.get(row[key]);
@@ -186,4 +197,30 @@ export function toCsv(headers, rows) {
     return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
   };
   return [headers, ...rows].map((row) => row.map(cell).join(',')).join('\r\n');
+}
+
+/**
+ * The rows for a copy of a project. Work restarts from the beginning: statuses are reset and every
+ * date moves by the same distance as the start date.
+ */
+export function planProjectCopy({ project, tasks, milestones, ownerId, now = new Date() }) {
+  const start = toDayString(now);
+  const move = (day) => shiftDay(day, project.start_date, start);
+  return {
+    project: {
+      ...project,
+      name: `${project.name.slice(0, 113)} (copy)`,
+      status: 'PLANNING',
+      start_date: project.start_date ? start : null,
+      due_date: move(project.due_date),
+      owner_id: ownerId
+    },
+    milestones: milestones.map((m) => ({
+      title: m.title, description: m.description || '', status: 'PENDING', due_date: move(m.due_date), sort_order: m.sort_order || 0, created_by: ownerId
+    })),
+    tasks: tasks.filter((t) => t.status !== 'CANCELLED').map((t) => ({
+      title: t.title, description: t.description || '', priority: t.priority, status: 'TODO',
+      deadline: move(String(t.deadline).slice(0, 10)), assigned_to: t.assigned_to, assigned_by: ownerId, department_id: t.department_id || null
+    }))
+  };
 }

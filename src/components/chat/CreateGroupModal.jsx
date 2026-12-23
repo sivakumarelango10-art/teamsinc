@@ -8,7 +8,7 @@ import MemberPicker from './MemberPicker';
 
 const EMPTY = { name: '', description: '', avatarUrl: null, photo: null };
 
-export const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUserId, initial = null }) => {
+const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUserId, initial = null }) => {
   const [details, setDetails] = useState(EMPTY);
   const [selectedIds, setSelectedIds] = useState([]);
   const [saving, setSaving] = useState(false);

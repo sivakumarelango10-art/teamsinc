@@ -4,7 +4,7 @@ import { UsersRound } from 'lucide-react';
 const SIZES = { md: 'h-10 w-10', xl: 'h-16 w-16' };
 
 /** Violet people tile, so a group never looks like a person or a company channel. */
-export const GroupAvatar = ({ src, size = 'md' }) => {
+const GroupAvatar = ({ src, size = 'md' }) => {
   const [failed, setFailed] = useState(false);
   useEffect(() => setFailed(false), [src]);
   return (

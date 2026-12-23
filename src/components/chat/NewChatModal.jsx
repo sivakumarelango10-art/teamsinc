@@ -1,10 +1,11 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Search, MessageSquare, Shield, Sparkles, UserCheck } from 'lucide-react';
+import { useDialog } from '../../hooks/useDialog';
+import { X, Search, MessageSquare, UserCheck } from 'lucide-react';
 import Avatar from '../common/Avatar';
 import { usePresence } from '../../context/PresenceContext';
 
-export const NewChatModal = ({
+const NewChatModal = ({
   isOpen,
   onClose,
   onSelectMember,
@@ -19,14 +20,7 @@ export const NewChatModal = ({
     if (isOpen) setSearch('');
   }, [isOpen]);
 
-  // Handle ESC key
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isOpen) onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog(isOpen, onClose);
 
   const filteredMembers = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -76,11 +70,16 @@ export const NewChatModal = ({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] animate-in zoom-in-95 duration-200"
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label="New direct message"
+        tabIndex={-1}
+        className="outline-none w-full max-w-md bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
@@ -96,6 +95,7 @@ export const NewChatModal = ({
           </div>
           <button
             type="button"
+            aria-label="Close"
             onClick={onClose}
             className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-900 transition"
           >
@@ -109,7 +109,8 @@ export const NewChatModal = ({
             <Search className="w-4 h-4 text-neutral-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
-              autoFocus
+              data-autofocus
+              aria-label="Search people"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search by name, email, or role..."

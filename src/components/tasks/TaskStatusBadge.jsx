@@ -1,32 +1,26 @@
 import React from 'react';
-import { Clock, CheckCircle2, CircleDot } from 'lucide-react';
+import { Ban, CheckCircle2, CircleDot, Clock, Eye, PauseCircle, XCircle } from 'lucide-react';
+import { TASK_STATUSES } from '../../utils/projectMetrics';
+
+const STATUS_STYLES = {
+  TODO: { icon: CircleDot, classes: 'bg-neutral-950 text-neutral-400 border-neutral-800' },
+  IN_PROGRESS: { icon: Clock, classes: 'bg-neutral-900 text-white border-neutral-700 font-medium' },
+  ON_HOLD: { icon: PauseCircle, classes: 'bg-neutral-900 text-amber-300 border-amber-900' },
+  BLOCKED: { icon: Ban, classes: 'bg-red-950/50 text-red-300 border-red-900' },
+  UNDER_REVIEW: { icon: Eye, classes: 'bg-neutral-900 text-sky-300 border-sky-900' },
+  COMPLETED: { icon: CheckCircle2, classes: 'bg-white text-black border-white font-bold shadow-sm' },
+  CANCELLED: { icon: XCircle, classes: 'bg-neutral-950 text-neutral-500 border-neutral-800 line-through' }
+};
 
 export const TaskStatusBadge = ({ status }) => {
-  const configs = {
-    TODO: {
-      label: 'To Do',
-      classes: 'bg-neutral-950 text-neutral-400 border-neutral-800',
-      icon: CircleDot
-    },
-    IN_PROGRESS: {
-      label: 'In Progress',
-      classes: 'bg-neutral-900 text-white border-neutral-700 font-medium',
-      icon: Clock
-    },
-    COMPLETED: {
-      label: 'Completed',
-      classes: 'bg-white text-black border-white font-bold shadow-sm',
-      icon: CheckCircle2
-    }
-  };
-
-  const config = configs[status] || configs.TODO;
+  const config = STATUS_STYLES[status] || STATUS_STYLES.TODO;
+  const label = TASK_STATUSES.find(({ value }) => value === status)?.label || status;
   const Icon = config.icon;
 
   return (
     <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs border ${config.classes}`}>
       <Icon className="w-3.5 h-3.5" />
-      {config.label}
+      {label}
     </span>
   );
 };
@@ -59,5 +53,3 @@ export const TaskPriorityBadge = ({ priority }) => {
     </span>
   );
 };
-
-export default TaskStatusBadge;

@@ -1,16 +1,8 @@
 import React, { useState, useMemo } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Calendar as CalendarIcon,
-  Clock,
-  Video,
-  List,
-  Grid
-} from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, List, Grid } from 'lucide-react';
 import { LiveCountdown } from './LiveCountdown';
 
-export const MeetingCalendarView = ({ meetings = [], onSelectMeeting }) => {
+const MeetingCalendarView = ({ meetings = [], onSelectMeeting }) => {
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState('month'); // 'month' | 'agenda'
 
@@ -68,7 +60,6 @@ export const MeetingCalendarView = ({ meetings = [], onSelectMeeting }) => {
     const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
 
     for (let d = 1; d <= daysInCurrentMonth; d++) {
-      const dateObj = new Date(year, month, d);
       const dateKey = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
       days.push({
         dayNumber: d,

@@ -11,8 +11,10 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Tasks and planning:** Task assignment, status tracking, daily plans, progress reports, and task handovers.
 - **Project Management Hub:** Project portfolio, ownership, department grouping, team membership, milestones, linked tasks, progress tracking, and overdue risk indicators.
 - **Issue and bug management:** Report bugs, attach context, triage issues, and route work to departments.
-- **Meetings and attendance:** Meeting scheduling, RSVP notifications, attendance history, and five-minute live photo-attendance sessions.
-- **Collaboration:** Team channels, direct messages, polls, shared notes, checklists, notifications, and task-transfer workflows.
+- **Chat:** Channels, private groups with their own roles and settings, one-to-one chats, @mentions, voice messages, files and polls.
+- **Profiles:** Photo, bio, links, phone, resume and personal media, each shown to the people the owner chooses.
+- **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
+- **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
 - **AI Copilot:** Natural-language issue triage and action proposals with human confirmation before supported workspace mutations.
 - **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
 - **Progressive Web App:** Service worker and installable workspace shell.
@@ -26,7 +28,6 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 | Data | Supabase PostgreSQL, Supabase Auth, Supabase Storage, Row Level Security |
 | Realtime | Supabase Realtime |
 | AI | Google Gemini through the authenticated server API |
-| Documents | PDFKit and docx |
 | Hosting | Vercel |
 
 ## Requirements
@@ -87,7 +88,6 @@ The `.env.example` file is the canonical template.
 | --- | --- |
 | `VITE_SUPABASE_URL` | Supabase project URL used by the browser client |
 | `VITE_SUPABASE_ANON_KEY` | Supabase publishable/anon key; rely on RLS for data access |
-| `VITE_USE_MOCK_DATA` | Set to `true` only for local mock/demo mode |
 | `VITE_VAPID_PUBLIC_KEY` | Public VAPID key for push subscription |
 
 ### Server-only values
@@ -99,8 +99,9 @@ The `.env.example` file is the canonical template.
 | `DATABASE_URL` | PostgreSQL pooler connection string |
 | `DIRECT_URL` | Direct PostgreSQL connection string for migrations/tools |
 | `TEAMSYNC_API_KEY` | API key for trusted server-to-server ticket integrations |
-| `TEAMSYNC_API_URL` | Base URL used by local/server-to-server integrations |
 | `TEAMSYNC_ALLOWED_ORIGINS` | Comma-separated exact browser origins to permit, including Vercel preview/custom domains |
+| `TEAMSYNC_WEBHOOK_URL`, `TEAMSYNC_WEBHOOK_SECRET` | Optional signed webhook for ticket changes |
+| `TURN_URLS` with `TURN_SECRET`, or with `TURN_USERNAME` and `TURN_CREDENTIAL` | Call relay for people on mobile data or company networks. Without it, some calls cannot connect. |
 | `GEMINI_API_KEY_FOUNDER` | Gemini key for Founder AI requests |
 | `GEMINI_API_KEY_ADMIN` | Gemini key for Admin and fallback AI requests |
 | `GEMINI_API_KEY_ADVISOR` | Gemini key for Founding Advisor AI requests |
@@ -119,20 +120,26 @@ The `.env.example` file is the canonical template.
 
 SQL migrations are stored in `supabase/migrations/`. Apply them to the intended Supabase project in numeric order, using your normal migration workflow. Review each migration before applying it to a production database and take a database backup first.
 
-The live weekly photo-attendance feature requires migration `006_live_weekly_photo_attendance.sql`. Follow-up security migrations `007_harden_collaboration_rls.sql`, `008_harden_meetings_and_tickets_rls.sql`, and `009_harden_auth_identity_and_roles.sql` replace permissive policies, tighten meeting/ticket access, and bind role checks to active Supabase Auth identities. Review these policies against your workspace workflows, then apply migrations 007–009 in order in a maintenance window after backing up the database. Existing schema history is preserved. Rollout notes, attendance authentication requirements, and storage configuration are documented in [docs/weekly-live-attendance.md](docs/weekly-live-attendance.md).
+Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016` replaces it.
 
-The Project Management Hub requires `010_project_management_hub.sql` after migrations 001–009. It creates project, membership, and milestone tables and adds an optional `project_id` to existing tasks. Existing tasks remain unassigned to a project. Review and apply migration 010 only after backing up the database. See [docs/project-management-hub.md](docs/project-management-hub.md) for feature permissions and rollout details.
+| Migrations | Feature | More |
+| --- | --- | --- |
+| 006, 023 | Photo attendance | [docs/attendance.md](docs/attendance.md) |
+| 010, 011 | Project Management Hub | [docs/project-management-hub.md](docs/project-management-hub.md) |
+| 014 to 021 | Group chat, mentions, private realtime, push | [docs/group-chat.md](docs/group-chat.md) |
+| 022 | Extended profiles and their privacy settings | |
+| 024 | Removes files when their records are deleted | |
+| 025, 026 | Closes direct access that the app does not need | |
+
+The app expects every migration. Apply new ones before deploying the code that uses them.
 
 The repository also contains `supabase/schema.sql` as a schema reference. Keep the migrations and the deployed database schema in sync.
 
 ## AI Copilot API
 
-The browser sends prompts to the authenticated same-origin endpoint:
+The browser sends prompts to the authenticated same-origin endpoint `POST /api/v1/ai/generate`.
 
-- `POST /api/v1/ai/generate`
-- `GET /api/v1/ai/health`
-
-The server verifies the Supabase session, selects the provider key using the role loaded from the database, applies a per-user request limit, and proxies requests to Gemini. Provider credentials are never returned by the health endpoint. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
+The server verifies the Supabase session, selects the provider key using the role loaded from the database, applies a per-user request limit, and proxies requests to Gemini. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
 
 AI-generated actions should remain subject to explicit user confirmation and the underlying database permissions. A language model response is not an authorization decision.
 
@@ -145,6 +152,8 @@ AI-generated actions should remain subject to explicit user confirmation and the
 | `npm run build` | Create the production frontend build |
 | `npm run preview` | Preview the production build locally |
 | `npm run api` | Start the standalone Express API |
+| `npm run lint` | Check the code with ESLint |
+| `npm run verify` | Lint, all tests and the build, as CI does |
 | `npm test` | Run the complete Node test suite |
 | `npm run test:security` | Run API authentication and CORS regression tests |
 | `npm run security:audit` | Audit production npm dependencies for high/critical vulnerabilities |
@@ -162,9 +171,7 @@ Configure browser-safe `VITE_*` variables and server-only values separately in t
 ```text
 api/                  Vercel API entry point
 docs/                 Feature and operational documentation
-prisma/               Prisma schema reference
 public/               Static assets and service worker
-scripts/              Database and maintenance scripts
 server/               Express app, middleware, routes, and services
 src/                  React application, APIs, components, pages, and utilities
 supabase/functions/   Supabase Edge Functions

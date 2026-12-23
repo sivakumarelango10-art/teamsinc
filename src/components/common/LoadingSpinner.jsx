@@ -1,7 +1,7 @@
 import React from 'react';
 import { Loader2 } from 'lucide-react';
 
-export const LoadingSpinner = ({ text = 'Loading...', size = 'default' }) => {
+const LoadingSpinner = ({ text = 'Loading...', size = 'default' }) => {
   const sizeClasses = {
     small: 'w-4 h-4',
     default: 'w-7 h-7',

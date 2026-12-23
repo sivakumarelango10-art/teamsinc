@@ -1,206 +1,16 @@
-import { supabase } from './supabase.js';
+import { apiRequest } from './apiRequest.js';
 
-const AI_API_BASE = typeof window !== 'undefined'
-  ? ''
-  : (typeof process !== 'undefined' && process.env?.TEAMSYNC_API_URL) || 'http://127.0.0.1:3001';
+/** API keys and request limits stay on the server, which picks a key for the person's role. */
+const callGeminiApi = async (request) => (await apiRequest('/ai/generate', { method: 'POST', body: request })).text;
 
-// ─── Gemini AI Client-Side Rate Limiter & Sequential Queue ───────────────────
-// Enforces a strict sliding window (max 14 requests / minute, max 1,000,000 tokens / minute)
-// and handles HTTP 429 / RESOURCE_EXHAUSTED with exponential backoff and jitter.
-
-export class GeminiRateLimiter {
-  constructor({ maxRequests = 14, maxTokens = 1000000, windowMs = 60000 } = {}) {
-    this.maxRequests = maxRequests; // 14 RPM
-    this.maxTokens = maxTokens;     // 1,000,000 TPM
-    this.windowMs = windowMs;
-    this.requestTimestamps = [];
-    this.tokenRecords = []; // Array of { timestamp: number, tokens: number }
-    this.queue = [];
-    this.isProcessing = false;
-    this.blockedUntil = 0; // Timestamp until which all requests must pause on 429
+/** Asks for JSON. Models sometimes wrap it in a code block. */
+const askForJson = async (request) => {
+  const text = await callGeminiApi({ ...request, responseJson: true });
+  try {
+    return JSON.parse(text.replace(/```(?:json)?/g, '').trim());
+  } catch (cause) {
+    throw new Error('The answer of the AI could not be read. Please try again.', { cause });
   }
-
-  _recordRequest() {
-    this.requestTimestamps.push(Date.now());
-  }
-
-  recordTokenUsage(tokens = 0) {
-    if (tokens > 0) {
-      this.tokenRecords.push({ timestamp: Date.now(), tokens: Number(tokens) });
-      this._cleanWindow();
-    }
-  }
-
-  _cleanWindow() {
-    const now = Date.now();
-    const cutoff = now - this.windowMs;
-    this.requestTimestamps = this.requestTimestamps.filter(t => t > cutoff);
-    this.tokenRecords = this.tokenRecords.filter(r => r.timestamp > cutoff);
-  }
-
-  getCurrentTokensInWindow() {
-    this._cleanWindow();
-    return this.tokenRecords.reduce((sum, r) => sum + r.tokens, 0);
-  }
-
-  _getWaitTimeMs(estimatedTokens = 0) {
-    const now = Date.now();
-
-    // If active backoff is in effect (from HTTP 429)
-    if (this.blockedUntil > now) {
-      return this.blockedUntil - now;
-    }
-
-    this._cleanWindow();
-
-    let waitTime = 0;
-
-    // 1. Check Requests Per Minute (RPM: 14 RPM)
-    if (this.requestTimestamps.length >= this.maxRequests) {
-      const oldestReq = this.requestTimestamps[0];
-      const reqWait = oldestReq + this.windowMs - now + 50;
-      waitTime = Math.max(waitTime, reqWait);
-    }
-
-    // 2. Check Tokens Per Minute (TPM: 1,000,000 TPM)
-    const currentTokens = this.tokenRecords.reduce((sum, r) => sum + r.tokens, 0);
-    if (currentTokens + estimatedTokens > this.maxTokens && this.tokenRecords.length > 0) {
-      let needed = (currentTokens + estimatedTokens) - this.maxTokens;
-      for (const record of this.tokenRecords) {
-        needed -= record.tokens;
-        const tokenWait = record.timestamp + this.windowMs - now + 50;
-        waitTime = Math.max(waitTime, tokenWait);
-        if (needed <= 0) break;
-      }
-    }
-
-    return Math.max(waitTime, 0);
-  }
-
-  applyBackoff(retryAfterSec = null, attempt = 1) {
-    let delayMs = 2000 * Math.pow(2, attempt - 1) + Math.random() * 1000;
-    if (retryAfterSec && !isNaN(Number(retryAfterSec))) {
-      delayMs = Math.max(Number(retryAfterSec) * 1000, delayMs);
-    }
-    delayMs = Math.min(delayMs, 30000); // 30s maximum backoff ceiling
-
-    const now = Date.now();
-    this.blockedUntil = Math.max(this.blockedUntil, now + delayMs);
-    console.warn(`[GeminiRateLimiter] HTTP 429 Rate Limit encountered. Pausing queue for ${Math.round(delayMs)}ms.`);
-    return delayMs;
-  }
-
-  enqueue(taskFn, estimatedTokens = 0) {
-    return new Promise((resolve, reject) => {
-      this.queue.push({ taskFn, estimatedTokens, resolve, reject, attempts: 0 });
-      this._processQueue();
-    });
-  }
-
-  async _processQueue() {
-    if (this.isProcessing) return;
-    this.isProcessing = true;
-
-    while (this.queue.length > 0) {
-      const nextItem = this.queue[0];
-      const waitTime = this._getWaitTimeMs(nextItem?.estimatedTokens || 0);
-      if (waitTime > 0) {
-        await new Promise(r => setTimeout(r, waitTime));
-      }
-
-      const item = this.queue.shift();
-      if (!item) continue;
-
-      this._recordRequest();
-
-      try {
-        const result = await item.taskFn();
-        item.resolve(result);
-      } catch (err) {
-        const is429 =
-          err?.status === 429 ||
-          (typeof err?.message === 'string' && (
-            err.message.includes('429') ||
-            err.message.includes('RESOURCE_EXHAUSTED') ||
-            err.message.includes('Quota exceeded') ||
-            err.message.includes('rate limit')
-          ));
-
-        if (is429 && item.attempts < 3) {
-          item.attempts += 1;
-          const backoffMs = this.applyBackoff(err?.retryAfter, item.attempts);
-          console.warn(`[GeminiRateLimiter] Retrying queued request (attempt ${item.attempts}/3) after ${Math.round(backoffMs)}ms.`);
-          // Prepend back to front of queue to retry after backoff expires
-          this.queue.unshift(item);
-        } else {
-          item.reject(err);
-        }
-      }
-    }
-
-    this.isProcessing = false;
-  }
-
-  getStatus() {
-    this._cleanWindow();
-    const now = Date.now();
-    const currentTokensInWindow = this.tokenRecords.reduce((sum, r) => sum + r.tokens, 0);
-    return {
-      currentRequestsInWindow: this.requestTimestamps.length,
-      maxRequestsPerMinute: this.maxRequests,
-      currentTokensInWindow,
-      maxTokensPerMinute: this.maxTokens,
-      queueLength: this.queue.length,
-      isProcessing: this.isProcessing,
-      isBlockedByBackoff: this.blockedUntil > now,
-      backoffRemainingMs: Math.max(0, this.blockedUntil - now),
-      nextAvailableSlotMs: this._getWaitTimeMs()
-    };
-  }
-}
-
-export const geminiRateLimiter = new GeminiRateLimiter({
-  maxRequests: 14,
-  maxTokens: 1000000,
-  windowMs: 60000
-});
-
-const _rawCallGeminiApi = async ({
-  prompt,
-  systemInstruction = '',
-  role = 'MEMBER',
-  temperature = 0.4,
-  responseJson = false
-}) => {
-  if (!supabase) throw new Error('Sign in to TeamSync to use the AI assistant.');
-  const { data, error } = await supabase.auth.getSession();
-  if (error) throw error;
-  const accessToken = data?.session?.access_token;
-  if (!accessToken) throw new Error('Your TeamSync session has expired. Please sign in again.');
-
-  // API credentials stay on the server. The authenticated profile role selects its key there.
-  const response = await fetch(AI_API_BASE + '/api/v1/ai/generate', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + accessToken },
-    body: JSON.stringify({ prompt, systemInstruction, temperature, responseJson })
-  });
-  const payload = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const requestError = new Error(payload.error || 'AI request failed (' + response.status + ').');
-    requestError.status = response.status;
-    requestError.retryAfter = response.headers.get('Retry-After');
-    throw requestError;
-  }
-  const rawText = typeof payload.text === 'string' ? payload.text : '';
-  if (!rawText) throw new Error('The AI service returned an empty response.');
-  geminiRateLimiter.recordTokenUsage(Number(payload.usageMetadata?.totalTokenCount) || Math.ceil(((prompt?.length || 0) + (systemInstruction?.length || 0) + rawText.length) / 4));
-  return rawText;
-};
-export const callGeminiApi = (params) => {
-  // Estimate tokens (~4 chars per token + 500 completion reserve) to evaluate against TPM quota
-  const promptLen = (params?.prompt?.length || 0) + (params?.systemInstruction?.length || 0);
-  const estimatedTokens = Math.max(100, Math.ceil(promptLen / 4) + 500);
-  return geminiRateLimiter.enqueue(() => _rawCallGeminiApi(params), estimatedTokens);
 };
 
 export const geminiApi = {
@@ -226,71 +36,11 @@ Return STRICT JSON format:
 
     const userPrompt = `Organization Goal / Request: ${prompt || 'Create standard high-velocity software engineering, design, and operations departments.'}`;
 
-    const raw = await callGeminiApi({
-      prompt: userPrompt,
-      systemInstruction,
-      role: 'FOUNDER',
-      temperature: 0.2,
-      responseJson: true
-    });
-
-    try {
-      return JSON.parse(raw);
-    } catch {
-      // Fallback clean extraction
-      const cleanJson = raw.replace(/```json|```/g, '').trim();
-      return JSON.parse(cleanJson);
-    }
+    return askForJson({ prompt: userPrompt, systemInstruction, temperature: 0.2 });
   },
 
   // ─── 2. AI Bug Triage & Intelligent Routing ───────────────────────────────
-  _triageCache: new Map(),
-
-  _heuristicFallback({ bugTitle = '', bugDescription = '', departments = [], severity = 'MEDIUM' }) {
-    const text = `${bugTitle} ${bugDescription}`.toLowerCase();
-    
-    let domain = 'Frontend UI';
-    if (/video|call|webrtc|audio|stream|mic|camera|screen\s?share|joining|peer/i.test(text)) {
-      domain = 'WebRTC/Realtime';
-    } else if (/auth|login|signup|password|token|session|logout|unauthorized/i.test(text)) {
-      domain = 'Authentication';
-    } else if (/database|sql|postgres|supabase|migration|table|rls|query/i.test(text)) {
-      domain = 'Database & RLS';
-    } else if (/server|deploy|vercel|build|env|docker|ci|pipeline|latency/i.test(text)) {
-      domain = 'DevOps & Infrastructure';
-    } else if (/api|endpoint|route|backend|rest|500|404|gateway/i.test(text)) {
-      domain = 'Backend API';
-    }
-
-    let matchedDept = null;
-    if (domain === 'WebRTC/Realtime' || domain === 'Frontend UI') {
-      matchedDept = departments.find(d => /frontend|ui|client|web/i.test(d.name)) || departments[0];
-    } else if (domain === 'Backend API' || domain === 'Database & RLS' || domain === 'Authentication') {
-      matchedDept = departments.find(d => /backend|api|server|data/i.test(d.name)) || departments[0];
-    } else if (domain === 'DevOps & Infrastructure') {
-      matchedDept = departments.find(d => /devops|infra|platform|cloud/i.test(d.name)) || departments[0];
-    }
-
-    if (!matchedDept && departments.length > 0) {
-      matchedDept = departments[0];
-    }
-
-    return {
-      suggestedDepartmentId: matchedDept?.id || null,
-      suggestedDepartmentName: matchedDept?.name || 'Engineering - Frontend',
-      confidenceScore: 0.88,
-      recommendedSeverity: severity || 'HIGH',
-      errorDomain: domain,
-      rootCauseSummary: `Identified issue related to ${domain}. Automatic routing determined from bug telemetry and description.`,
-      actionableSteps: [
-        `Reproduce the reported issue in local/staging environment.`,
-        `Inspect client logs and network events related to ${domain}.`,
-        `Implement unit and integration fixes and verify cross-platform resolution.`
-      ],
-      routingReason: `The reported issue matches functionality owned by the ${matchedDept?.name || 'Engineering'} department.`
-    };
-  },
-
+  /** `department` is one of the given departments, or null when none of them fits. */
   async classifyAndRouteBug({
     bugTitle,
     bugDescription,
@@ -298,11 +48,6 @@ Return STRICT JSON format:
     departments = [],
     severity = 'MEDIUM'
   }) {
-    const cacheKey = `${bugTitle}::${bugDescription}::${departments.map(d => d.id).join('-')}`;
-    if (this._triageCache.has(cacheKey)) {
-      return this._triageCache.get(cacheKey);
-    }
-
     const deptList = departments.map(d => ({ id: d.id, name: d.name, description: d.description || '' }));
 
     const systemInstruction = `You are the Automated Bug Triage & Intelligent Routing Engine for TeamSinc.
@@ -312,13 +57,10 @@ Available departments: ${JSON.stringify(deptList)}.
 Return STRICT JSON format:
 {
   "suggestedDepartmentId": "matching department id or null",
-  "suggestedDepartmentName": "Department name from the list",
-  "confidenceScore": 0.95,
+  "suggestedDepartmentName": "Department name from the list, or null when none fits",
   "recommendedSeverity": "CRITICAL" | "HIGH" | "MEDIUM" | "LOW",
-  "errorDomain": "Frontend UI" | "Backend API" | "Database & RLS" | "WebRTC/Realtime" | "DevOps & Infrastructure" | "Authentication",
   "rootCauseSummary": "1-2 sentence technical summary of likely root cause",
-  "actionableSteps": ["Step 1 for assignee", "Step 2 for assignee"],
-  "routingReason": "Why this department is best suited to fix this issue"
+  "actionableSteps": ["Step 1 for assignee", "Step 2 for assignee"]
 }`;
 
     const userPrompt = `Bug Title: ${bugTitle}
@@ -326,36 +68,10 @@ Description: ${bugDescription}
 Steps to reproduce: ${stepsToReproduce || 'None provided'}
 Initial User Severity: ${severity}`;
 
-    try {
-      const raw = await callGeminiApi({
-        prompt: userPrompt,
-        systemInstruction,
-        role: 'ADMIN',
-        temperature: 0.1,
-        responseJson: true,
-        timeoutMs: 6500
-      });
-
-      let parsed = null;
-      try {
-        parsed = JSON.parse(raw);
-      } catch {
-        const cleanJson = raw.replace(/```json|```/g, '').trim();
-        parsed = JSON.parse(cleanJson);
-      }
-
-      if (parsed) {
-        this._triageCache.set(cacheKey, parsed);
-        return parsed;
-      }
-    } catch (err) {
-      console.warn('[Gemini API] AI classification failed or timed out, executing intelligent heuristic fallback:', err.message);
-    }
-
-    // Instant fallback if API key quota exceeded, network drop, or timeout
-    const fallback = this._heuristicFallback({ bugTitle, bugDescription, departments, severity });
-    this._triageCache.set(cacheKey, fallback);
-    return fallback;
+    const triage = await askForJson({ prompt: userPrompt, systemInstruction, temperature: 0.1 });
+    const department = departments.find(({ id, name }) => id === triage.suggestedDepartmentId
+      || name.toLowerCase() === triage.suggestedDepartmentName?.toLowerCase());
+    return { ...triage, department: department || null };
   },
 
   // ─── 3. Live System Copilot (Interactive Dashboard Assistant) ─────────────
@@ -375,7 +91,7 @@ WORKSPACE CONTEXT & TELEMETRY:
   • Active Departments: ${systemSnapshot.departments?.length ? systemSnapshot.departments.map(d => d.name).join(', ') : 'None'}
   • Active Online Team: ${systemSnapshot.onlineCount ?? 0} members
   • Bug Reports: ${systemSnapshot.openBugsCount ?? 0} open (${systemSnapshot.criticalBugsCount ?? 0} critical)
-  • Daily Workforce Planner: ${systemSnapshot.todayAllocationsCount ?? 0} members scheduled today
+  • Daily Plan: ${systemSnapshot.dueTodayCount ?? 0} tasks planned for today
   • High-Priority / Urgent Queue: ${JSON.stringify(systemSnapshot.urgentTasks || [])}
 
 COMPLETE PLATFORM KNOWLEDGE:
@@ -414,7 +130,6 @@ SECURITY & PRIVILEGE BOUNDARIES:
     return callGeminiApi({
       prompt: promptWithHistory,
       systemInstruction,
-      role,
       temperature: 0.3
     });
   },
@@ -437,69 +152,7 @@ ${JSON.stringify(systemSnapshot, null, 2)}`;
     return callGeminiApi({
       prompt: userPrompt,
       systemInstruction,
-      role,
       temperature: 0.3
     });
-  },
-
-  // ─── 5. Task Subtask & Milestone Breakdown ────────────────────────────────
-  async breakdownTaskIntoSubtasks({ title, description, departmentName = '' }) {
-    const systemInstruction = `You are a Senior Project Architect for TeamSinc.
-Break down the provided task deliverable into 3-5 concrete, actionable subtasks/milestones.
-Return STRICT JSON format:
-{
-  "subtasks": [
-    { "title": "Subtask 1 title", "estimatedHours": 3, "priority": "HIGH" | "MEDIUM" | "LOW" },
-    { "title": "Subtask 2 title", "estimatedHours": 2, "priority": "HIGH" | "MEDIUM" | "LOW" }
-  ],
-  "completionCriteria": "What defines done for this task"
-}`;
-
-    const userPrompt = `Task Title: ${title}\nDescription: ${description || 'None'}\nDepartment: ${departmentName || 'General'}`;
-
-    const raw = await callGeminiApi({
-      prompt: userPrompt,
-      systemInstruction,
-      role: 'ADMIN',
-      temperature: 0.2,
-      responseJson: true
-    });
-
-    try {
-      return JSON.parse(raw);
-    } catch {
-      const cleanJson = raw.replace(/```json|```/g, '').trim();
-      return JSON.parse(cleanJson);
-    }
-  },
-
-  // ─── 6. Comprehensive API Health Diagnostic ───────────────────────────────
-  async checkHealth() {
-    if (!supabase) throw new Error('Sign in to check AI service health.');
-    const { data, error } = await supabase.auth.getSession();
-    if (error) throw error;
-    const accessToken = data?.session?.access_token;
-    if (!accessToken) throw new Error('Your TeamSync session has expired. Please sign in again.');
-    const response = await fetch(AI_API_BASE + '/api/v1/ai/health', {
-      headers: { Authorization: 'Bearer ' + accessToken }
-    });
-    const payload = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(payload.error || 'Unable to check AI service health.');
-    const keys = Object.fromEntries(Object.entries(payload.configuredRoles || {}).map(([role, configured]) => [
-      role, { configured: Boolean(configured), status: configured ? 'AVAILABLE' : 'MISSING' }
-    ]));
-    return {
-      timestamp: new Date().toISOString(),
-      keys,
-      models: {},
-      overall: Object.values(keys).some((entry) => entry.configured) ? 'HEALTHY' : 'DEGRADED',
-      rateLimiter: geminiRateLimiter.getStatus()
-    };
-  },
-  // ─── 7. Rate Limiter Telemetry ────────────────────────────────────────────
-  getRateLimiterStatus() {
-    return geminiRateLimiter.getStatus();
   }
 };
-
-export default geminiApi;

@@ -1,9 +1,6 @@
 // TeamSync — Production Service Worker
 // Handles: Web Push events, notification clicks, call cancellation cleanup, foreground coordination
 
-const CACHE_VERSION = 'v1';
-const APP_URL = self.registration.scope;
-
 // ─── Install & Activate ────────────────────────────────────────────────────────
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -16,52 +13,15 @@ self.addEventListener('activate', (event) => {
 // ─── Foreground page coordination ─────────────────────────────────────────────
 // The open page posts messages to the SW to let it know what's visible.
 // We store state so the SW can decide whether to show a notification.
-let foregroundState = {
-  isChatVisible: false,
-  activeCallIds: new Set()
-};
+let isChatVisible = false;
 
 self.addEventListener('message', (event) => {
-  if (!event.data) return;
-
-  const { type, payload } = event.data;
-
-  if (type === 'SET_FOREGROUND_STATE') {
-    foregroundState.isChatVisible = Boolean(payload?.isChatVisible);
-  }
-
-  if (type === 'CALL_ANSWERED') {
-    // Page told us user answered a call — close the ringing push notification
-    const callId = payload?.callId;
-    if (callId) {
-      self.registration.getNotifications({ tag: `call-${callId}` }).then((notes) => {
-        notes.forEach((n) => n.close());
-      });
-    }
-  }
-
-  if (type === 'CALL_CANCELLED') {
-    const callId = payload?.callId;
-    if (callId) {
-      self.registration.getNotifications({ tag: `call-${callId}` }).then((notes) => {
-        notes.forEach((n) => n.close());
-      });
-      // Also close missed-call if it somehow opened first
-      self.registration.getNotifications({ tag: `missed-${callId}` }).then((notes) => {
-        notes.forEach((n) => n.close());
-      });
-    }
-  }
-
-  // Ping back to identify this SW is active
-  if (type === 'PING') {
-    event.source?.postMessage({ type: 'PONG' });
-  }
+  if (event.data?.type === 'SET_FOREGROUND_STATE') isChatVisible = Boolean(event.data.payload?.isChatVisible);
 });
 
 // ─── Push Event ────────────────────────────────────────────────────────────────
 self.addEventListener('push', (event) => {
-  let data = {};
+  let data;
   try {
     data = event.data ? event.data.json() : {};
   } catch {
@@ -82,7 +42,7 @@ async function handlePushEvent(notifType, data) {
 
   const hasVisibleChatWindow = windowClients.some((c) => {
     // If window is focused AND we know chat is visible, skip push
-    return c.focused && foregroundState.isChatVisible && notifType === 'chat_message';
+    return c.focused && isChatVisible && notifType === 'chat_message';
   });
 
   // Always show call notifications regardless of focus (user needs to act)
@@ -114,6 +74,11 @@ async function handlePushEvent(notifType, data) {
 
 // ─── Notification Builders ────────────────────────────────────────────────────
 
+function getRoomUrl(roomId) {
+  if (roomId.startsWith('group_')) return `/chat?group=${roomId.slice(6)}`;
+  return roomId === 'leadership' ? '/chat?channel=leadership' : '/chat';
+}
+
 async function showChatNotification(data) {
   const {
     senderName = 'Team Member',
@@ -124,8 +89,8 @@ async function showChatNotification(data) {
 
   const options = {
     body: preview,
-    icon: '/logo.jpg',
-    badge: '/logo.jpg',
+    icon: '/logo.png',
+    badge: '/logo.png',
     // Use messageId tag to prevent duplicate notifications for same message
     tag: `chat-${messageId || 'latest'}`,
     renotify: Boolean(messageId), // Ring again if it's a genuinely new message
@@ -133,9 +98,7 @@ async function showChatNotification(data) {
     vibrate: [200, 100, 200],
     data: {
       type: 'chat_message',
-      url: '/chat',
-      messageId,
-      roomId
+      url: getRoomUrl(roomId)
     },
     actions: [
       { action: 'open', title: 'Open Chat' },
@@ -157,8 +120,8 @@ async function showCallNotification(data) {
 
   const options = {
     body: `${callerName} is calling you`,
-    icon: '/logo.jpg',
-    badge: '/logo.jpg',
+    icon: '/logo.png',
+    badge: '/logo.png',
     tag: `call-${callId}`,
     renotify: true,
     requireInteraction: true, // Stay visible until user acts
@@ -186,8 +149,8 @@ async function showMissedCallNotification(data) {
 
   const options = {
     body: `${callerName} called you`,
-    icon: '/logo.jpg',
-    badge: '/logo.jpg',
+    icon: '/logo.png',
+    badge: '/logo.png',
     tag: `missed-${callId}`,
     renotify: false, // Don't re-ring for same missed call
     silent: true,
@@ -204,8 +167,8 @@ async function showMissedCallNotification(data) {
 async function showGenericNotification(data) {
   return self.registration.showNotification(data.title || 'TeamSync', {
     body: data.body || 'You have a new update',
-    icon: '/logo.jpg',
-    badge: '/logo.jpg',
+    icon: '/logo.png',
+    badge: '/logo.png',
     tag: data.tag || 'teamsync-general',
     data: { type: 'generic', url: data.url || '/chat' }
   });
@@ -224,8 +187,8 @@ self.addEventListener('notificationclick', (event) => {
     return;
   }
 
-  // Determine target URL
-  let targetUrl = data.url || '/chat';
+  const isCall = data.type === 'incoming_call';
+  const targetUrl = isCall ? `/chat?call=${data.callId}` : data.url || '/chat';
 
   event.waitUntil(
     (async () => {
@@ -235,16 +198,11 @@ self.addEventListener('notificationclick', (event) => {
         includeUncontrolled: true
       });
 
-      // If any window matches our app origin, focus it and navigate
-      for (const client of windowClients) {
-        const clientUrl = new URL(client.url);
-        const targetUrlObj = new URL(targetUrl, APP_URL);
-
-        if (clientUrl.origin === targetUrlObj.origin) {
-          // Navigate to the right route and focus
-          await client.navigate(targetUrl);
-          return client.focus();
-        }
+      // An open window stays as it is, because reloading it would drop a call in progress.
+      const client = windowClients.find((c) => new URL(c.url).origin === self.location.origin);
+      if (client) {
+        client.postMessage({ type: 'NOTIFICATION_CLICK', url: targetUrl, callId: isCall ? data.callId : null });
+        return client.focus();
       }
 
       // No window found — open a new one
@@ -253,12 +211,4 @@ self.addEventListener('notificationclick', (event) => {
       }
     })()
   );
-});
-
-// ─── Notification Close ────────────────────────────────────────────────────────
-self.addEventListener('notificationclose', (event) => {
-  const data = event.notification.data || {};
-  // Analytics hook (non-blocking, fire-and-forget)
-  // Could post to backend to track dismissed notifications
-  // For now, just suppress stale call notifications tracking
 });

@@ -12,10 +12,9 @@ import {
   Building2,
   Bug,
   MessageSquare,
-  ArrowRight,
-  ChevronRight
+  ArrowRight
 } from 'lucide-react';
-import { format, parseISO, isPast } from 'date-fns';
+import { format, parseISO } from 'date-fns';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
@@ -26,22 +25,21 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import TaskForm from '../../components/tasks/TaskForm';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import { TaskStatusBadge, TaskPriorityBadge } from '../../components/tasks/TaskStatusBadge';
+import { showError } from '../../utils/notices';
+import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
 
-export const AdminDashboard = () => {
-  const { user } = useAuth();
+const AdminDashboard = () => {
+  const { profile } = useAuth();
   const navigate = useNavigate();
 
   const [loading, setLoading] = useState(true);
   const [tasks, setTasks] = useState([]);
   const [departments, setDepartments] = useState([]);
-  const [users, setUsers] = useState([]);
   const [members, setMembers] = useState([]);
-  const [memberships, setMemberships] = useState({});
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalInitialData, setTaskModalInitialData] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
 
-  const todayStr = format(new Date(), 'yyyy-MM-dd');
 
   const loadData = useCallback(async (isSilent = false) => {
     try {
@@ -49,18 +47,14 @@ export const AdminDashboard = () => {
       const [allTasks, allDepts, allUsers] = await Promise.all([
         tasksApi.getTasks(),
         departmentsApi.getDepartments(),
-        usersApi.getUsers()
+        usersApi.getUsers(isSilent)
       ]);
-
-      const memberMap = await departmentsApi.getAllDepartmentMemberships(allUsers).catch(() => ({}));
 
       setTasks(allTasks);
       setDepartments(allDepts);
-      setUsers(allUsers);
       setMembers(allUsers.filter(u => u.role === 'MEMBER' && u.is_active));
-      setMemberships(memberMap || {});
     } catch (err) {
-      console.error('Failed to load admin dashboard:', err);
+      showError(err, 'The dashboard could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
@@ -72,16 +66,12 @@ export const AdminDashboard = () => {
 
   // Real-time synchronization across tasks, schedules, members, and departments
   useRealtime(
-    ['tasks', 'daily_assignments', 'daily_plans', 'profiles', 'departments'],
-    () => loadData(true),
-    { channelPrefix: 'admin_dash', broadcastChannel: 'teamsync_bc_admin' }
+    ['tasks', 'profiles', 'departments', 'department_members'],
+    () => loadData(true)
   );
 
-  const myCreatedTasks = tasks.filter(t => t.assigned_by === user?.id);
-  const totalAssignedTasks = tasks.length;
-  const completedTasks = tasks.filter(t => t.status === 'COMPLETED').length;
-  const pendingTasks = tasks.filter(t => t.status === 'TODO').length;
-  const inProgressTasks = tasks.filter(t => t.status === 'IN_PROGRESS').length;
+  const myCreatedTasks = tasks.filter(t => t.assigned_by === profile.id);
+  const summary = summarizeTasks(tasks);
 
   const handleCreateTask = async (taskData) => {
     await tasksApi.createTask(taskData);
@@ -141,25 +131,25 @@ export const AdminDashboard = () => {
         />
         <StatCard
           title="Total Assigned Tasks"
-          value={totalAssignedTasks}
+          value={summary.total}
           subtitle="Across active team"
           icon={CheckSquare}
         />
         <StatCard
           title="In Progress"
-          value={inProgressTasks}
+          value={summary.started}
           subtitle="Being worked on now"
           icon={Clock}
         />
         <StatCard
           title="Completed"
-          value={completedTasks}
+          value={summary.completed}
           subtitle="Successfully closed"
           icon={CheckCircle2}
         />
         <StatCard
           title="Pending (Todo)"
-          value={pendingTasks}
+          value={summary.todo}
           subtitle="Queued up"
           icon={CircleDot}
         />
@@ -168,9 +158,9 @@ export const AdminDashboard = () => {
       {/* Quick Launch Hub */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
         {[
-          { label: 'Assign New Task', desc: 'Create operational work', icon: PlusCircle, path: '/admin/assign-task', color: 'text-white' },
+          { label: 'Assign New Task', desc: 'Create operational work', icon: PlusCircle, path: '/admin/tasks/new', color: 'text-white' },
           { label: 'Daily Planning', desc: 'Workforce allocation', icon: Calendar, path: '/admin/daily-planning', color: 'text-emerald-400' },
-          { label: 'All Tasks Board', desc: `${totalAssignedTasks} total deliverables`, icon: CheckSquare, path: '/admin/tasks', color: 'text-blue-400' },
+          { label: 'All Tasks Board', desc: `${summary.total} total deliverables`, icon: CheckSquare, path: '/admin/tasks', color: 'text-blue-400' },
           { label: 'Bug Reports Hub', desc: 'Triage reported issues', icon: Bug, path: '/admin/bugs', color: 'text-red-400' },
           { label: 'Team Chat', desc: 'Real-time discussions', icon: MessageSquare, path: '/chat', color: 'text-purple-400' }
         ].map(item => {
@@ -212,7 +202,7 @@ export const AdminDashboard = () => {
             onClick={() => navigate('/admin/tasks')}
             className="text-xs text-neutral-400 hover:text-white flex items-center gap-1 font-semibold transition cursor-pointer"
           >
-            <span>View All Tasks ({totalAssignedTasks})</span>
+            <span>View All Tasks ({summary.total})</span>
             <ArrowUpRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -226,7 +216,7 @@ export const AdminDashboard = () => {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {tasks.slice(0, 6).map((t) => {
-              const isOverdue = Boolean(t.deadline && t.status !== 'COMPLETED' && isPast(parseISO(t.deadline)));
+              const isOverdue = isOverdueTask(t);
               return (
                 <div
                   key={t.id}
@@ -278,16 +268,12 @@ export const AdminDashboard = () => {
         onSubmit={handleCreateTask}
         members={members}
         departments={departments}
-        currentUserId={user?.id}
+        currentUserId={profile.id}
         initialData={taskModalInitialData}
       />
 
       {/* Task Details Modal */}
-      <TaskDetailsModal
-        task={selectedTask}
-        isOpen={Boolean(selectedTask)}
-        onClose={() => setSelectedTask(null)}
-      />
+      {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>
   );
 };

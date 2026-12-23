@@ -1,6 +1,6 @@
 import React from 'react';
 
-export const BrandLogo = ({ size = 'default', showText = true, className = '' }) => {
+const BrandLogo = ({ size = 'default', showText = true, className = '' }) => {
   const sizeMap = {
     small: 'w-7 h-7',
     default: 'w-8 h-8',

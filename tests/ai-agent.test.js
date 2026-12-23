@@ -1,17 +1,14 @@
-import { describe, it, beforeEach } from 'node:test';
+import { afterEach, beforeEach, describe, it, mock } from 'node:test';
 import assert from 'node:assert';
+import { bugsApi } from '../src/api/bugsApi.js';
+import { tasksApi } from '../src/api/tasksApi.js';
 import {
   isConfirmationPhrase,
   isCancellationPhrase,
   resolveDepartment,
   resolveUser,
-  extractPriority,
-  inferIssueCategory,
   classifyIntentRuleBased,
-  executeAgentAction,
-  recordAgentAudit,
-  getAgentAuditLogs,
-  sanitizeAuditDetails
+  executeAgentAction
 } from '../src/utils/aiAgentEngine.js';
 
 describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
@@ -252,6 +249,13 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
   });
 
   describe('8. Controlled Action Execution & Verification', () => {
+    beforeEach(() => {
+      mock.method(tasksApi, 'createTask', async (task) => ({ ...task, id: 'task-from-database' }));
+      mock.method(bugsApi, 'reportBug', async (bug) => ({ ...bug, id: 'bug-from-database' }));
+      mock.method(bugsApi, 'updateBug', async (id, updates) => ({ id, ...updates }));
+    });
+    afterEach(() => mock.restoreAll());
+
     it('Executes CREATE_TASK and returns verified record ID', async () => {
       const action = {
         type: 'CREATE_TASK',
@@ -271,11 +275,28 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
 
       assert.strictEqual(result.success, true);
       assert.strictEqual(result.actionType, 'CREATE_TASK');
-      assert.ok(result.recordId, 'Must return real generated task ID');
+      assert.strictEqual(result.recordId, 'task-from-database');
       assert.ok(result.message.includes('successfully created'));
+      const [task] = tasksApi.createTask.mock.calls[0].arguments;
+      assert.strictEqual(task.assigned_to, 'usr-3');
+      assert.strictEqual(task.assigned_by, 'usr-1');
     });
 
-    it('Executes CREATE_BUG / SEND_ISSUE and records audit log', async () => {
+    it('Asks for a person instead of sending a task nobody is assigned to', async () => {
+      const action = { type: 'CREATE_TASK', data: { title: 'No owner' } };
+      await assert.rejects(executeAgentAction({ action, currentUser: { id: 'usr-1' }, role: 'FOUNDER' }), /Choose who should do this task/);
+      assert.strictEqual(tasksApi.createTask.mock.callCount(), 0);
+    });
+
+    it('Says so when the bug report was saved but could not be assigned', async () => {
+      bugsApi.updateBug.mock.mockImplementation(async () => { throw new Error('No permission'); });
+      const action = { type: 'CREATE_BUG', data: { title: 'Broken', assigned_to: 'usr-3' } };
+      const result = await executeAgentAction({ action, currentUser: { id: 'usr-1' }, role: 'FOUNDER' });
+      assert.strictEqual(result.recordId, 'bug-from-database');
+      assert.match(result.message, /could not be assigned: No permission/);
+    });
+
+    it('Executes CREATE_BUG / SEND_ISSUE', async () => {
       const action = {
         type: 'SEND_ISSUE',
         data: {
@@ -284,7 +305,8 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
           severity: 'HIGH',
           department_id: 'dept-1',
           assigned_to: 'usr-3'
-        }
+        },
+        preview: { departmentName: 'Frontend' }
       };
 
       const currentUser = { id: 'usr-1', full_name: 'Sivakumar Elango', email: 'sivakumarelango10@gmail.com' };
@@ -293,15 +315,11 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
 
       assert.strictEqual(result.success, true);
       assert.strictEqual(result.actionType, 'SEND_ISSUE');
-      assert.ok(result.recordId, 'Must return real bug ID');
+      assert.strictEqual(result.recordId, 'bug-from-database');
+      const [report] = bugsApi.reportBug.mock.calls[0].arguments;
+      assert.strictEqual(report.reporter.id, 'usr-1');
+      assert.match(report.description, /Suggested department: Frontend/);
 
-      // Verify audit log entry
-      const logs = getAgentAuditLogs();
-      const lastLog = logs[0];
-      assert.strictEqual(lastLog.actor_user_id, 'usr-1');
-      assert.strictEqual(lastLog.agent_action, 'SEND_ISSUE');
-      assert.strictEqual(lastLog.target_id, result.recordId);
-      assert.strictEqual(lastLog.success, true);
     });
 
         it('Fails cleanly when invalid action specification is given', async () => {
@@ -375,6 +393,7 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
         type: 'CREATE_TASK',
         data: {
           title: 'Idempotency Test Task',
+          assigned_to: 'usr-3',
           priority: 'LOW'
         }
       };
@@ -478,29 +497,6 @@ describe('TeamSync Action-Oriented AI Workplace Agent Engine Tests', () => {
 
       assert.strictEqual(res.intent, 'MODIFY_PENDING');
       assert.strictEqual(res.newPriority, 'HIGH');
-    });
-
-    it('Recursively sanitizes sensitive credentials and keys from audit logs', () => {
-      const dirtyDetails = {
-        taskId: '123',
-        auth: {
-          token: 'eyJhGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...',
-          password: 'SecretPassword123!',
-          apiKey: 'AIzaSyFakeKey123456789'
-        },
-        meta: {
-          nested: {
-            service_key: 'sbp_live_secret_key_999'
-          }
-        }
-      };
-
-      const sanitized = sanitizeAuditDetails(dirtyDetails);
-      assert.strictEqual(sanitized.taskId, '123');
-      assert.strictEqual(sanitized.auth.token, '[REDACTED_SECRET]');
-      assert.strictEqual(sanitized.auth.password, '[REDACTED_SECRET]');
-      assert.strictEqual(sanitized.auth.apiKey, '[REDACTED_SECRET]');
-      assert.strictEqual(sanitized.meta.nested.service_key, '[REDACTED_SECRET]');
     });
   });
 });

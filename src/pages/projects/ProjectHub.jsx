@@ -6,7 +6,7 @@ import {
   Target, Trash2, UserPlus, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import { projectsApi } from '../../api/projectsApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
@@ -21,9 +21,10 @@ import {
   Badge, EmptyState, formatDate, inputClass, MILESTONE_STATUSES, Modal, Options, panelClass, primaryButton,
   PRIORITIES, ProgressBar, PROJECT_STATUSES, quietButton, selectClass, StatCard
 } from '../../components/projects/ui';
-import { buildPortfolio, isOpenTask, isOverdueTask, isPastDue, selectProjects, summarizeTasks, toCsv, toDayString } from '../../utils/projectMetrics';
+import { downloadCsv } from '../../utils/downloadCsv';
+import { buildPortfolio, isOpenTask, isOverdueTask, isPastDue, selectProjects, summarizeTasks, toDayString } from '../../utils/projectMetrics';
+import PersonLink from '../../components/common/PersonLink';
 
-const BROADCAST = 'teamsync_bc_projects';
 const TABS = [
   ['overview', 'Overview', LayoutGrid], ['tasks', 'Tasks', ListChecks], ['timeline', 'Timeline', CalendarRange],
   ['milestones', 'Milestones', Flag], ['members', 'Team', Users]
@@ -31,16 +32,6 @@ const TABS = [
 const DEFAULT_FILTERS = { search: '', status: 'ALL', priority: 'ALL', health: 'ALL', mine: false, sort: 'newest' };
 const HEALTH_TONES = { ON_TRACK: 'active', AT_RISK: 'warning', OFF_TRACK: 'danger', CLOSED: 'done' };
 const EMPTY_DETAILS = { projectId: null, tasks: [], members: [], milestones: [] };
-
-function downloadCsv(filename, headers, rows) {
-  // The byte order mark makes Excel read accented names correctly.
-  const url = URL.createObjectURL(new Blob(['\uFEFF' + toCsv(headers, rows)], { type: 'text/csv;charset=utf-8' }));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
 
 const ProjectCard = React.memo(function ProjectCard({ project, onOpen }) {
   const { summary, health } = project;
@@ -135,9 +126,9 @@ export default function ProjectHub() {
 
   // Each table refreshes only what depends on it.
   const refreshDetails = () => loadDetails(selectedProjectId).catch(report);
-  useRealtime('projects', () => loadProjects().catch(report), { channelPrefix: 'project_hub', broadcastChannel: BROADCAST });
-  useRealtime('tasks', () => { loadSummaries().catch(report); refreshDetails(); }, { channelPrefix: 'project_hub', debounceMs: 400 });
-  useRealtime(['project_members', 'project_milestones'], refreshDetails, { channelPrefix: 'project_hub', enabled: Boolean(selectedProjectId) });
+  useRealtime('projects', () => loadProjects().catch(report));
+  useRealtime('tasks', () => { loadSummaries().catch(report); refreshDetails(); }, { debounceMs: 400 });
+  useRealtime(['project_members', 'project_milestones'], refreshDetails, { enabled: Boolean(selectedProjectId) });
 
   const portfolio = useMemo(() => buildPortfolio(projects, taskSummaries), [projects, taskSummaries]);
   const visibleProjects = useMemo(
@@ -190,7 +181,6 @@ export default function ProjectHub() {
       setDialog(null);
       setNotice(message);
       await reload().catch(report);
-      broadcastRealtimeEvent(BROADCAST, { action: 'PROJECT_CHANGED' });
       return result;
     } finally {
       setSaving(false);
@@ -446,11 +436,11 @@ export default function ProjectHub() {
               {activeTab === 'members' && (
                 <section className={panelClass}>
                   <ul className="divide-y divide-neutral-800/80">
-                    <li className="flex items-center gap-3 p-4"><Avatar src={activeProject.owner?.avatar_url} name={activeProject.owner?.full_name || 'Owner'} rounded="rounded-full" /><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-white">{activeProject.owner?.full_name || 'Project owner'}</p><p className="truncate text-[11px] text-neutral-500">{activeProject.owner?.email}</p></div><Badge value="ACTIVE" label="Owner" /></li>
+                    <li className="flex items-center gap-3 p-4"><Avatar src={activeProject.owner?.avatar_url} name={activeProject.owner?.full_name || 'Owner'} rounded="rounded-full" /><div className="min-w-0 flex-1"><PersonLink person={activeProject.owner} className="block truncate text-xs font-semibold text-white">{activeProject.owner?.full_name || 'Project owner'}</PersonLink><p className="truncate text-[11px] text-neutral-500">{activeProject.owner?.email}</p></div><Badge value="ACTIVE" label="Owner" /></li>
                     {members.filter((m) => m.user_id !== activeProject.owner_id).map((m) => (
                       <li key={m.id} className="flex items-center gap-3 p-4">
                         <Avatar src={m.profile?.avatar_url} name={m.profile?.full_name || 'User'} rounded="rounded-full" />
-                        <div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold text-white">{m.profile?.full_name || 'Team member'}</p><p className="truncate text-[11px] text-neutral-500">{m.profile?.email}</p></div>
+                        <div className="min-w-0 flex-1"><PersonLink person={m.profile} className="block truncate text-xs font-semibold text-white">{m.profile?.full_name || 'Team member'}</PersonLink><p className="truncate text-[11px] text-neutral-500">{m.profile?.email}</p></div>
                         {canManage ? (
                           <>
                             <select aria-label={'Project role for ' + (m.profile?.full_name || 'member')} disabled={saving} className="rounded-lg border border-neutral-800 bg-black px-2 py-1.5 text-[11px] text-neutral-200" value={m.member_role} onChange={(e) => act(() => projectsApi.updateProjectMemberRole(m.id, e.target.value), 'Project role updated.', reloadDetails)}><option value="CONTRIBUTOR">Contributor</option><option value="MANAGER">Manager</option></select>

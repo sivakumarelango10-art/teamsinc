@@ -1,23 +1,12 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useDialog } from '../../hooks/useDialog';
 import {
   FileText,
   X,
   Send,
   Loader2,
-  Bot,
-  User,
   Zap,
-  CheckCircle2,
-  AlertTriangle,
   RotateCcw,
-  Maximize2,
-  Minimize2,
-  BarChart3,
-  Calendar,
-  Building2,
-  Bug,
-  Award,
-  Shield,
   HelpCircle,
   Copy,
   Check
@@ -27,9 +16,8 @@ import { useAuth } from '../../hooks/useAuth';
 import { usePresence } from '../../context/PresenceContext';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { planningApi } from '../../api/planningApi';
 import { bugsApi } from '../../api/bugsApi';
-import { format, isPast, parseISO } from 'date-fns';
+import { isInDayPlan, summarizeTasks, toDayString } from '../../utils/projectMetrics';
 import { usersApi } from '../../api/usersApi';
 import MarkdownRenderer from '../common/MarkdownRenderer';
 import ActionConfirmationCard from './ActionConfirmationCard';
@@ -43,8 +31,8 @@ import {
   executeAgentAction
 } from '../../utils/aiAgentEngine';
 
-export const AICopilotDrawer = ({ isOpen, onClose }) => {
-  const { user, profile, role, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
+const AICopilotDrawer = ({ isOpen, onClose }) => {
+  const { profile, role, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
   const { onlineCount } = usePresence();
 
   const [shouldRender, setShouldRender] = useState(isOpen);
@@ -98,18 +86,7 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
     };
   }, [isOpen]);
 
-  // Handle ESC key to smoothly close Copilot
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  const dialogRef = useDialog(isOpen && shouldRender, onClose);
 
   // Lock background scroll while Copilot is open
   useEffect(() => {
@@ -142,17 +119,13 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
   // Fetch real-time system snapshot to feed into AI
   const getSystemSnapshot = async () => {
     try {
-      const todayStr = format(new Date(), 'yyyy-MM-dd');
-      const [tasks, departments, planData, bugs] = await Promise.all([
+      const [tasks, departments, bugs] = await Promise.all([
         tasksApi.getTasks().catch(() => []),
         departmentsApi.getDepartments().catch(() => []),
-        planningApi.getDailyAllocations(todayStr).catch(() => ({ assignments: [] })),
         bugsApi.getBugs().catch(() => [])
       ]);
 
-      const overdueTasks = tasks.filter(
-        t => t.status !== 'COMPLETED' && t.deadline && isPast(parseISO(t.deadline))
-      );
+      const summary = summarizeTasks(tasks);
 
       const urgentTasks = tasks
         .filter(t => t.priority === 'URGENT' || t.priority === 'HIGH')
@@ -160,16 +133,16 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
         .map(t => ({ title: t.title, priority: t.priority, status: t.status, assignee: t.assignee?.full_name }));
 
       return {
-        totalTasks: tasks.length,
-        completedTasks: tasks.filter(t => t.status === 'COMPLETED').length,
-        inProgressTasks: tasks.filter(t => t.status === 'IN_PROGRESS').length,
-        todoTasks: tasks.filter(t => t.status === 'TODO').length,
-        overdueTasks: overdueTasks.length,
+        totalTasks: summary.total,
+        completedTasks: summary.completed,
+        inProgressTasks: summary.started,
+        todoTasks: summary.todo,
+        overdueTasks: summary.overdue,
         departments: departments.map(d => ({ id: d.id, name: d.name })),
         onlineCount,
         openBugsCount: bugs.filter(b => b.status === 'OPEN' || b.status === 'IN_PROGRESS').length,
         criticalBugsCount: bugs.filter(b => b.severity === 'CRITICAL' && b.status !== 'RESOLVED').length,
-        todayAllocationsCount: planData.assignments?.length || 0,
+        dueTodayCount: tasks.filter(t => isInDayPlan(t, toDayString(new Date()))).length,
         urgentTasks
       };
     } catch {
@@ -191,7 +164,7 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
     try {
       const result = await executeAgentAction({
         action: act,
-        currentUser: profile || user,
+        currentUser: profile,
         role: role || 'MEMBER'
       });
 
@@ -777,6 +750,8 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
       className={`fixed inset-0 z-50 flex justify-end transition-opacity duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
         isSlideActive ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
+      ref={dialogRef}
+      tabIndex={-1}
       role="dialog"
       aria-modal="true"
       aria-label="TeamSinc AI Copilot"
@@ -806,7 +781,7 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
         >
           <div className="flex items-center gap-2.5">
             <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-lg shrink-0 border border-neutral-750 bg-black p-0.5 group">
-              <span className="absolute -inset-0.5 rounded-xl bg-gradient-to-tr from-purple-500 to-cyan-400 opacity-60 blur-xs animate-pulse -z-10" />
+              <span className="absolute -inset-0.5 rounded-xl bg-gradient-to-tr from-purple-500 to-cyan-400 opacity-60 blur-sm animate-pulse -z-10" />
               <img src="/ai-logo.png" alt="TeamSinc AI" className="w-full h-full object-cover rounded-lg" />
             </div>
             <div>
@@ -850,7 +825,7 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
           }`}
         >
           <span className="text-[11px] text-neutral-300 flex items-center gap-1.5 font-medium">
-            <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0 animate-bounce-sm" />
+            <Zap className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span>Instant Workspace Intelligence</span>
           </span>
           <button
@@ -881,7 +856,7 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
               className={`flex gap-2.5 ${m.sender === 'user' ? 'justify-end' : 'justify-start'}`}
             >
               {m.sender === 'copilot' && (
-                <div className="w-6 h-6 rounded-full overflow-hidden shrink-0 border border-neutral-750 mt-0.5 shadow-xs">
+                <div className="w-6 h-6 rounded-full overflow-hidden shrink-0 border border-neutral-750 mt-0.5 shadow-sm">
                   <img src="/ai-logo.png" alt="AI" className="w-full h-full object-cover" />
                 </div>
               )}
@@ -889,10 +864,10 @@ export const AICopilotDrawer = ({ isOpen, onClose }) => {
               <div
                 className={`max-w-[92%] sm:max-w-[88%] rounded-2xl px-3.5 py-2.5 text-xs relative group ${
                   m.sender === 'user'
-                    ? 'bg-neutral-900 text-white border border-neutral-750 rounded-br-xs'
+                    ? 'bg-neutral-900 text-white border border-neutral-750 rounded-br-sm'
                     : m.isError
-                    ? 'bg-red-950/40 border border-red-800 text-red-200 rounded-bl-xs'
-                    : 'bg-neutral-900/70 border border-neutral-800/80 text-neutral-200 rounded-bl-xs leading-relaxed shadow-sm'
+                    ? 'bg-red-950/40 border border-red-800 text-red-200 rounded-bl-sm'
+                    : 'bg-neutral-900/70 border border-neutral-800/80 text-neutral-200 rounded-bl-sm leading-relaxed shadow-sm'
                 }`}
               >
                 {/* Markdown text & table rendering */}

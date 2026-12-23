@@ -3,7 +3,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { AlertCircle } from 'lucide-react';
 import BrandLogo from '../../components/common/BrandLogo';
 
-export const Login = () => {
+const Login = () => {
   const [loading, setLoading] = useState(false);
   const [localError, setLocalError] = useState('');
 
@@ -47,7 +47,7 @@ export const Login = () => {
             <div className="mb-6 p-4 rounded-xl bg-neutral-900 border border-neutral-700 text-neutral-200 text-xs flex items-start gap-3">
               <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
               <div className="space-y-1">
-                <span className="font-semibold text-white block">Access Restricted</span>
+                <span className="font-semibold text-white block">You are not signed in</span>
                 <span className="text-neutral-300 leading-relaxed block">{activeError}</span>
               </div>
             </div>

@@ -2,80 +2,52 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { planningApi } from '../../api/planningApi';
-import { supabase } from '../../api/supabase';
-import { useRealtime, broadcastRealtimeEvent } from '../../hooks/useRealtime';
+import { useRealtime } from '../../hooks/useRealtime';
 import TaskCard from '../../components/tasks/TaskCard';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
 import EmptyState from '../../components/common/EmptyState';
 import { Building2, CheckSquare } from 'lucide-react';
-import { format } from 'date-fns';
+import { showError } from '../../utils/notices';
+import { summarizeTasks } from '../../utils/projectMetrics';
 
-export const MemberDashboard = () => {
-  const { user, profile } = useAuth();
+const MemberDashboard = () => {
+  const { profile } = useAuth();
 
   const [loading, setLoading] = useState(true);
   const [tasks, setTasks] = useState([]);
   const [userDepartments, setUserDepartments] = useState([]);
 
-  const memberId = profile?.id || user?.id;
-  const memberEmail = profile?.email?.toLowerCase() || user?.email?.toLowerCase();
-
   const loadMemberData = useCallback(async (isSilent = false) => {
-    if (!memberId) return;
     try {
       if (!isSilent) setLoading(true);
-      const todayStr = format(new Date(), 'yyyy-MM-dd');
-      const [userTasks, permanentDepts, todayPlan] = await Promise.all([
-        tasksApi.getTasks({ assigned_to: memberId, user_email: memberEmail }),
-        departmentsApi.getUserDepartments(memberId).catch(() => []),
-        planningApi.getDailyAllocations(todayStr).catch(() => ({ plan: null, assignments: [] }))
+      const [userTasks, departments] = await Promise.all([
+        tasksApi.getTasks({ assigned_to: profile.id }),
+        departmentsApi.getUserDepartments(profile.id)
       ]);
 
-      // Combine permanent department memberships, today's daily allocation, and task departments
-      const deptMap = new Map();
-
-      // 1. Permanent department assignments (from Founder / Admin management)
-      (permanentDepts || []).forEach(d => {
-        if (d?.id) deptMap.set(d.id, { ...d, source: 'permanent' });
+      // Departments someone belongs to, plus those that gave them a task.
+      const byId = new Map(departments.map((department) => [department.id, department]));
+      userTasks.forEach(({ department }) => {
+        if (department && !byId.has(department.id)) byId.set(department.id, { ...department, isFromTask: true });
       });
 
-      // 2. Today's daily schedule allocation (from Daily Task Allocation)
-      if (todayPlan?.assignments?.length) {
-        const todayAsgn = todayPlan.assignments.find(a =>
-          a.user_id === memberId ||
-          (a.user && a.user.email?.toLowerCase() === memberEmail)
-        );
-        if (todayAsgn?.department?.id && !deptMap.has(todayAsgn.department.id)) {
-          deptMap.set(todayAsgn.department.id, { ...todayAsgn.department, source: 'daily' });
-        }
-      }
-
-      // 3. Departments associated with active deliverables
-      (userTasks || []).forEach(t => {
-        if (t.department?.id && !deptMap.has(t.department.id)) {
-          deptMap.set(t.department.id, { ...t.department, source: 'task' });
-        }
-      });
-
-      setTasks(userTasks || []);
-      setUserDepartments(Array.from(deptMap.values()));
+      setTasks(userTasks);
+      setUserDepartments([...byId.values()]);
     } catch (err) {
-      console.error('Failed to load member workspace:', err);
+      showError(err, 'Your workspace could not be loaded.');
     } finally {
       if (!isSilent) setLoading(false);
     }
-  }, [memberId, memberEmail]);
+  }, [profile.id]);
 
   useEffect(() => {
     loadMemberData(false);
   }, [loadMemberData]);
 
-  // Real-time synchronization: Instant updates on tasks, department memberships, and daily plans
+  // Real-time synchronization: Instant updates on tasks and department memberships
   useRealtime(
-    ['tasks', 'daily_assignments', 'department_members', 'departments'],
-    () => loadMemberData(true),
-    { channelPrefix: 'member_dash', broadcastChannel: 'teamsync_bc_tasks' }
+    ['tasks', 'department_members', 'departments'],
+    () => loadMemberData(true)
   );
 
   const handleStatusChange = async (taskId, newStatus) => {
@@ -86,12 +58,11 @@ export const MemberDashboard = () => {
 
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      broadcastRealtimeEvent('teamsync_bc_tasks', { taskId, newStatus });
       loadMemberData(true);
     } catch (err) {
       // Revert optimistic update on network/permission error
       setTasks(prevTasks);
-      alert(err.message || 'Failed to update task status');
+      showError(err, 'The status could not be changed.');
     }
   };
 
@@ -99,9 +70,7 @@ export const MemberDashboard = () => {
     return <LoadingSpinner text="Synchronizing your workspace..." size="large" />;
   }
 
-  const completedCount = tasks.filter(t => t.status === 'COMPLETED').length;
-  const inProgressCount = tasks.filter(t => t.status === 'IN_PROGRESS').length;
-  const pendingCount = tasks.filter(t => t.status === 'TODO').length;
+  const summary = summarizeTasks(tasks);
 
   return (
     <div className="space-y-8">
@@ -146,15 +115,15 @@ export const MemberDashboard = () => {
           {/* Quick Metrics */}
           <div className="flex items-center gap-3">
             <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 text-center min-w-[80px]">
-              <div className="text-xl font-extrabold text-white">{inProgressCount}</div>
+              <div className="text-xl font-extrabold text-white">{summary.started}</div>
               <div className="text-[10px] text-neutral-400 uppercase font-semibold">Active</div>
             </div>
             <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 text-center min-w-[80px]">
-              <div className="text-xl font-extrabold text-white">{completedCount}</div>
+              <div className="text-xl font-extrabold text-white">{summary.completed}</div>
               <div className="text-[10px] text-neutral-400 uppercase font-semibold">Done</div>
             </div>
             <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 text-center min-w-[80px]">
-              <div className="text-xl font-extrabold text-neutral-400">{pendingCount}</div>
+              <div className="text-xl font-extrabold text-neutral-400">{summary.todo}</div>
               <div className="text-[10px] text-neutral-500 uppercase font-semibold">Todo</div>
             </div>
           </div>
@@ -205,7 +174,7 @@ export const MemberDashboard = () => {
                         <span>{dept.name}</span>
                       </div>
                       <span className="text-[10px] px-2 py-0.5 rounded-md bg-purple-950/60 text-purple-300 border border-purple-800 font-bold">
-                        {dept.source === 'daily' ? "Today's Schedule" : dept.source === 'task' ? "Task Assignment" : "Active Member"}
+                        {dept.isFromTask ? 'From a task' : 'Member'}
                       </span>
                     </div>
                     <p className="text-xs text-neutral-400 leading-relaxed">

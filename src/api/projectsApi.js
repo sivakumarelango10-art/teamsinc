@@ -1,383 +1,132 @@
 import { supabase } from './supabase.js';
-import { shiftDay, TASK_STATUSES, toDayString } from '../utils/projectMetrics.js';
+import { deleteRow } from './deleteRow.js';
+import { planProjectCopy, TASK_STATUSES } from '../utils/projectMetrics.js';
 
-const STORAGE = {
-  PROJECTS: 'teamsync_projects',
-  MEMBERS: 'teamsync_project_members',
-  MILESTONES: 'teamsync_project_milestones',
-  TASKS: 'teamsync_project_tasks'
-};
-
-const memoryStore = new Map();
-
-function readLocal(key) {
-  try {
-    const raw = typeof localStorage !== 'undefined'
-      ? localStorage.getItem(key)
-      : memoryStore.get(key);
-    return raw ? JSON.parse(raw) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeLocal(key, value) {
-  try {
-    const raw = JSON.stringify(value);
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, raw);
-    else memoryStore.set(key, raw);
-  } catch (error) {
-    console.warn('Project workspace local storage is unavailable:', error);
-  }
-}
-
-function localId(prefix) {
-  return prefix + '-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
-}
-
-const PROJECT_FIELDS = [
-  'name', 'description', 'status', 'priority',
-  'start_date', 'due_date', 'department_id'
-];
-
+const PROJECT_SELECT = '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), department:departments(id, name)';
 const TASK_SELECT = '*, assignee:profiles!tasks_assigned_to_fkey(id, full_name, email, avatar_url), department:departments(id, name)';
+const MEMBER_SELECT = 'id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url)';
+
+const PROJECT_FIELDS = ['name', 'description', 'status', 'priority', 'start_date', 'due_date', 'department_id'];
 const TASK_FIELDS = ['title', 'description', 'assigned_to', 'priority', 'status', 'deadline'];
+const MILESTONE_FIELDS = ['title', 'description', 'status', 'due_date', 'sort_order'];
+const NULL_WHEN_EMPTY = ['start_date', 'due_date', 'department_id'];
+
+/** The allowed fields of `values`. Empty dates and ids are stored as null, texts are trimmed. */
+const pick = (values, fields) => Object.fromEntries(fields.filter((field) => values[field] !== undefined).map((field) => [
+  field,
+  NULL_WHEN_EMPTY.includes(field) ? values[field] || null : typeof values[field] === 'string' ? values[field].trim() : values[field]
+]));
+
+/** The rows of a query. Failures, also those of row security, are thrown. */
+async function run(query) {
+  const { data, error } = await query;
+  if (error) throw error;
+  return data;
+}
+
+function requireName(value, what) {
+  if (value !== undefined && value.length < 2) throw new Error(`${what} must contain at least 2 characters.`);
+}
+
+function requireDateOrder({ start_date: start, due_date: due }) {
+  if (start && due && due < start) throw new Error('The due date cannot be earlier than the start date.');
+}
 
 export const projectsApi = {
-  async getProjects() {
-    if (supabase) {
-      const { data, error } = await supabase
-        .from('projects')
-        .select('*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), department:departments(id, name)')
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return data || [];
-    }
-    return readLocal(STORAGE.PROJECTS).sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  },
+  getProjects: () => run(supabase.from('projects').select(PROJECT_SELECT).order('created_at', { ascending: false })),
 
   async createProject(input) {
-    const payload = {
-      name: String(input.name || '').trim(),
-      description: String(input.description || '').trim(),
-      status: input.status || 'PLANNING',
-      priority: input.priority || 'MEDIUM',
-      start_date: input.start_date || null,
-      due_date: input.due_date || null,
-      department_id: input.department_id || null,
-      owner_id: input.owner_id
-    };
-    if (payload.name.length < 2) throw new Error('Project name must contain at least 2 characters.');
-    if (!payload.owner_id) throw new Error('A project owner is required.');
-    if (payload.start_date && payload.due_date && payload.due_date < payload.start_date) {
-      throw new Error('The due date cannot be earlier than the start date.');
-    }
-
-    if (supabase) {
-      const { data, error } = await supabase.from('projects').insert(payload).select(
-        '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), department:departments(id, name)'
-      ).single();
-      if (error) throw error;
-      return data;
-    }
-
-    const project = {
-      id: localId('project'),
-      ...payload,
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString()
-    };
-    const rows = readLocal(STORAGE.PROJECTS);
-    rows.unshift(project);
-    writeLocal(STORAGE.PROJECTS, rows);
-    return project;
+    const project = { ...pick({ name: '', ...input }, PROJECT_FIELDS), owner_id: input.owner_id };
+    requireName(project.name, 'Project name');
+    requireDateOrder(project);
+    return run(supabase.from('projects').insert(project).select(PROJECT_SELECT).single());
   },
 
   async updateProject(id, updates) {
-    const payload = Object.fromEntries(PROJECT_FIELDS
-      .filter((field) => Object.prototype.hasOwnProperty.call(updates, field))
-      .map((field) => [field, updates[field] || (field === 'department_id' || field.endsWith('_date') ? null : '')]));
-    if (payload.name !== undefined && String(payload.name).trim().length < 2) {
-      throw new Error('Project name must contain at least 2 characters.');
-    }
-    if (supabase) {
-      const { data, error } = await supabase.from('projects').update(payload).eq('id', id)
-        .select('*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), department:departments(id, name)').single();
-      if (error) throw error;
-      return data;
-    }
-    const rows = readLocal(STORAGE.PROJECTS).map((project) => project.id === id
-      ? { ...project, ...payload, updated_at: new Date().toISOString() }
-      : project);
-    writeLocal(STORAGE.PROJECTS, rows);
-    return rows.find((project) => project.id === id) || null;
+    const changes = pick(updates, PROJECT_FIELDS);
+    requireName(changes.name, 'Project name');
+    requireDateOrder(changes);
+    return run(supabase.from('projects').update(changes).eq('id', id).select(PROJECT_SELECT).single());
   },
 
-  async deleteProject(id) {
-    if (supabase) {
-      const { error } = await supabase.from('projects').delete().eq('id', id);
-      if (error) throw error;
-      return true;
-    }
-    writeLocal(STORAGE.PROJECTS, readLocal(STORAGE.PROJECTS).filter((project) => project.id !== id));
-    writeLocal(STORAGE.MEMBERS, readLocal(STORAGE.MEMBERS).filter((member) => member.project_id !== id));
-    writeLocal(STORAGE.MILESTONES, readLocal(STORAGE.MILESTONES).filter((milestone) => milestone.project_id !== id));
-    writeLocal(STORAGE.TASKS, readLocal(STORAGE.TASKS).filter((task) => task.project_id !== id));
-    return true;
-  },
+  deleteProject: (id) => deleteRow('projects', id),
 
-  /**
-   * Copies a project with its team, milestones and tasks. Work restarts from the beginning: statuses
-   * are reset and every date moves by the same distance as the start date.
-   */
+  /** Copies a project with its team, milestones and open tasks. */
   async duplicateProject(project, ownerId) {
-    const start = toDayString(new Date());
-    const move = (day) => shiftDay(day, project.start_date, start);
     const [tasks, members, milestones] = await Promise.all([
       this.getProjectTasks(project.id), this.getProjectMembers(project.id), this.getProjectMilestones(project.id)
     ]);
-    const copy = await this.createProject({
-      ...project,
-      name: `${project.name.slice(0, 113)} (copy)`,
-      status: 'PLANNING',
-      start_date: project.start_date ? start : null,
-      due_date: move(project.due_date),
-      owner_id: ownerId
-    });
-    const milestoneRows = milestones.map((m) => ({
-      project_id: copy.id, title: m.title, description: m.description || '', status: 'PENDING',
-      due_date: move(m.due_date), sort_order: m.sort_order || 0, created_by: ownerId
-    }));
-    const taskRows = tasks.filter((t) => t.status !== 'CANCELLED').map((t) => ({
-      project_id: copy.id, title: t.title, description: t.description || '', priority: t.priority, status: 'TODO',
-      deadline: move(String(t.deadline).slice(0, 10)), assigned_to: t.assigned_to, assigned_by: ownerId, department_id: t.department_id || null
-    }));
-
+    const plan = planProjectCopy({ project, tasks, milestones, ownerId });
+    const copy = await this.createProject(plan.project);
+    const inCopy = (rows) => rows.map((row) => ({ ...row, project_id: copy.id }));
     try {
-      await this.addProjectMembers(copy.id, members.map((m) => m.user_id).filter((id) => id !== ownerId));
-      if (supabase) {
-        for (const [table, rows] of [['project_milestones', milestoneRows], ['tasks', taskRows]]) {
-          if (!rows.length) continue;
-          const { error } = await supabase.from(table).insert(rows);
-          if (error) throw error;
-        }
-      } else {
-        for (const row of milestoneRows) await this.createProjectMilestone(copy.id, row);
-        for (const row of taskRows) await this.createProjectTask(copy.id, row);
-      }
+      await this.addProjectMembers(copy.id, members.map((member) => member.user_id).filter((id) => id !== ownerId));
+      if (plan.milestones.length) await run(supabase.from('project_milestones').insert(inCopy(plan.milestones)));
+      if (plan.tasks.length) await run(supabase.from('tasks').insert(inCopy(plan.tasks)));
     } catch (error) {
       // Tasks go in last and all at once, so the unfinished copy holds nothing worth keeping.
-      await this.deleteProject(copy.id).catch(() => {});
+      await this.deleteProject(copy.id).catch((cleanupError) => console.error('The unfinished copy could not be removed:', cleanupError));
       throw error;
     }
     return copy;
   },
 
-  async getProjectTaskSummaries() {
-    if (supabase) {
-      const { data, error } = await supabase.from('tasks')
-        .select('id, project_id, status, deadline, assigned_to')
-        .not('project_id', 'is', null);
-      if (error) throw error;
-      return data || [];
-    }
-    return readLocal(STORAGE.TASKS).map(({ id, project_id, status, deadline, assigned_to }) => ({
-      id, project_id, status, deadline, assigned_to
-    }));
-  },
+  getProjectTaskSummaries: () => run(supabase.from('tasks').select('id, project_id, status, deadline, assigned_to').not('project_id', 'is', null)),
 
-  async getProjectTasks(projectId) {
-    if (supabase) {
-      const { data, error } = await supabase.from('tasks')
-        .select(TASK_SELECT)
-        .eq('project_id', projectId)
-        .order('created_at', { ascending: false });
-      if (error) throw error;
-      return data || [];
-    }
-    return readLocal(STORAGE.TASKS).filter((task) => task.project_id === projectId);
-  },
+  getProjectTasks: (projectId) => run(
+    supabase.from('tasks').select(TASK_SELECT).eq('project_id', projectId).order('created_at', { ascending: false })
+  ),
 
   async createProjectTask(projectId, input) {
-    const payload = {
-      project_id: projectId,
-      title: String(input.title || '').trim(),
-      description: String(input.description || '').trim(),
-      assigned_to: input.assigned_to,
-      assigned_by: input.assigned_by,
-      department_id: input.department_id || null,
-      priority: input.priority || 'MEDIUM',
-      status: input.status || 'TODO',
-      deadline: input.deadline
+    const task = {
+      ...pick({ title: '', ...input }, TASK_FIELDS), project_id: projectId, assigned_by: input.assigned_by, department_id: input.department_id || null
     };
-    if (payload.title.length < 2) throw new Error('Task title must contain at least 2 characters.');
-    if (!payload.assigned_to || !payload.assigned_by || !payload.deadline) {
-      throw new Error('Assignee, creator, and due date are required.');
-    }
-    if (supabase) {
-      const { data, error } = await supabase.from('tasks').insert(payload)
-        .select(TASK_SELECT)
-        .single();
-      if (error) throw error;
-      return data;
-    }
-    const task = { id: localId('project-task'), ...payload, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-    const rows = readLocal(STORAGE.TASKS);
-    rows.unshift(task);
-    writeLocal(STORAGE.TASKS, rows);
-    return task;
+    requireName(task.title, 'Task title');
+    if (!task.assigned_to || !task.deadline) throw new Error('Choose who does the task and when it is due.');
+    return run(supabase.from('tasks').insert(task).select(TASK_SELECT).single());
   },
 
   async updateProjectTask(taskId, updates) {
-    const payload = Object.fromEntries(TASK_FIELDS.filter((field) => field in updates).map((field) => [field, updates[field]]));
-    if (payload.title !== undefined && String(payload.title).trim().length < 2) throw new Error('Task title must contain at least 2 characters.');
-    if (supabase) {
-      const { data, error } = await supabase.from('tasks').update(payload).eq('id', taskId).select(TASK_SELECT).single();
-      if (error) throw error;
-      return data;
-    }
-    const rows = readLocal(STORAGE.TASKS).map((task) => task.id === taskId ? { ...task, ...payload, updated_at: new Date().toISOString() } : task);
-    writeLocal(STORAGE.TASKS, rows);
-    return rows.find((task) => task.id === taskId) || null;
+    const changes = pick(updates, TASK_FIELDS);
+    requireName(changes.title, 'Task title');
+    return run(supabase.from('tasks').update(changes).eq('id', taskId).select(TASK_SELECT).single());
   },
 
   async updateProjectTaskStatus(taskId, status) {
     if (!TASK_STATUSES.some((item) => item.value === status)) throw new Error('Invalid task status.');
-    if (supabase) {
-      const { data, error } = await supabase.from('tasks').update({ status, updated_at: new Date().toISOString() })
-        .eq('id', taskId).select('id, project_id, status, deadline').single();
-      if (error) throw error;
-      return data;
-    }
-    const rows = readLocal(STORAGE.TASKS).map((task) => task.id === taskId
-      ? { ...task, status, updated_at: new Date().toISOString() }
-      : task);
-    writeLocal(STORAGE.TASKS, rows);
-    return rows.find((task) => task.id === taskId) || null;
+    return run(supabase.from('tasks').update({ status, updated_at: new Date().toISOString() }).eq('id', taskId).select('id, status').single());
   },
 
-  async deleteProjectTask(taskId) {
-    if (supabase) {
-      const { error } = await supabase.from('tasks').delete().eq('id', taskId);
-      if (error) throw error;
-      return true;
-    }
-    writeLocal(STORAGE.TASKS, readLocal(STORAGE.TASKS).filter((task) => task.id !== taskId));
-    return true;
-  },
+  deleteProjectTask: (taskId) => deleteRow('tasks', taskId),
 
-  async getProjectMembers(projectId) {
-    if (supabase) {
-      const { data, error } = await supabase.from('project_members')
-        .select('id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url)')
-        .eq('project_id', projectId)
-        .order('created_at', { ascending: true });
-      if (error) throw error;
-      return data || [];
-    }
-    return readLocal(STORAGE.MEMBERS).filter((member) => member.project_id === projectId);
-  },
+  getProjectMembers: (projectId) => run(supabase.from('project_members').select(MEMBER_SELECT).eq('project_id', projectId).order('created_at')),
 
   async addProjectMembers(projectId, userIds) {
-    const uniqueIds = Array.from(new Set((userIds || []).filter(Boolean)));
-    if (uniqueIds.length === 0) return [];
-    if (supabase) {
-      const rows = uniqueIds.map((user_id) => ({ project_id: projectId, user_id, member_role: 'CONTRIBUTOR' }));
-      const { error } = await supabase.from('project_members')
-        .upsert(rows, { onConflict: 'project_id,user_id', ignoreDuplicates: true });
-      if (error) throw error;
-      return this.getProjectMembers(projectId);
-    }
-    const rows = readLocal(STORAGE.MEMBERS);
-    uniqueIds.forEach((user_id) => {
-      if (!rows.some((member) => member.project_id === projectId && member.user_id === user_id)) {
-        rows.push({ id: localId('project-member'), project_id: projectId, user_id, member_role: 'CONTRIBUTOR', created_at: new Date().toISOString() });
-      }
-    });
-    writeLocal(STORAGE.MEMBERS, rows);
-    return this.getProjectMembers(projectId);
+    const members = [...new Set(userIds)].map((userId) => ({ project_id: projectId, user_id: userId, member_role: 'CONTRIBUTOR' }));
+    if (members.length) await run(supabase.from('project_members').upsert(members, { onConflict: 'project_id,user_id', ignoreDuplicates: true }));
   },
 
-  async updateProjectMemberRole(memberId, role) {
-    if (!['MANAGER', 'CONTRIBUTOR'].includes(role)) throw new Error('Invalid project role.');
-    if (supabase) {
-      const { error } = await supabase.from('project_members').update({ member_role: role }).eq('id', memberId).select('id').single();
-      if (error) throw error;
-      return true;
-    }
-    writeLocal(STORAGE.MEMBERS, readLocal(STORAGE.MEMBERS).map((member) => member.id === memberId ? { ...member, member_role: role } : member));
-    return true;
-  },
+  updateProjectMemberRole: (memberId, role) => run(
+    supabase.from('project_members').update({ member_role: role }).eq('id', memberId).select('id').single()
+  ),
 
-  async removeProjectMember(memberId) {
-    if (supabase) {
-      const { error } = await supabase.from('project_members').delete().eq('id', memberId);
-      if (error) throw error;
-      return true;
-    }
-    writeLocal(STORAGE.MEMBERS, readLocal(STORAGE.MEMBERS).filter((member) => member.id !== memberId));
-    return true;
-  },
+  removeProjectMember: (memberId) => deleteRow('project_members', memberId),
 
-  async getProjectMilestones(projectId) {
-    if (supabase) {
-      const { data, error } = await supabase.from('project_milestones')
-        .select('*').eq('project_id', projectId).order('sort_order').order('due_date');
-      if (error) throw error;
-      return data || [];
-    }
-    return readLocal(STORAGE.MILESTONES).filter((milestone) => milestone.project_id === projectId);
-  },
+  getProjectMilestones: (projectId) => run(
+    supabase.from('project_milestones').select('*').eq('project_id', projectId).order('sort_order').order('due_date')
+  ),
 
   async createProjectMilestone(projectId, input) {
-    const payload = {
-      project_id: projectId,
-      title: String(input.title || '').trim(),
-      description: String(input.description || '').trim(),
-      status: input.status || 'PENDING',
-      due_date: input.due_date || null,
-      created_by: input.created_by
-    };
-    if (payload.title.length < 2) throw new Error('Milestone title must contain at least 2 characters.');
-    if (!payload.created_by) throw new Error('A milestone creator is required.');
-    if (supabase) {
-      const { data, error } = await supabase.from('project_milestones').insert(payload).select('*').single();
-      if (error) throw error;
-      return data;
-    }
-    const milestone = { id: localId('milestone'), ...payload, sort_order: 0, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-    const rows = readLocal(STORAGE.MILESTONES);
-    rows.push(milestone);
-    writeLocal(STORAGE.MILESTONES, rows);
-    return milestone;
+    const milestone = { ...pick({ title: '', ...input }, MILESTONE_FIELDS), project_id: projectId, created_by: input.created_by };
+    requireName(milestone.title, 'Milestone title');
+    return run(supabase.from('project_milestones').insert(milestone).select('*').single());
   },
 
   async updateProjectMilestone(id, updates) {
-    const payload = {};
-    ['title', 'description', 'status', 'due_date', 'sort_order'].forEach((field) => {
-      if (Object.prototype.hasOwnProperty.call(updates, field)) payload[field] = updates[field];
-    });
-    if (supabase) {
-      const { data, error } = await supabase.from('project_milestones').update(payload).eq('id', id).select('*').single();
-      if (error) throw error;
-      return data;
-    }
-    const rows = readLocal(STORAGE.MILESTONES).map((milestone) => milestone.id === id
-      ? { ...milestone, ...payload, updated_at: new Date().toISOString() }
-      : milestone);
-    writeLocal(STORAGE.MILESTONES, rows);
-    return rows.find((milestone) => milestone.id === id) || null;
+    const changes = pick(updates, MILESTONE_FIELDS);
+    requireName(changes.title, 'Milestone title');
+    return run(supabase.from('project_milestones').update(changes).eq('id', id).select('*').single());
   },
 
-  async deleteProjectMilestone(id) {
-    if (supabase) {
-      const { error } = await supabase.from('project_milestones').delete().eq('id', id);
-      if (error) throw error;
-      return true;
-    }
-    writeLocal(STORAGE.MILESTONES, readLocal(STORAGE.MILESTONES).filter((milestone) => milestone.id !== id));
-    return true;
-  }
+  deleteProjectMilestone: (id) => deleteRow('project_milestones', id)
 };
-
-export default projectsApi;

@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import {
   X,
   Calendar,
-  User,
   Shield,
   Clock,
   Building2,
@@ -14,11 +13,10 @@ import {
   ArrowRightLeft,
   Plus,
   History,
-  CheckCircle2,
   Tag
 } from 'lucide-react';
-import { format, parseISO, isPast } from 'date-fns';
-import TaskStatusBadge from './TaskStatusBadge';
+import { format, parseISO } from 'date-fns';
+import { TaskStatusBadge } from './TaskStatusBadge';
 import Avatar from '../common/Avatar';
 import { collaborationApi } from '../../api/collaborationApi';
 import NoteCard from '../collaboration/NoteCard';
@@ -27,58 +25,60 @@ import TaskTransferCard from '../collaboration/TaskTransferCard';
 import CreateNoteModal from '../collaboration/CreateNoteModal';
 import CreateProgressReportModal from '../collaboration/CreateProgressReportModal';
 import TaskTransferModal from '../collaboration/TaskTransferModal';
+import { tasksApi } from '../../api/tasksApi';
+import { useAuth } from '../../hooks/useAuth';
+import { useDialog } from '../../hooks/useDialog';
+import { showError } from '../../utils/notices';
+import { isOpenTask, isOverdueTask } from '../../utils/projectMetrics';
+import PersonLink from '../common/PersonLink';
 
-export const TaskDetailsModal = ({
-  task,
-  isOpen,
-  onClose,
-  currentUserId,
-  currentUserRole = 'MEMBER',
-  onTaskUpdated
-}) => {
+const TRANSFER_EVENTS = {
+  REQUESTED: ({ from_user: from, to_user: to }) => `asked for a handover from ${from?.full_name || 'someone'} to ${to?.full_name || 'someone'}`,
+  ACCEPTED: () => 'accepted the task',
+  REJECTED: () => 'declined the handover',
+  CANCELLED: () => 'cancelled the handover'
+};
+
+/** Everything about one task. `task` is what the list knows; the current version is loaded on opening. */
+const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
+  const { profile, isFounder, isAdmin } = useAuth();
+  const dialogRef = useDialog(true, onClose);
+  const [task, setTask] = useState(listedTask);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'reports' | 'notes' | 'transfers'
   const [reports, setReports] = useState([]);
   const [notes, setNotes] = useState([]);
   const [transferData, setTransferData] = useState({ pendingTransfer: null, history: [] });
-  const [loadingExtras, setLoadingExtras] = useState(false);
+  const [openDialog, setOpenDialog] = useState(null); // 'report' | 'note' | 'transfer'
+  const taskId = listedTask.id;
 
-  // Sub-modal triggers
-  const [isReportModalOpen, setIsReportModalOpen] = useState(false);
-  const [isNoteModalOpen, setIsNoteModalOpen] = useState(false);
-  const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
-
-  const loadExtraData = useCallback(async () => {
-    if (!task?.id) return;
-    setLoadingExtras(true);
+  const load = useCallback(async () => {
     try {
-      const [reps, nts, trfs] = await Promise.all([
-        collaborationApi.getTaskReports(task.id),
-        collaborationApi.getNotes({ taskId: task.id, userId: currentUserId }),
-        collaborationApi.getTaskTransfers(task.id)
+      const [current, taskReports, taskNotes, transfers] = await Promise.all([
+        tasksApi.getTaskById(taskId),
+        collaborationApi.getTaskReports(taskId),
+        collaborationApi.getTaskNotes(taskId),
+        collaborationApi.getTaskTransfers(taskId)
       ]);
-      setReports(reps || []);
-      setNotes(nts || []);
-      setTransferData(trfs || { pendingTransfer: null, history: [] });
-    } catch (err) {
-      console.warn('Failed to load task collaboration extras:', err);
-    } finally {
-      setLoadingExtras(false);
+      setTask(current);
+      setReports(taskReports);
+      setNotes(taskNotes);
+      setTransferData(transfers);
+    } catch (error) {
+      showError(error, 'Some details of this task could not be loaded.');
     }
-  }, [task?.id, currentUserId]);
+  }, [taskId]);
 
-  useEffect(() => {
-    if (isOpen && task?.id) {
-      loadExtraData();
-    }
-  }, [isOpen, task?.id, loadExtraData]);
+  useEffect(() => { load(); }, [load]);
 
-  if (!isOpen || !task) return null;
+  const handleChanged = () => {
+    load();
+    onTaskUpdated?.();
+  };
 
-  const isOverdue = task.deadline && isPast(parseISO(task.deadline)) && task.status !== 'COMPLETED';
-  const isAssignee = currentUserId && (task.assigned_to === currentUserId || task.assignee?.id === currentUserId);
-  const isAdmin = ['ADMIN', 'FOUNDER'].includes(currentUserRole);
-  const canTransfer = (isAssignee || isAdmin) && !transferData.pendingTransfer;
-  const canReport = isAssignee || isAdmin;
+  const isOverdue = isOverdueTask(task);
+  const canReport = task.assigned_to === profile.id || isAdmin || isFounder;
+  const canTransfer = canReport && isOpenTask(task) && !transferData.pendingTransfer;
+  const { pendingTransfer, history } = transferData;
 
   const priorityColors = {
     LOW: 'bg-neutral-800 text-neutral-300 border-neutral-700',
@@ -96,7 +96,7 @@ export const TaskDetailsModal = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-2xl bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl p-6 relative overflow-hidden modal-enter max-h-[90vh] flex flex-col">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={task.title} tabIndex={-1} className="w-full max-w-2xl bg-neutral-950 border border-neutral-800 rounded-2xl shadow-2xl p-6 relative overflow-hidden modal-enter outline-none max-h-[90vh] flex flex-col">
         {/* Top accent bar */}
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 via-indigo-500 to-purple-600" />
 
@@ -162,7 +162,7 @@ export const TaskDetailsModal = ({
               {canReport && (
                 <button
                   type="button"
-                  onClick={() => setIsReportModalOpen(true)}
+                  onClick={() => setOpenDialog('report')}
                   className="px-2.5 py-1.5 rounded-xl bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 border border-amber-500/40 font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <TrendingUp className="w-3.5 h-3.5" />
@@ -172,7 +172,7 @@ export const TaskDetailsModal = ({
               {canTransfer && (
                 <button
                   type="button"
-                  onClick={() => setIsTransferModalOpen(true)}
+                  onClick={() => setOpenDialog('transfer')}
                   className="px-2.5 py-1.5 rounded-xl bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/40 font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -188,7 +188,7 @@ export const TaskDetailsModal = ({
               { id: 'overview', label: 'Overview', icon: Tag },
               { id: 'reports', label: `Progress Reports (${reports.length})`, icon: TrendingUp },
               { id: 'notes', label: `Linked Notes (${notes.length})`, icon: FileText },
-              { id: 'transfers', label: `Transfer History (${(transferData.history || []).length})`, icon: History }
+              { id: 'transfers', label: `Transfer History (${history.length})`, icon: History }
             ].map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -217,7 +217,7 @@ export const TaskDetailsModal = ({
           {activeTab === 'overview' && (
             <div className="space-y-4">
               {/* Active Pending Transfer Banner */}
-              {transferData.pendingTransfer && (
+              {pendingTransfer && (
                 <div className="p-3.5 rounded-xl bg-indigo-950/40 border border-indigo-700/80 space-y-2">
                   <div className="flex items-center justify-between text-xs text-indigo-300 font-bold">
                     <span className="flex items-center gap-1.5">
@@ -228,15 +228,7 @@ export const TaskDetailsModal = ({
                       Awaiting Recipient Response
                     </span>
                   </div>
-                  <TaskTransferCard
-                    transfer={transferData.pendingTransfer}
-                    currentUserId={currentUserId}
-                    currentUserRole={currentUserRole}
-                    onStatusChange={() => {
-                      loadExtraData();
-                      if (onTaskUpdated) onTaskUpdated();
-                    }}
-                  />
+                  <TaskTransferCard key={pendingTransfer.id} transfer={pendingTransfer} onChanged={handleChanged} />
                 </div>
               )}
 
@@ -250,7 +242,7 @@ export const TaskDetailsModal = ({
               {/* Key metadata grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* Assignee */}
-                <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 flex items-start gap-3">
+                <PersonLink person={task.assignee} className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 flex items-start gap-3">
                   <Avatar
                     src={task.assignee?.avatar_url}
                     name={task.assignee?.full_name}
@@ -264,7 +256,7 @@ export const TaskDetailsModal = ({
                     </div>
                     <div className="text-[11px] text-neutral-400 truncate">{task.assignee?.email}</div>
                   </div>
-                </div>
+                </PersonLink>
 
                 {/* Due Date */}
                 <div className="p-3 rounded-xl bg-neutral-900 border border-neutral-800 flex items-start gap-3">
@@ -291,7 +283,7 @@ export const TaskDetailsModal = ({
                     <div className="min-w-0 flex-1">
                       <div className="text-[10px] uppercase font-bold text-neutral-500 tracking-wider">Created By</div>
                       <div className="text-xs font-semibold text-white truncate">
-                        {task.creator.full_name}
+                        <PersonLink person={task.creator}>{task.creator.full_name}</PersonLink>
                       </div>
                       <div className="text-[11px] text-neutral-400 truncate">{task.creator.email}</div>
                     </div>
@@ -323,7 +315,7 @@ export const TaskDetailsModal = ({
                 {canReport && (
                   <button
                     type="button"
-                    onClick={() => setIsReportModalOpen(true)}
+                    onClick={() => setOpenDialog('report')}
                     className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" />
@@ -352,7 +344,7 @@ export const TaskDetailsModal = ({
                 <span className="font-semibold text-white">Notes & Checklists Linked to this Task</span>
                 <button
                   type="button"
-                  onClick={() => setIsNoteModalOpen(true)}
+                  onClick={() => setOpenDialog('note')}
                   className="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
@@ -367,7 +359,7 @@ export const TaskDetailsModal = ({
                 </div>
               ) : (
                 notes.map(note => (
-                  <NoteCard key={note.id} note={note} currentUserId={currentUserId} />
+                  <NoteCard key={note.id} note={note} />
                 ))
               )}
             </div>
@@ -381,7 +373,7 @@ export const TaskDetailsModal = ({
                 {canTransfer && (
                   <button
                     type="button"
-                    onClick={() => setIsTransferModalOpen(true)}
+                    onClick={() => setOpenDialog('transfer')}
                     className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
@@ -390,37 +382,22 @@ export const TaskDetailsModal = ({
                 )}
               </div>
 
-              {(transferData.history || []).length === 0 && !transferData.pendingTransfer ? (
+              {history.length === 0 && !pendingTransfer ? (
                 <div className="p-6 rounded-2xl bg-neutral-900/40 border border-neutral-800 text-center space-y-2">
                   <History className="w-6 h-6 mx-auto text-neutral-600" />
                   <p className="text-xs text-neutral-400">This task has remained with its original assignee since creation.</p>
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {transferData.pendingTransfer && (
-                    <TaskTransferCard
-                      transfer={transferData.pendingTransfer}
-                      currentUserId={currentUserId}
-                      currentUserRole={currentUserRole}
-                      onStatusChange={() => {
-                        loadExtraData();
-                        if (onTaskUpdated) onTaskUpdated();
-                      }}
-                    />
+                  {pendingTransfer && (
+                    <TaskTransferCard key={pendingTransfer.id} transfer={pendingTransfer} onChanged={handleChanged} />
                   )}
 
-                  {(transferData.history || []).map(hist => (
+                  {history.map(hist => (
                     <div key={hist.id} className="p-3.5 rounded-xl bg-neutral-900/70 border border-neutral-800 space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-white uppercase tracking-wider text-[10px]">
-                          Event: {hist.event_type}
-                        </span>
-                        <span className="font-mono text-[10px] text-neutral-500">
-                          {format(parseISO(hist.created_at), 'MMM d, yyyy h:mm a')}
-                        </span>
-                      </div>
-                      <p className="text-neutral-300">
-                        {hist.actor?.full_name || 'System'} executed action <span className="font-mono text-purple-400">{hist.event_type}</span>.
+                      <p className="flex items-center justify-between gap-3 text-neutral-300">
+                        <span><strong className="text-white">{hist.actor?.full_name || 'Someone'}</strong> {TRANSFER_EVENTS[hist.action](hist)}.</span>
+                        <time dateTime={hist.created_at} className="shrink-0 text-[10px] text-neutral-500">{format(parseISO(hist.created_at), 'MMM d, yyyy h:mm a')}</time>
                       </p>
                       {hist.notes && (
                         <p className="text-neutral-400 bg-black/40 p-2 rounded border border-neutral-850 text-[11px]">
@@ -449,43 +426,9 @@ export const TaskDetailsModal = ({
           </button>
         </div>
 
-        {/* Sub-modals scoped to this task */}
-        {isReportModalOpen && (
-          <CreateProgressReportModal
-            isOpen={isReportModalOpen}
-            onClose={() => setIsReportModalOpen(false)}
-            defaultTaskId={task.id}
-            currentUserId={currentUserId}
-            onReportSubmitted={() => {
-              loadExtraData();
-              if (onTaskUpdated) onTaskUpdated();
-            }}
-          />
-        )}
-
-        {isNoteModalOpen && (
-          <CreateNoteModal
-            isOpen={isNoteModalOpen}
-            onClose={() => setIsNoteModalOpen(false)}
-            defaultTaskId={task.id}
-            currentUserId={currentUserId}
-            onNoteCreated={() => loadExtraData()}
-          />
-        )}
-
-        {isTransferModalOpen && (
-          <TaskTransferModal
-            isOpen={isTransferModalOpen}
-            onClose={() => setIsTransferModalOpen(false)}
-            defaultTaskId={task.id}
-            currentUserId={currentUserId}
-            currentUserRole={currentUserRole}
-            onTransferRequested={() => {
-              loadExtraData();
-              if (onTaskUpdated) onTaskUpdated();
-            }}
-          />
-        )}
+        {openDialog === 'report' && <CreateProgressReportModal task={task} onClose={() => setOpenDialog(null)} onCreated={handleChanged} />}
+        {openDialog === 'note' && <CreateNoteModal taskId={taskId} onClose={() => setOpenDialog(null)} onCreated={load} />}
+        {openDialog === 'transfer' && <TaskTransferModal task={task} onClose={() => setOpenDialog(null)} onCreated={handleChanged} />}
       </div>
     </div>,
     document.body

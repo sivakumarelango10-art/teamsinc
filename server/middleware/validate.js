@@ -171,6 +171,3 @@ export function validateFeedbackPayload(req, res, next) {
 
   next();
 }
-
-export default { validateFeedbackPayload, VALID_REPORT_TYPES, VALID_PRIORITIES };
-

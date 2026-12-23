@@ -38,7 +38,7 @@ test('project API exposes CRUD for projects, project tasks, members and mileston
 
 test('Project Hub is routed and present in each workspace role navigation', () => {
   assert.ok(routes.includes('path="/projects"'));
-  assert.match(routes, /FOUNDER.*ADMIN.*MEMBER.*FOUNDING_ADVISOR/);
+  assert.match(routes, /path="\/projects"\s+element=\{\s+<ProtectedRoute>/);
   assert.equal(sidebar.split("to: '/projects'").length - 1, 4);
   assert.match(page, /Project Management Hub/);
   assert.match(page, /createProjectTask/);

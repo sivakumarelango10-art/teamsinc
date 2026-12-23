@@ -2,11 +2,9 @@ import React from 'react';
 import {
   Check,
   X,
-  AlertCircle,
   Clock,
   Building2,
   User,
-  ShieldAlert,
   Loader2,
   CheckCircle2,
   FileText
@@ -17,15 +15,14 @@ import {
  * Renders an interactive action preview card inside the chat stream.
  * Supports both button clicks and natural language confirmations.
  */
-export const ActionConfirmationCard = ({
+const ActionConfirmationCard = ({
   action,
   onConfirm,
   onCancel,
   isExecuting = false
 }) => {
-  if (!action) return null;
-
   const [clicked, setClicked] = React.useState(false);
+  if (!action) return null;
 
   const { type, preview = {}, status = 'PENDING' } = action;
 

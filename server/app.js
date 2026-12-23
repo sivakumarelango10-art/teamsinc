@@ -1,15 +1,15 @@
 import express from 'express';
+import { query, sanitizeDbErrorMessage } from './db.js';
 import ticketsRoutes from './routes/ticketsRoutes.js';
-import docsRoutes from './routes/docsRoutes.js';
-import usersRoutes from './routes/usersRoutes.js';
 import meetingsRoutes from './routes/meetingsRoutes.js';
 import collaborationRoutes from './routes/collaborationRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
+import callsRoutes from './routes/callsRoutes.js';
 
 export const app = express();
 
-// 1. Core Security & Parsing Middleware
+// Core Security & Parsing Middleware
 app.disable('x-powered-by');
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
@@ -37,16 +37,15 @@ app.use((req, res, next) => {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, PUT, DELETE, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key, Idempotency-Key, X-TeamSync-Signature, X-TeamSync-Timestamp');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, x-api-key, Idempotency-Key');
   res.setHeader('Access-Control-Max-Age', '600');
   if (req.method === 'OPTIONS') return res.status(204).end();
   return next();
 });
-// 3. Health Check Endpoints (GET /health & GET /api/health)
+// Health Check Endpoints (GET /health & GET /api/health)
 const handleHealth = async (req, res) => {
   let dbStatus = 'ok';
   try {
-    const { query } = await import('./db.js');
     await query('SELECT 1 as alive');
   } catch {
     dbStatus = 'degraded';
@@ -62,16 +61,15 @@ const handleHealth = async (req, res) => {
 app.get('/health', handleHealth);
 app.get('/api/health', handleHealth);
 
-// 4. Mount API Routes
-app.use('/api/v1/users', usersRoutes);
+// Mount API Routes
 app.use('/api/v1/tickets', ticketsRoutes);
 app.use('/api/v1/meetings', meetingsRoutes);
 app.use('/api/v1/collaboration', collaborationRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/ai', aiRoutes);
-app.use('/api', docsRoutes);
+app.use('/api/v1/calls', callsRoutes);
 
-// 5. 404 Handler for API
+// 404 Handler for API
 app.use('/api', (req, res) => {
   res.status(404).json({
     success: false,
@@ -79,11 +77,14 @@ app.use('/api', (req, res) => {
   });
 });
 
-// 6. Global Error Handler
-app.use(async (err, req, res, next) => {
-  const statusCode = err.statusCode || 500;
+// Global Error Handler
+// Values Postgres cannot read as an id, date, number or time zone come from the request.
+const INVALID_INPUT_CODES = new Set(['22P02', '22007', '22008', '22003', '22023']);
+
+app.use((err, req, res, _next) => {
+  const isInvalidInput = INVALID_INPUT_CODES.has(err.code);
+  const statusCode = err.statusCode || err.status || (isInvalidInput ? 400 : 500);
   const isProd = process.env.NODE_ENV === 'production';
-  const { sanitizeDbErrorMessage } = await import('./db.js');
   const safeMessage = sanitizeDbErrorMessage(err);
 
   // Safe logging: never log sensitive headers, connection strings, or passwords
@@ -91,10 +92,11 @@ app.use(async (err, req, res, next) => {
 
   res.status(statusCode).json({
     success: false,
-    error: statusCode === 500 && isProd
+    error: isInvalidInput
+      ? 'The request contains an invalid value.'
+      : statusCode === 500 && isProd
       ? 'An unexpected server error occurred.'
-      : safeMessage || 'Internal Server Error'
+      : safeMessage || 'Internal Server Error',
+    ...(err.statusCode && err.code && { code: err.code })
   });
 });
-
-export default app;

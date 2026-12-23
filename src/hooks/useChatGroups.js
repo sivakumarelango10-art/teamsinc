@@ -10,7 +10,7 @@ const REFRESH_DELAY_MS = 250;
  * status: 'loading' | 'ready' | 'error' | 'unavailable' (database update not applied yet)
  * membersVersion increases whenever a membership or role changes, so an open panel can reload.
  */
-export function useChatGroups({ profileId, activeGroupId, onMessage }) {
+function useChatGroups({ profileId, activeGroupId, onMessage }) {
   const [groups, setGroups] = useState([]);
   const [status, setStatus] = useState('loading');
   const [membersVersion, setMembersVersion] = useState(0);
@@ -30,7 +30,7 @@ export function useChatGroups({ profileId, activeGroupId, onMessage }) {
       const rows = await groupChatApi.getMyGroups();
       if (requestId !== requestRef.current) return rows;
       // The open group is being read right now, even if its read marker is still on its way.
-      setGroups(rows.map((g) => (g.id === activeGroupIdRef.current && !document.hidden ? { ...g, unread_count: 0 } : g)));
+      setGroups(rows.map((g) => (g.id === activeGroupIdRef.current && !document.hidden ? { ...g, unread_count: 0, unread_mentions: 0 } : g)));
       setStatus('ready');
       return rows;
     } catch (err) {
@@ -49,7 +49,7 @@ export function useChatGroups({ profileId, activeGroupId, onMessage }) {
   }, [reload]);
 
   const markRead = useCallback((groupId) => {
-    setGroups((prev) => prev.map((g) => (g.id === groupId && g.unread_count ? { ...g, unread_count: 0 } : g)));
+    setGroups((prev) => prev.map((g) => (g.id === groupId && g.unread_count ? { ...g, unread_count: 0, unread_mentions: 0 } : g)));
     groupChatApi.markRead(groupId).catch((err) => console.warn('Could not mark the group as read:', err?.message));
   }, []);
 

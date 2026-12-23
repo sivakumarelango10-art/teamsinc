@@ -1,13 +1,10 @@
 import React from 'react';
-import { Video, Phone, Users, ArrowRight } from 'lucide-react';
+import { ArrowRight, Phone, Video, X } from 'lucide-react';
 
-export const ActiveCallBanner = ({ activeCall, call, onJoin, onDismiss }) => {
-  const currentCall = activeCall || call;
-  if (!currentCall) return null;
-
-  const callerName = currentCall.caller_name || 'Team Member';
-  const participantCount = currentCall.participants?.length || 1;
-  const isVoice = currentCall.call_type === 'voice';
+const ActiveCallBanner = ({ call, onJoin, onDismiss }) => {
+  const callerName = call.caller_name || 'Team Member';
+  const participantCount = call.participants?.length || 1;
+  const isVoice = call.call_type === 'voice';
 
   return (
     <div className="mx-4 my-2 p-3 sm:p-3.5 bg-gradient-to-r from-emerald-950/80 via-neutral-900 to-emerald-950/60 border border-emerald-500/40 rounded-2xl flex items-center justify-between gap-3 shadow-xl backdrop-blur-md animate-fadeIn shrink-0">
@@ -20,14 +17,14 @@ export const ActiveCallBanner = ({ activeCall, call, onJoin, onDismiss }) => {
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <h4 className="text-xs sm:text-sm font-bold text-white truncate">
-              {isVoice ? 'Group Voice Call' : 'Group Video Call'} Active
+              {isVoice ? 'Voice call' : 'Video call'} in progress
             </h4>
             <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
               Live
             </span>
           </div>
           <p className="text-[11px] text-neutral-300 truncate">
-            Started by <span className="font-semibold text-white">{callerName}</span> • {participantCount} participant{participantCount > 1 ? 's' : ''} in call
+            Started by <span className="font-semibold text-white">{callerName}</span> • {participantCount} {participantCount > 1 ? 'people' : 'person'} joined
           </p>
         </div>
       </div>
@@ -42,16 +39,14 @@ export const ActiveCallBanner = ({ activeCall, call, onJoin, onDismiss }) => {
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
 
-        {onDismiss && (
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="p-1.5 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition cursor-pointer text-xs"
-            title="Dismiss notification"
-          >
-            ✕
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={onDismiss}
+          aria-label="Hide this call"
+          className="p-2 text-neutral-400 hover:text-white rounded-lg hover:bg-neutral-800 transition cursor-pointer"
+        >
+          <X className="w-4 h-4" />
+        </button>
       </div>
     </div>
   );

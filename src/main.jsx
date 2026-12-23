@@ -4,6 +4,7 @@ import App from './App';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import './index.css';
 import { inject } from '@vercel/analytics';
+import { watchPageErrors } from './utils/errorReporter';
 
 // Automated Vite Chunk / Module Preload Error Recovery
 if (typeof window !== 'undefined') {
@@ -37,6 +38,8 @@ if (typeof window !== 'undefined') {
     }
   }, 30000);
 }
+
+watchPageErrors();
 
 // Initialize Vercel Web Analytics
 inject();

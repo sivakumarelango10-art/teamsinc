@@ -1,47 +1,49 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { Loader2, Plus } from 'lucide-react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { aiKeysApi } from '../../api/aiKeysApi';
+import { canUseCopilot, MODES, statusOf } from '../../utils/aiKeys';
 import { describeError, showError, showNotice } from '../../utils/notices';
 import ConfirmModal from '../common/ConfirmModal';
 import { Field, FIELD } from '../common/FormDialog';
 import { AiKeyDialog } from './AiKeyDialog';
+import { AiUsage } from './AiUsage';
 
-const GOOD = 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300';
-const WARNING = 'border-amber-500/30 bg-amber-500/10 text-amber-300';
-const BAD = 'border-red-500/30 bg-red-500/10 text-red-300';
-const STATUS = {
-  connected: ['Connected', GOOD], limited: ['Limit reached', WARNING], unavailable: ['Provider unavailable', WARNING],
-  model: ['Model not available', WARNING], denied: ['Access refused', BAD], invalid: ['Key not accepted', BAD]
-};
-const NOT_CONNECTED = ['Not connected', 'border-neutral-700 text-neutral-400'];
+const WARNING = 'rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-300';
 const BUTTON = 'rounded-xl border border-neutral-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50';
+const PRIMARY = 'flex items-center justify-center gap-2 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-black transition hover:bg-neutral-200 disabled:opacity-50';
 
-const modelLabel = ({ models, key }) => models.find(({ id }) => id === key.model)?.label || key.model;
+/** What the provider said is left. Nothing is calculated here. */
+const Limits = ({ quota, quotaAt, quotaNote }) => (quota ? (
+  <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">
+    {quota.map(({ name, limit, remaining, resetsIn }) => `${name}: ${remaining.toLocaleString()} of ${limit.toLocaleString()} left${resetsIn ? ` (resets: ${resetsIn})` : ''}`).join(', ')}.
+    {' '}Reported by the provider {formatDistanceToNow(new Date(quotaAt), { addSuffix: true })}.
+  </p>
+) : <p className="mt-1.5 text-xs leading-relaxed text-neutral-400">{quotaNote || 'The provider reported no limits for this key.'}</p>);
 
-const ProviderRow = ({ provider, available, busy, onTest, onEdit, onRemove }) => {
-  const { name, key } = provider;
-  const [label, colours] = key ? STATUS[key.status] : NOT_CONNECTED;
+const KeyRow = ({ saved, provider, busy, onTest, onSwitch, onEdit, onRemove }) => {
+  const [status, colours] = statusOf(saved);
+  const { id, label, model, mode, modes, lastFour, isEnabled } = saved;
   return (
-    <li className="flex flex-col gap-3 py-4 sm:flex-row sm:items-center sm:justify-between">
+    <li className="flex flex-col gap-3 py-4 lg:flex-row lg:items-center lg:justify-between">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="text-sm font-bold text-white">{name}</h3>
-          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colours}`}>{label}</span>
+          <h3 className="break-words text-sm font-bold text-white">{label}</h3>
+          <span className={`rounded-full border px-2 py-0.5 text-[11px] font-semibold ${colours}`}>{status}</span>
         </div>
-        {key && <p className="mt-1 break-words text-xs text-neutral-400">{modelLabel(provider)}, key ending in <span className="font-mono text-neutral-300">{key.lastFour}</span></p>}
+        <p className="mt-1 break-words text-xs text-neutral-300">
+          {provider.name}, {model}{modes.length > 1 && `, ${MODES.find(({ value }) => value === mode).label.toLowerCase()} effort`}, key ending in <span className="font-mono">{lastFour}</span>
+        </p>
+        <Limits {...saved} quotaNote={provider.quotaNote} />
       </div>
-      <div className="flex shrink-0 gap-2">
-        {key ? (
-          <>
-            <button type="button" onClick={onTest} disabled={Boolean(busy)} aria-label={`Test ${name}`} className={`${BUTTON} flex items-center gap-2`}>
-              {busy === provider.id && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />} Test
-            </button>
-            <button type="button" onClick={onEdit} disabled={Boolean(busy)} aria-label={`Change ${name}`} className={BUTTON}>Change</button>
-            <button type="button" onClick={onRemove} disabled={Boolean(busy)} aria-label={`Remove ${name}`} className={BUTTON}>Remove</button>
-          </>
-        ) : (
-          <button type="button" onClick={onEdit} disabled={!available} aria-label={`Add ${name} key`} className={BUTTON}>Add key</button>
-        )}
+      <div className="flex shrink-0 flex-wrap gap-2">
+        <button type="button" onClick={onTest} disabled={Boolean(busy)} aria-label={`Test ${label}`} className={`${BUTTON} flex items-center gap-2`}>
+          {busy === id && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />} Test
+        </button>
+        <button type="button" onClick={onEdit} disabled={Boolean(busy)} aria-label={`Change ${label}`} className={BUTTON}>Change</button>
+        <button type="button" onClick={onSwitch} disabled={Boolean(busy)} aria-label={`Switch ${label} ${isEnabled ? 'off' : 'on'}`} className={BUTTON}>Switch {isEnabled ? 'off' : 'on'}</button>
+        <button type="button" onClick={onRemove} disabled={Boolean(busy)} aria-label={`Remove ${label}`} className={BUTTON}>Remove</button>
       </div>
     </li>
   );
@@ -50,9 +52,13 @@ const ProviderRow = ({ provider, available, busy, onTest, onEdit, onRemove }) =>
 export const AiKeysSection = () => {
   const [settings, setSettings] = useState(null);
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(null); // the provider being tested or removed, or 'choice'
-  const [editing, setEditing] = useState(null);
+  const [busy, setBusy] = useState(null); // the id of a key, or 'choice'
+  const [editing, setEditing] = useState(null); // a key, or 'new'
   const [removing, setRemoving] = useState(null);
+  const navigate = useNavigate();
+  const { state } = useLocation();
+  const copilotSetup = state?.copilotSetup; // the page from which the Copilot sent the person here
+  const isFirstVisit = Boolean(copilotSetup);
 
   const load = useCallback(async () => {
     setError('');
@@ -63,6 +69,8 @@ export const AiKeysSection = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
+  const isLoaded = Boolean(settings);
+  useEffect(() => { if (isFirstVisit && isLoaded) document.getElementById('ai-keys')?.scrollIntoView({ block: 'start' }); }, [isFirstVisit, isLoaded]);
 
   const run = async (id, action, failure) => {
     setBusy(id);
@@ -77,86 +85,93 @@ export const AiKeysSection = () => {
     }
   };
 
-  const test = async ({ id, name }) => {
-    if (await run(id, () => aiKeysApi.test(id), 'The key could not be tested.')) showNotice(`${name} works.`, 'success');
+  const test = async ({ id, label }) => {
+    if (await run(id, () => aiKeysApi.test(id), 'The key could not be tested.')) showNotice(`${label} works.`, 'success');
     else await load(); // the failure changed the status
   };
   const remove = async () => {
     await run(removing.id, () => aiKeysApi.remove(removing.id), 'The key could not be removed.');
     setRemoving(null);
   };
-  const choose = (change) => {
-    const next = { preferred: settings.preferred, fallback: settings.fallback, ...change };
-    if (next.preferred === next.fallback) next.fallback = 'workspace';
-    run('choice', () => aiKeysApi.choose(next), 'Your choice could not be saved.');
+  const choose = (change) => run('choice', () => aiKeysApi.choose({ preferred: settings.preferred, fallback: settings.fallback, ...change }), 'Your choice could not be saved.');
+
+  const save = async (values) => {
+    const next = editing === 'new' ? await aiKeysApi.add(values) : await aiKeysApi.change(editing.id, values);
+    setSettings(next);
+    const { label, status } = next.keys.find(({ id }) => id === (next.savedKey || editing.id));
+    showNotice(status === 'limited' ? `${label} is saved, but its limit is reached right now.` : `${label} is saved.`, status === 'limited' ? 'info' : 'success');
+    if (copilotSetup && canUseCopilot(next)) navigate(copilotSetup, { state: { openCopilot: true } });
   };
 
-  const connected = settings?.providers.filter(({ key }) => key) || [];
-  const providerOptions = (without) => connected.filter(({ id }) => id !== without)
-    .map((provider) => <option key={provider.id} value={provider.id}>{provider.name}: {modelLabel(provider)}</option>);
+  const usable = settings?.keys.filter(({ isEnabled }) => isEnabled) || [];
 
   return (
-    <section aria-labelledby="ai-keys" className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 sm:p-6">
-      <h2 id="ai-keys" className="text-lg font-bold text-white">AI</h2>
-      <p className="mt-1 text-xs leading-relaxed text-neutral-400">You can use the shared workspace AI without a key. With your own key, AI answers use your account and its limits. Nobody else can use or see your key.</p>
+    <>
+      <section aria-labelledby="ai-keys" className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="ai-keys" className="scroll-mt-24 text-lg font-bold text-white">AI providers</h2>
+          {settings?.available && <button type="button" onClick={() => setEditing('new')} className={PRIMARY}><Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add key</button>}
+        </div>
+        <p className="mt-1 text-xs leading-relaxed text-neutral-400">
+          With your own keys, AI answers use your accounts and their limits. Nobody else can use or see them.
+          {settings && !settings.keys.length && (settings.workspace.inCopilot ? ' Without a key, the shared workspace AI answers.' : ' The Copilot needs a key of your own. Resume reading and bug routing also work with the shared workspace AI.')}
+        </p>
 
-      {error && <p role="alert" className="mt-4 text-xs text-red-300">{error} <button type="button" onClick={load} className="font-semibold text-white underline underline-offset-4">Try again</button></p>}
-      {!settings && !error && <p role="status" className="mt-5 flex items-center gap-2 text-xs text-neutral-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading your AI settings</p>}
+        {copilotSetup && settings && !canUseCopilot(settings) && (
+          <ol className="mt-4 list-inside list-decimal space-y-1 rounded-xl border border-neutral-700 bg-neutral-900 p-4 text-xs leading-relaxed text-neutral-200">
+            <li>Choose Add key and pick a provider. Google Gemini and Groq have free plans.</li>
+            <li>Create a key on the page of the provider and paste it.</li>
+            <li>It is tested and saved, and the Copilot opens again.</li>
+          </ol>
+        )}
+        {error && <p role="alert" className="mt-4 text-xs text-red-300">{error} <button type="button" onClick={load} className="font-semibold text-white underline underline-offset-4">Try again</button></p>}
+        {!settings && !error && <p role="status" className="mt-5 flex items-center gap-2 text-xs text-neutral-400"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> Loading your AI settings</p>}
 
-      {settings && (
-        <>
-          {!settings.available && <p className={`mt-4 rounded-xl border p-3 text-xs ${WARNING}`}>Personal keys are not set up on the server yet. The workspace AI keeps working.</p>}
-          <ul className="mt-3 divide-y divide-neutral-800">
-            {settings.providers.map((provider) => (
-              <ProviderRow
-                key={provider.id} provider={provider} available={settings.available} busy={busy}
-                onTest={() => test(provider)} onEdit={() => setEditing(provider)} onRemove={() => setRemoving(provider)}
-              />
-            ))}
-          </ul>
-          {connected.length > 0 && (
-            <div className="grid gap-4 border-t border-neutral-800 pt-5 sm:grid-cols-2">
-              <Field label="Answers first">
-                <select value={settings.preferred} onChange={(e) => choose({ preferred: e.target.value })} disabled={Boolean(busy)} className={FIELD}>
-                  <option value="workspace">Workspace AI</option>
-                  {providerOptions()}
-                </select>
-              </Field>
-              {settings.preferred !== 'workspace' && (
+        {settings && (
+          <>
+            {!settings.available && <p className={`mt-4 ${WARNING}`}>Personal keys are not set up on the server yet. An administrator has to add AI_KEYS_SECRET.</p>}
+            <ul className="mt-3 divide-y divide-neutral-800">
+              {settings.keys.map((saved) => (
+                <KeyRow
+                  key={saved.id} saved={saved} provider={settings.providers.find(({ id }) => id === saved.provider)} busy={busy}
+                  onTest={() => test(saved)} onEdit={() => setEditing(saved)} onRemove={() => setRemoving(saved)}
+                  onSwitch={() => run(saved.id, () => aiKeysApi.change(saved.id, { isEnabled: !saved.isEnabled }), 'The key could not be changed.')}
+                />
+              ))}
+            </ul>
+            {settings.keys.length > 0 && (
+              <div className="grid gap-4 border-t border-neutral-800 pt-5 sm:grid-cols-2">
+                <Field label="Answers first">
+                  <select value={settings.preferred} onChange={(e) => choose({ preferred: e.target.value })} disabled={Boolean(busy)} className={FIELD}>
+                    {usable.map(({ id, label, model }) => <option key={id} value={id}>{label}: {model}</option>)}
+                    <option value="workspace">Workspace AI</option>
+                  </select>
+                </Field>
                 <Field label="If that fails">
                   <select value={settings.fallback} onChange={(e) => choose({ fallback: e.target.value })} disabled={Boolean(busy)} className={FIELD}>
-                    <option value="workspace">Workspace AI</option>
-                    {providerOptions(settings.preferred)}
+                    <option value="all">Use my other keys, then the workspace AI</option>
+                    <option value="keys">Use only my other keys</option>
+                    <option value="workspace">Use only the workspace AI</option>
                     <option value="none">Show me the error</option>
                   </select>
                 </Field>
-              )}
-            </div>
-          )}
-        </>
-      )}
+              </div>
+            )}
+          </>
+        )}
+      </section>
+      <AiUsage />
 
-      {editing && (
-        <AiKeyDialog
-          provider={editing}
-          onSave={async (input) => {
-            const next = await aiKeysApi.save(editing.id, input);
-            setSettings(next);
-            const isLimited = next.providers.find(({ id }) => id === editing.id).key.status === 'limited';
-            showNotice(isLimited ? `${editing.name} is saved, but its limit is reached right now.` : `${editing.name} is connected.`, isLimited ? 'info' : 'success');
-          }}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {editing && <AiKeyDialog providers={settings.providers} saved={editing === 'new' ? null : editing} onSave={save} onClose={() => setEditing(null)} />}
       <ConfirmModal
         isOpen={Boolean(removing)}
-        title={`Remove your ${removing?.name} key?`}
+        title={`Remove ${removing?.label}?`}
         message="It is deleted from TeamSinc. To make it unusable everywhere, delete it at the provider too."
         confirmText="Remove"
         onConfirm={remove}
         onCancel={() => setRemoving(null)}
         loading={Boolean(busy)}
       />
-    </section>
+    </>
   );
 };

@@ -17,18 +17,17 @@ const LiveClock = React.memo(() => {
   }, []);
 
   return (
-    <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-xs font-mono text-neutral-300 shadow-sm">
+    <div className="hidden sm:flex items-center gap-2 whitespace-nowrap px-3 py-1.5 rounded-lg bg-neutral-950 border border-neutral-800 text-xs font-mono text-neutral-300 shadow-sm">
       <Calendar className="w-3.5 h-3.5 text-neutral-400" />
-      <span>{format(currentDateTime, 'EEE, MMM d, yyyy')}</span>
-      <span className="text-neutral-600">•</span>
+      <span className="md:hidden xl:inline">{format(currentDateTime, 'EEE, MMM d, yyyy')}</span>
+      <span className="text-neutral-600 md:hidden xl:inline">•</span>
       <span className="text-white font-bold">{format(currentDateTime, 'hh:mm:ss a')}</span>
     </div>
   );
 });
 
 const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
-  const { profile, role, isFounder, isAdmin, isFoundingAdvisor } = useAuth();
-  const canAccessAI = Boolean(isFounder || isAdmin || isFoundingAdvisor);
+  const { profile, role } = useAuth();
 
   return (
     <header className="h-16 px-4 md:px-8 bg-black/90 backdrop-blur-md border-b border-neutral-800 sticky top-0 z-30 flex items-center justify-between">
@@ -50,8 +49,8 @@ const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
         {/* Real-time Live Date & Clock indicator */}
         <LiveClock />
 
-        {/* AI Copilot Trigger (Leadership Only) */}
-        {canAccessAI && onToggleCopilot && (
+        {/* AI Copilot Trigger */}
+        {onToggleCopilot && (
           <button
             type="button"
             onClick={onToggleCopilot}
@@ -61,7 +60,7 @@ const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
             <div className="w-4 h-4 rounded-full overflow-hidden shrink-0 border border-neutral-700 group-hover:border-purple-400 transition-colors duration-250">
               <img src="/ai-logo.png" alt="AI" className="w-full h-full object-cover" />
             </div>
-            <span className="hidden md:inline">AI Copilot</span>
+            <span className="hidden xl:inline">AI Copilot</span>
           </button>
         )}
 

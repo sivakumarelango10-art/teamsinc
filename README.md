@@ -15,8 +15,8 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Profiles:** Photo, bio, links, international phone number, education, skills, experience and resume, with the owner choosing who sees them. A resume can fill in the profile after review.
 - **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
 - **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
-- **AI Copilot:** Natural-language issue triage and action proposals with human confirmation before supported workspace mutations.
-- **Personal AI keys:** Everyone can use their own Gemini, Groq or OpenRouter key instead of the shared workspace AI.
+- **AI Copilot:** Answers questions with live workspace data the person may see, prepares changes that they confirm, searches the web with `/research`, and helps Founders and Admins find problems of the app.
+- **Personal AI keys:** Everyone can use their own Gemini, Groq and OpenRouter keys, with their own models, limits and usage.
 - **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
 - **Progressive Web App:** Service worker and installable workspace shell.
 
@@ -100,7 +100,7 @@ The `.env.example` file is the canonical template.
 | `DATABASE_URL` | PostgreSQL pooler connection string |
 | `DIRECT_URL` | Direct PostgreSQL connection string for migrations/tools |
 | `TEAMSYNC_API_KEY` | API key for trusted server-to-server ticket integrations |
-| `TEAMSYNC_ALLOWED_ORIGINS` | Comma-separated exact browser origins to permit, including Vercel preview/custom domains |
+| `TEAMSYNC_ALLOWED_ORIGINS` | Optional. Exact origins of other sites that may call the API, comma-separated. The app's own address always works, on every domain |
 | `TEAMSYNC_WEBHOOK_URL`, `TEAMSYNC_WEBHOOK_SECRET` | Optional signed webhook for ticket changes |
 | `TURN_URLS` with `TURN_SECRET`, or with `TURN_USERNAME` and `TURN_CREDENTIAL` | Call relay for people on mobile data or company networks. Without it, some calls cannot connect. |
 | `GEMINI_API_KEY_FOUNDER` | Gemini key for Founder AI requests |
@@ -108,7 +108,8 @@ The `.env.example` file is the canonical template.
 | `GEMINI_API_KEY_ADVISOR` | Gemini key for Founding Advisor AI requests |
 | `GEMINI_API_KEY_MEMBER` | Optional dedicated Gemini key for Member requests |
 | `GEMINI_API_KEY` | Optional global Gemini fallback |
-| `GROQ_API_KEY` | Groq key. Reads resumes when Gemini fails or has no key |
+| `GROQ_API_KEY` | Groq key. Answers when Gemini fails or has no key, and can search the web |
+| `GITHUB_TOKEN` | Optional read-only token for the build status in the Copilot. Needed only if the repository is private |
 | `AI_KEYS_SECRET` | Encrypts personal AI keys, at least 32 characters. Keep it unchanged: see [docs/ai-keys.md](docs/ai-keys.md) |
 
 **Security requirements**
@@ -117,7 +118,8 @@ The `.env.example` file is the canonical template.
 - Supabase service-role keys must never be placed in browser configuration or committed to this repository.
 - Supabase Auth verifies bearer sessions on protected server APIs. The server derives the workspace role from the linked `profiles` row; user ID, email, and role headers are not trusted.
 - Rotate any Gemini credentials that were previously configured as `VITE_GEMINI_API_KEY_*`, because those values may have been exposed in previously built client bundles.
-- Configure `TEAMSYNC_ALLOWED_ORIGINS` with the exact production, preview, and custom-domain origins that should access the API. Do not use wildcard or substring matching.
+- List only other sites in `TEAMSYNC_ALLOWED_ORIGINS`, each with its exact origin.
+- `vercel.json` sets a Content-Security-Policy. A new outside address (font, script, API) has to be added there. `tests/security-headers.test.js` checks that it still fits `index.html`.
 
 ## Database setup
 
@@ -139,6 +141,8 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 030 | Project showcase: posts with photos, videos and links for the whole workspace | [docs/project-management-hub.md](docs/project-management-hub.md#showcase) |
 | 031 | Personal settings: the colour theme | [docs/themes.md](docs/themes.md) |
 | 032 | Encrypted personal AI keys and the choice of AI | [docs/ai-keys.md](docs/ai-keys.md) |
+| 033 | Deactivated accounts and visitors read nothing; duplicate policies and indexes removed | |
+| 034 | Several AI keys for each person, AI usage, and recorded problems of the app | [docs/copilot.md](docs/copilot.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 
@@ -146,11 +150,11 @@ The repository also contains `supabase/schema.sql` as a schema reference. Keep t
 
 ## AI Copilot API
 
-The browser sends prompts to the authenticated same-origin endpoint `POST /api/v1/ai/generate`.
+The Copilot is described in [docs/copilot.md](docs/copilot.md). `POST /api/v1/ai/generate` answers single prompts for bug routing and department suggestions.
 
-The server verifies the Supabase session, applies a per-user request limit and asks the AI the person chose in Settings with their own key ([docs/ai-keys.md](docs/ai-keys.md)). Without one, it uses the shared Gemini key for the role loaded from the database. If no key is configured for the current role, the API returns a configuration error without exposing credentials.
+The server verifies the Supabase session, applies a per-user request limit and asks the AI the person chose in Settings with their own key ([docs/ai-keys.md](docs/ai-keys.md)). Without one, it uses the shared keys for the role loaded from the database. If none is configured, the API says so without exposing credentials.
 
-`POST /api/v1/ai/resume` reads the resume of the signed-in person with their own AI key, or with the shared Gemini key, or with Groq when Gemini fails. The file is sent to that provider. The server checks every value of the answer and saves nothing: the person corrects and approves the result first. Only PDF and `.docx` files can be read; scanned PDFs need Gemini.
+`POST /api/v1/ai/resume` reads the resume of the signed-in person with their own AI key, or with the shared AI. The file is sent to that provider. The server checks every value of the answer and saves nothing: the person corrects and approves the result first. Only PDF and `.docx` files can be read; scanned PDFs need Gemini.
 
 AI-generated actions should remain subject to explicit user confirmation and the underlying database permissions. A language model response is not an authorization decision.
 
@@ -175,7 +179,7 @@ Database tests run against an in-memory PostgreSQL built from `supabase/schema.s
 
 The repository includes `vercel.json` and `api/index.js` for Vercel routing. When the Git repository is linked to Vercel, pushes to the configured production branch can trigger a deployment automatically.
 
-Configure browser-safe `VITE_*` variables and server-only values separately in the Vercel project settings. Add the exact deployed origin to `TEAMSYNC_ALLOWED_ORIGINS` when using a preview or custom domain. Verify the Vercel deployment, API health endpoint, Supabase Auth, and database connectivity after each production change.
+Configure browser-safe `VITE_*` variables and server-only values separately in the Vercel project settings. Verify the Vercel deployment, API health endpoint, Supabase Auth, and database connectivity after each production change.
 
 ## Repository layout
 

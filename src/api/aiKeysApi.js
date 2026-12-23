@@ -2,13 +2,19 @@ import { apiRequest } from './apiRequest.js';
 
 /**
  * Personal AI keys of the signed-in person. A key is only ever sent to the server, which never returns it.
- * Every call returns { available, preferred, fallback, providers } as it is afterwards.
+ * Calls that change something return { available, workspace, preferred, fallback, providers, keys } as it is afterwards.
  */
 export const aiKeysApi = {
   get: () => apiRequest('/ai/keys'),
-  /** `key` can be left out to change only the model. */
-  save: (provider, { key, model }) => apiRequest(`/ai/keys/${provider}`, { method: 'PUT', body: { key, model } }),
-  test: (provider) => apiRequest(`/ai/keys/${provider}/test`, { method: 'POST' }),
-  remove: (provider) => apiRequest(`/ai/keys/${provider}`, { method: 'DELETE' }),
-  choose: ({ preferred, fallback }) => apiRequest('/ai/preferences', { method: 'PUT', body: { preferred, fallback } })
+  /** `savedKey` in the answer is the id of the new key. */
+  add: ({ provider, key, label, model, mode }) => apiRequest('/ai/keys', { method: 'POST', body: { provider, key, label, model, mode } }),
+  /** Only the given values change: { key, label, model, mode, isEnabled }. */
+  change: (id, changes) => apiRequest(`/ai/keys/${id}`, { method: 'PATCH', body: changes }),
+  test: (id) => apiRequest(`/ai/keys/${id}/test`, { method: 'POST' }),
+  remove: (id) => apiRequest(`/ai/keys/${id}`, { method: 'DELETE' }),
+  /** `preferred` is 'workspace' or the id of a key. */
+  choose: ({ preferred, fallback }) => apiRequest('/ai/preferences', { method: 'PUT', body: { preferred, fallback } }),
+  /** What the provider offers right now, for { keyId } or for { provider, key } before the key is saved. */
+  getModels: async (source) => (await apiRequest('/ai/models', { method: 'POST', body: source })).models,
+  getUsage: () => apiRequest(`/ai/usage?timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`)
 };

@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import { ActiveAttendanceBanner } from '../meetings/ActiveAttendanceBanner';
-import { useAuth } from '../../hooks/useAuth';
 
 const AICopilotDrawer = React.lazy(() => import('../ai/AICopilotDrawer'));
 
@@ -11,11 +10,8 @@ const DashboardLayout = ({ title, children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMounted, setCopilotMounted] = useState(false);
-  const { isFounder, isAdmin, isFoundingAdvisor } = useAuth();
   const location = useLocation();
-
-  // AI Copilot is exclusively for Founder, Admin, and Founding Advisor (hidden for normal Members)
-  const canAccessAI = Boolean(isFounder || isAdmin || isFoundingAdvisor);
+  const navigate = useNavigate();
   const isChatPage = location.pathname.startsWith('/chat');
 
   // Lazily mount Copilot on first open so transitions play smoothly without destroying instance mid-animation
@@ -25,9 +21,17 @@ const DashboardLayout = ({ title, children }) => {
     }
   }, [copilotOpen, copilotMounted]);
 
-  // Global hotkey Ctrl+K / Alt+A to toggle Copilot (Leadership only)
+  // Settings sends people back here after they added an AI key.
+  const { pathname, search, state } = location;
+  const openCopilot = state?.openCopilot;
   useEffect(() => {
-    if (!canAccessAI) return;
+    if (!openCopilot) return;
+    setCopilotOpen(true);
+    navigate(pathname + search, { replace: true, state: null });
+  }, [openCopilot, navigate, pathname, search]);
+
+  // Global hotkey Ctrl+K / Alt+A to toggle Copilot
+  useEffect(() => {
     const handleKeyDown = (e) => {
       if ((e.ctrlKey && e.key.toLowerCase() === 'k') || (e.altKey && e.key.toLowerCase() === 'a')) {
         e.preventDefault();
@@ -36,7 +40,7 @@ const DashboardLayout = ({ title, children }) => {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [canAccessAI]);
+  }, []);
 
   return (
     <div className="min-h-screen bg-black flex text-neutral-100 relative">
@@ -50,7 +54,7 @@ const DashboardLayout = ({ title, children }) => {
       <div className="flex-1 flex flex-col min-w-0 lg:pl-64">
         <Navbar
           onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-          onToggleCopilot={canAccessAI ? () => setCopilotOpen(true) : null}
+          onToggleCopilot={() => setCopilotOpen(true)}
           title={title}
         />
 
@@ -61,8 +65,8 @@ const DashboardLayout = ({ title, children }) => {
         </main>
       </div>
 
-      {/* WhatsApp Meta-AI Style Floating Action Button (Only for Founder, Admin, Advisor; hidden on /chat) */}
-      {canAccessAI && !isChatPage && (
+      {/* WhatsApp Meta-AI Style Floating Action Button (hidden on /chat) */}
+      {!isChatPage && (
         <div className="fixed bottom-6 right-6 z-40">
           {/* Ambient Glow Aura */}
           <div className="absolute inset-0 rounded-full bg-gradient-to-tr from-purple-600 to-cyan-400 blur-md opacity-45 animate-ai-aura pointer-events-none" />
@@ -88,8 +92,8 @@ const DashboardLayout = ({ title, children }) => {
         </div>
       )}
 
-      {/* AI Copilot Drawer (Leadership only, dynamically loaded on first open, transitions smoothly on open/close) */}
-      {canAccessAI && (copilotOpen || copilotMounted) && (
+      {/* AI Copilot Drawer (dynamically loaded on first open, transitions smoothly on open/close) */}
+      {(copilotOpen || copilotMounted) && (
         <React.Suspense fallback={null}>
           <AICopilotDrawer
             isOpen={copilotOpen}

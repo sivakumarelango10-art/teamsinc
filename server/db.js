@@ -99,6 +99,14 @@ export function setTestDatabasePool(customPool) {
 
 export const query = (text, params) => activePool.query(text, params);
 
+/** Reads as a signed-in person: row level security decides what they see, and nothing can be changed. */
+export const readAs = ({ auth_user_id: sub, email }, run) => transaction(async (client) => {
+  await client.query('SET TRANSACTION READ ONLY');
+  await client.query("SELECT set_config('statement_timeout', '5000', true), set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub, email, role: 'authenticated' })]);
+  await client.query('SET LOCAL ROLE authenticated');
+  return run((sql, params) => client.query(sql, params).then(({ rows }) => rows));
+});
+
 /** Runs `run(client)` in one transaction: everything it writes is saved, or nothing is. */
 export async function transaction(run) {
   const client = await activePool.connect();

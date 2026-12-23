@@ -1,66 +1,40 @@
+// Headers are caller-supplied, except this one on Vercel, whose proxy always overwrites it.
+const addressOf = (req) => (process.env.VERCEL && req.headers['x-real-ip']) || req.socket.remoteAddress;
+const personOf = (req) => req.user.id;
+
+const WINDOW_MS = 60_000;
+
 /**
- * In-memory sliding window rate limiter for server-to-server integration endpoints.
+ * Allows `maxRequests` a minute for each caller. The count is kept in memory, so every running server counts
+ * for itself: it slows down floods and is not an exact quota.
  */
-class RateLimiter {
-  constructor({ windowMs = 60 * 1000, maxRequests = 100 } = {}) {
-    this.windowMs = windowMs;
-    this.maxRequests = maxRequests;
-    this.requests = new Map();
+function limitRequests({ maxRequests, callerOf, message }) {
+  const callers = new Map();
+  const recentOf = (times, now) => times.filter((time) => now - time < WINDOW_MS);
 
-    // Periodic sweep every 5 minutes to prevent memory leak
-    this.sweepInterval = setInterval(() => {
-      const now = Date.now();
-      for (const [key, timestamps] of this.requests.entries()) {
-        const valid = timestamps.filter(t => now - t < this.windowMs);
-        if (valid.length === 0) {
-          this.requests.delete(key);
-        } else {
-          this.requests.set(key, valid);
-        }
-      }
-    }, 5 * 60 * 1000);
+  setInterval(() => {
+    const now = Date.now();
+    for (const [caller, times] of callers) if (!recentOf(times, now).length) callers.delete(caller);
+  }, 5 * WINDOW_MS).unref();
 
-    if (this.sweepInterval.unref) {
-      this.sweepInterval.unref();
+  return (req, res, next) => {
+    const now = Date.now();
+    const caller = callerOf(req);
+    const recent = recentOf(callers.get(caller) || [], now);
+    res.setHeader('X-RateLimit-Limit', maxRequests);
+    res.setHeader('X-RateLimit-Remaining', Math.max(0, maxRequests - recent.length - 1));
+    res.setHeader('X-RateLimit-Reset', Math.ceil((now + WINDOW_MS) / 1000));
+    if (recent.length >= maxRequests) {
+      const retryAfterSeconds = Math.max(1, Math.ceil((recent[0] + WINDOW_MS - now) / 1000));
+      res.setHeader('Retry-After', retryAfterSeconds);
+      return res.status(429).json({ success: false, error: message, retryAfterSeconds });
     }
-  }
-
-  middleware() {
-    return (req, res, next) => {
-      // Headers are caller-supplied, except this one on Vercel, whose proxy always overwrites it.
-      const clientKey = (process.env.VERCEL && req.headers['x-real-ip']) || req.socket.remoteAddress;
-
-      const now = Date.now();
-      let timestamps = this.requests.get(clientKey) || [];
-
-      // Filter timestamps within current sliding window
-      timestamps = timestamps.filter(t => now - t < this.windowMs);
-
-      const remaining = Math.max(0, this.maxRequests - timestamps.length);
-      const resetTime = Math.ceil((now + this.windowMs) / 1000);
-
-      res.setHeader('X-RateLimit-Limit', this.maxRequests);
-      res.setHeader('X-RateLimit-Remaining', Math.max(0, remaining - 1));
-      res.setHeader('X-RateLimit-Reset', resetTime);
-
-      if (timestamps.length >= this.maxRequests) {
-        const retryAfterSeconds = Math.ceil((timestamps[0] + this.windowMs - now) / 1000);
-        res.setHeader('Retry-After', retryAfterSeconds);
-        return res.status(429).json({
-          success: false,
-          error: 'Too Many Requests: Rate limit exceeded. Please retry later.',
-          retryAfterSeconds
-        });
-      }
-
-      timestamps.push(now);
-      this.requests.set(clientKey, timestamps);
-      next();
-    };
-  }
+    callers.set(caller, [...recent, now]);
+    return next();
+  };
 }
 
-export const integrationRateLimiter = new RateLimiter({
-  windowMs: 60 * 1000,
-  maxRequests: 60
-});
+export const limitIntegrations = limitRequests({ maxRequests: 60, callerOf: addressOf, message: 'Too Many Requests: Rate limit exceeded. Please retry later.' });
+// After requireUserAuth.
+export const limitAi = limitRequests({ maxRequests: 20, callerOf: personOf, message: 'AI request limit reached. Please try again shortly.' });
+export const limitReports = limitRequests({ maxRequests: 10, callerOf: personOf, message: 'Too many error reports.' });

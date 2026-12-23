@@ -1,5 +1,6 @@
 import React from 'react';
 import { RefreshCw, AlertTriangle, Home, Sparkles } from 'lucide-react';
+import { reportPageError } from '../../utils/errorReporter';
 import { isChunkLoadError } from '../../utils/lazyWithRetry';
 
 class ErrorBoundary extends React.Component {
@@ -14,6 +15,7 @@ class ErrorBoundary extends React.Component {
 
   componentDidCatch(error, errorInfo) {
     console.error('TeamSinc Uncaught Application Error:', error, errorInfo);
+    if (!isChunkLoadError(error)) reportPageError(error);
   }
 
   handleReload = () => {

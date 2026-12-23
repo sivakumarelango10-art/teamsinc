@@ -1,13 +1,13 @@
 import express from 'express';
 import { requireApiKey } from '../middleware/auth.js';
-import { integrationRateLimiter } from '../middleware/rateLimiter.js';
+import { limitIntegrations } from '../middleware/rateLimiter.js';
 import { validateFeedbackPayload } from '../middleware/validate.js';
 import * as ticketService from '../services/ticketService.js';
 
 const router = express.Router();
 
 // Apply sliding-window rate limiting to all /api/v1/tickets routes
-router.use(integrationRateLimiter.middleware());
+router.use(limitIntegrations);
 
 /**
  * Create Ticket

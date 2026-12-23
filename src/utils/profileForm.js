@@ -92,7 +92,7 @@ export function parseField(field, value) {
 
 export const parseForm = (form) => Object.fromEntries(Object.entries(form).map(([field, value]) => [field, parseField(field, value)]));
 
-export const isEmptyField = (field, value) => (field === 'phone' ? !value.number.trim() : isEntryList(field) ? value.length === 0 : !value.trim());
+const isEmptyField = (field, value) => (field === 'phone' ? !value.number.trim() : isEntryList(field) ? value.length === 0 : !value.trim());
 
 const comparable = (field, value) => {
   try {

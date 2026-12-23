@@ -18,10 +18,11 @@ Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` 
 ## Rules
 
 - Never edit a migration that exists; add the next number. Never apply 008, it is invalid and replaced by 016. Applying to production needs the owner's approval.
-- New tables get row level security. Group, call, attendance and collaboration rules live in the database or the API, never only in the page.
+- New tables get row level security, and tables with policies also the restrictive "Active accounts only" policy (see 033). Group, call, attendance and collaboration rules live in the database or the API, never only in the page.
 - Chat roles (owner, admin, member of one group) are separate from workspace roles (Founder, Admin, Founding Advisor, Member).
 - Deleting a record must also remove its files: extend the triggers in 024 and call `cleanUpDeletedFiles()`.
 - Do not hide failures: no silent fallback data, show them with `showError`.
+- AI requests go through `askAi()` or `answerQuestion()`; a new Copilot tool reads with `readAs()`, and anything that changes data is only proposed and confirmed by the person (`docs/copilot.md`).
 - Dialogs use `useDialog` or `FormDialog`; people are shown with `PersonLink`.
 - Database tests use `tests/helpers/testDatabase.js` (in-memory Postgres with every migration), API tests also `testApi.js`. Tests exercise the real code, not a copy of it.
 

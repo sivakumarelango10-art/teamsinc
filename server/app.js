@@ -6,6 +6,8 @@ import collaborationRoutes from './routes/collaborationRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import callsRoutes from './routes/callsRoutes.js';
+import systemRoutes from './routes/systemRoutes.js';
+import { recordIssue, watchSlowRequests } from './services/issueService.js';
 
 export const app = express();
 
@@ -66,12 +68,14 @@ app.get('/health', handleHealth);
 app.get('/api/health', handleHealth);
 
 // Mount API Routes
+app.use('/api', watchSlowRequests);
 app.use('/api/v1/tickets', ticketsRoutes);
 app.use('/api/v1/meetings', meetingsRoutes);
 app.use('/api/v1/collaboration', collaborationRoutes);
 app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/ai', aiRoutes);
 app.use('/api/v1/calls', callsRoutes);
+app.use('/api/v1/system', systemRoutes);
 
 // 404 Handler for API
 app.use('/api', (req, res) => {
@@ -85,7 +89,7 @@ app.use('/api', (req, res) => {
 // Values Postgres cannot read as an id, date, number or time zone come from the request.
 const INVALID_INPUT_CODES = new Set(['22P02', '22007', '22008', '22003', '22023']);
 
-app.use((err, req, res, _next) => {
+app.use(async (err, req, res, _next) => {
   const isInvalidInput = INVALID_INPUT_CODES.has(err.code);
   const statusCode = err.statusCode || err.status || (isInvalidInput ? 400 : 500);
   const isProd = process.env.NODE_ENV === 'production';
@@ -94,6 +98,9 @@ app.use((err, req, res, _next) => {
 
   // Safe logging: never log sensitive headers, connection strings, or passwords
   console.error(`[API Error] ${req.method} ${req.path} - ${statusCode}:`, safeMessage);
+
+  // Awaited, because a server on Vercel can be paused as soon as the answer is sent.
+  if (statusCode === 500) await recordIssue({ kind: 'api_error', source: `${req.method} ${req.originalUrl}`, message: safeMessage });
 
   if (err.retryAfter) res.setHeader('Retry-After', err.retryAfter);
   res.status(statusCode).json({

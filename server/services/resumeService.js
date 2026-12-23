@@ -3,6 +3,8 @@ import { getServerEnv } from '../env.js';
 import { httpError } from '../utils/httpError.js';
 import { askAi } from './aiKeyService.js';
 import { AI_PROVIDERS } from './aiProviders.js';
+import { askRecorded } from './aiUsageService.js';
+import { workspaceKeys } from './workspaceAi.js';
 import { findCountry, splitPhone } from '../../src/utils/phone.js';
 import { checkLink, NETWORKS, profileLink } from '../../src/utils/profileFields.js';
 import { ENTRY_LIMITS, FIRST_GRADUATION_YEAR, joinList, PROFILE_FIELDS, STUDY_YEARS } from '../../src/utils/profileForm.js';
@@ -97,13 +99,13 @@ async function openDocument(file) {
   const links = [...new Set(document.links)].filter((link) => /^(https?|mailto|tel):/i.test(link)).slice(0, 40);
   const text = document.text.trim().slice(0, MAX_TEXT);
   if (!text && !document.pdf) throw httpError(422, 'This file contains no text.');
-  return { pdf: document.pdf, text, prompt: `Resume:\n${text}\n\nAddresses linked in the resume:\n${links.join('\n') || 'none'}` };
+  return { pdf: document.pdf, text, links, prompt: `Resume:\n${text}\n\nAddresses linked in the resume:\n${links.join('\n') || 'none'}` };
 }
 
 const askFor = (document) => ({
   system: instructions(), prompt: document.prompt,
   pdf: document.pdf, // shows columns and scanned pages that the extracted text loses
-  schema: RESUME_SCHEMA, lightReasoning: true, timeoutMs: ATTEMPT_MS
+  schema: RESUME_SCHEMA, mode: 'low', timeoutMs: ATTEMPT_MS
 });
 const maxTokensOf = (provider) => (provider === 'groq' ? 6000 : 8192);
 
@@ -162,9 +164,17 @@ export function toProfileValues(answer) {
 
 const isBlank = ({ phone, experience, projects, ...texts }) => !phone.number && !experience.length && !projects.length && !Object.values(texts).some(Boolean);
 
-function toResult(text, provider) {
+/** Models sometimes complete a missing link from the name of the person. A link has to be in the document. */
+function dropInventedLinks(values, { text, links }) {
+  if (!text) return values; // a scan: there is nothing to compare with
+  const written = [text, ...links].join(' ').toLowerCase();
+  const isWritten = (link) => written.includes(link.toLowerCase().replace(/\/+$/, '').split('/').pop().replace(/^@/, ''));
+  return { ...values, ...Object.fromEntries(Object.keys(NETWORKS).filter((network) => values[network] && !isWritten(values[network])).map((network) => [network, ''])) };
+}
+
+function toResult(text, provider, document) {
   const answer = JSON.parse(text);
-  const values = toProfileValues(answer);
+  const values = dropInventedLinks(toProfileValues(answer), document);
   if (isBlank(values)) throw Object.assign(new Error('nothing found'), { isBlank: true });
   return { values, email: clean(answer.email, 254), provider };
 }
@@ -173,7 +183,7 @@ async function readWithOwnKey(document, { provider, name, readsPdf, ask }) {
   if (!readsPdf && !document.text) throw httpError(422, `${name} cannot read scanned files.`);
   const { text } = await ask({ ...askFor(document), maxTokens: maxTokensOf(provider) });
   try {
-    return toResult(text, name);
+    return toResult(text, name, document);
   } catch (err) {
     if (err.isBlank) throw httpError(422, `${name} found no profile information in this file.`);
     throw httpError(502, `The answer of ${name} could not be read.`); // the message of err may quote the resume
@@ -181,13 +191,13 @@ async function readWithOwnKey(document, { provider, name, readsPdf, ask }) {
 }
 
 /** Reads a resume with the first provider that gives a usable answer: { values, email, provider, notice }. */
-export async function readResume(file, keys, profileId) {
+export async function readResume(file, person) {
   const document = await openDocument(file);
-  const startedAt = Date.now();
-  return askAi(profileId, (own) => readWithOwnKey(document, own), () => readWithWorkspace(document, keys, startedAt));
+  return askAi(person, 'resume', (own) => readWithOwnKey(document, own), { withWorkspace: (startedAt) => readWithWorkspace(document, person, startedAt) });
 }
 
-async function readWithWorkspace(document, keys, startedAt) {
+async function readWithWorkspace(document, { id: profileId, role }, startedAt) {
+  const keys = workspaceKeys(role);
   if (!keys.gemini && !keys.groq) throw httpError(503, 'Reading resumes is not set up for the workspace AI.');
   // Groq reads text only, so a scanned resume needs Gemini.
   const attempts = ATTEMPTS.filter(({ provider }) => keys[provider] && (AI_PROVIDERS[provider].readsPdf || document.text));
@@ -197,9 +207,8 @@ async function readWithWorkspace(document, keys, startedAt) {
   for (const { provider, model } of attempts) {
     if (Date.now() - startedAt > LAST_START_MS) break;
     try {
-      const { name, ask } = AI_PROVIDERS[provider];
-      const { text } = await ask({ ...askFor(document), model, key: keys[provider], maxTokens: maxTokensOf(provider) });
-      return toResult(text, name);
+      const { text } = await askRecorded({ profileId, isWorkspace: true, provider, feature: 'resume' }, { ...askFor(document), model, key: keys[provider], maxTokens: maxTokensOf(provider) });
+      return toResult(text, AI_PROVIDERS[provider].name, document);
     } catch (err) {
       // Messages of a provider may quote the resume, so only the kind of failure is logged.
       console.error(`[Resume] ${model} failed:`, err.status || err.reason || err.name);

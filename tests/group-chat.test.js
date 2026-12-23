@@ -235,12 +235,12 @@ for (const liveLike of [false, true]) {
     });
 
     if (liveLike) {
-      it('stops the push webhook from broadcasting group messages to the workspace', async () => {
+      it('sends group and channel messages to the push webhook, which picks the recipients', async () => {
         await t.query('DELETE FROM supabase_functions.calls');
         const id = await createGroup(owner, [member]);
         await send(owner, id, 'Confidential');
         await t.as(member, `INSERT INTO public.messages (channel, sender_id, sender_name, sender_email, content) VALUES ('general', $1, 'x', 'x', 'hi')`, [member.id]);
-        assert.equal((await t.query('SELECT * FROM supabase_functions.calls')).rows.length, 1, 'only the channel message is pushed');
+        assert.equal((await t.query('SELECT * FROM supabase_functions.calls')).rows.length, 2, 'one call per message');
         const { def } = (await t.query("SELECT pg_get_triggerdef(oid) def FROM pg_trigger WHERE tgname = 'messages_push1'")).rows[0];
         assert.ok(def.includes('https://push.example.test') && def.includes("it''s"), 'webhook settings are preserved');
       });

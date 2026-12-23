@@ -30,4 +30,4 @@ Until 014 is applied, the chat page says that groups need a database update; cha
 
 ## Push notifications
 
-Group messages do not send push notifications yet. The webhook is limited to channel messages on purpose, because the deployed `send-push` function would notify the whole workspace. The version in this repository resolves recipients per room; deploy it before allowing group messages through the webhook.
+The database webhook calls the `send-push` function for every message, and the function notifies only the people in that channel, group or conversation. Deploy the `send-push` version from this repository before applying `019_enable_group_push.sql`: older versions would notify the whole workspace.

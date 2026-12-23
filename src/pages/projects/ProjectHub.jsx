@@ -2,7 +2,7 @@ import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useSt
 import { useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle, ArrowLeft, Building2, CalendarDays, CalendarRange, CheckCircle2, ChevronRight, Clock3, Copy,
-  Download, Flag, FolderKanban, LayoutGrid, ListChecks, Lock, MessagesSquare, Pencil, Plus, RefreshCw, Search,
+  Download, Flag, FolderKanban, Images, LayoutGrid, ListChecks, Lock, MessagesSquare, Pencil, Plus, RefreshCw, Search,
   Target, Trash2, UserPlus, Users, X
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -14,6 +14,7 @@ import LoadingSpinner from '../../components/common/LoadingSpinner';
 import Avatar from '../../components/common/Avatar';
 import MemberPicker from '../../components/chat/MemberPicker';
 import { MilestoneForm, ProjectForm, TaskForm } from '../../components/projects/ProjectForms';
+import { ProjectShowcase } from '../../components/projects/ProjectShowcase';
 import { ProjectTasks } from '../../components/projects/ProjectTasks';
 import { Timeline, Workload } from '../../components/projects/ProjectInsights';
 import {
@@ -28,7 +29,7 @@ import { lazyWithRetry } from '../../utils/lazyWithRetry';
 const TeamChat = lazyWithRetry(() => import('../chat/TeamChat'), 'TeamChat');
 
 const TABS = [
-  ['overview', 'Overview', LayoutGrid], ['tasks', 'Tasks', ListChecks], ['timeline', 'Timeline', CalendarRange],
+  ['overview', 'Overview', LayoutGrid], ['showcase', 'Showcase', Images], ['tasks', 'Tasks', ListChecks], ['timeline', 'Timeline', CalendarRange],
   ['milestones', 'Milestones', Flag], ['members', 'Team', Users], ['chat', 'Chat', MessagesSquare]
 ];
 const DEFAULT_FILTERS = { search: '', status: 'ALL', priority: 'ALL', health: 'ALL', mine: false, sort: 'newest' };
@@ -94,8 +95,9 @@ export default function ProjectHub() {
 
   // Everyone can open a project page. The database gives people outside the team only their own tasks.
   const canOpen = Boolean(activeProject?.canOpen);
-  const tabs = TABS.filter(([value]) => value === 'overview'
+  const tabs = TABS.filter(([value]) => value === 'overview' || value === 'showcase'
     || (value === 'chat' ? activeProject?.chatGroupId : canOpen || (value === 'tasks' && tasks.length > 0)));
+  const canPost = canManage || activeProject?.owner_id === profile?.id || members.some((m) => m.user_id === profile?.id);
   const requestedTab = searchParams.get('tab');
   const activeTab = tabs.some(([value]) => value === requestedTab) ? requestedTab : 'overview';
 
@@ -265,7 +267,7 @@ export default function ProjectHub() {
     if (window.confirm('Remove ' + (member.profile?.full_name || 'this member') + ' from this project?')) act(() => projectsApi.removeProjectMember(member.id), 'Member removed.', reloadDetails);
   };
   const removeProject = (project) => {
-    if (!window.confirm('Delete "' + project.name + '"? Its milestones and member records will be removed. Linked tasks will remain in the workspace, but will no longer belong to this project. Its chat stays as an ordinary group.')) return;
+    if (!window.confirm('Delete "' + project.name + '"? Its milestones, member records and showcase, with all photos and videos, will be removed. Linked tasks will remain in the workspace, but will no longer belong to this project. Its chat stays as an ordinary group.')) return;
     const deleteAndClose = async () => {
       await projectsApi.deleteProject(project.id);
       closeProject();
@@ -403,7 +405,7 @@ export default function ProjectHub() {
               {!canOpen && (
                 <p className={panelClass + ' flex items-start gap-2.5 p-4 text-xs leading-relaxed text-neutral-400'}>
                   <Lock className="mt-px h-3.5 w-3.5 shrink-0" />
-                  <span>You are not on this team, so its tasks, milestones and chat are private.{tasks.length > 0 && ' You see the tasks you were given.'} {activeProject.owner && <>Ask <PersonLink person={activeProject.owner} className="font-semibold text-white">{activeProject.owner.full_name}</PersonLink> if you want to join.</>}</span>
+                  <span>You are not on this team, so its tasks, milestones and chat are private. You can see its showcase.{tasks.length > 0 && ' You see the tasks you were given.'} {activeProject.owner && <>Ask <PersonLink person={activeProject.owner} className="font-semibold text-white">{activeProject.owner.full_name}</PersonLink> if you want to join.</>}</span>
                 </p>
               )}
               {activeTab === 'overview' && (
@@ -429,6 +431,9 @@ export default function ProjectHub() {
                 </div>
               )}
 
+              {activeTab === 'showcase' && (
+                <ProjectShowcase key={activeProject.id} projectId={activeProject.id} currentUserId={profile?.id} canPost={canPost} canModerate={canManage || activeProject.owner_id === profile?.id} />
+              )}
               {activeTab === 'tasks' && <ProjectTasks key={activeProject.id} tasks={tasks} canManage={canManage} currentUserId={profile?.id} onStatus={changeTaskStatus} onEdit={editTask} onDelete={deleteTask} onExport={exportTasks} />}
               {activeTab === 'timeline' && <Timeline rows={projectTimeline} emptyText="Add tasks or milestones with dates to see the plan." />}
 

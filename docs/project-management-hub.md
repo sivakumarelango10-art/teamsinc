@@ -15,6 +15,7 @@ The Project Management Hub adds a project portfolio to TeamSinc while reusing th
 - Kanban board with drag and drop, task list, timelines for one project or the whole portfolio, and workload per person.
 - Search, filters, sorting, CSV export and shareable links (`/projects?project=<id>&tab=tasks`).
 - Editing of tasks and milestones, manager and contributor roles, and project duplication.
+- A showcase per project: posts with photos, videos and links that the whole workspace can see.
 - One group chat per project, created with it and shown on the project page.
 - Founder/Admin project administration; everyone sees which projects exist and how far they are.
 
@@ -24,7 +25,8 @@ The Project Management Hub adds a project portfolio to TeamSinc while reusing th
 2. Apply supabase/migrations/010_project_management_hub.sql after migrations 001 through 009.
 3. Apply 011, 012 and 027. 027 moves the single department of each project to `project_departments` and adds `save_project`, which saves a project, its departments and its team in one step.
 4. Apply 029: project visibility, task assignment rules and project chats. It also creates the chat of every existing project.
-5. Deploy the application from main.
+5. Apply 030: the showcase, its private `project-showcase` bucket and the file rules.
+6. Deploy the application from main.
 
 The migration adds a nullable project_id to existing tasks, so existing tasks remain valid and are not automatically moved into a project. Deleting a project removes its milestone and membership rows but leaves linked tasks in the workspace with project_id set to null.
 
@@ -42,7 +44,15 @@ Progress comes from `get_project_overview()`, which returns totals and never a t
 
 Creating, editing and deleting projects, managing project membership, and managing milestones are limited to Founder/Admin. Existing task update rules remain in place: a member can update the status of a task assigned to them, but cannot rewrite the task definition or move it between projects.
 
-The application can compile before the migration is applied, but project data operations require migrations 010, 027 and 029 in Supabase.
+The application can compile before the migration is applied, but project data operations require migrations 010, 027, 029 and 030 in Supabase.
+
+## Showcase
+
+- `project_posts` holds the posts. Everyone in the workspace can read them; tasks, milestones and the chat stay private.
+- The project team, its owner, Admins and the Founder can publish. A Founding Advisor can when they are on the team.
+- People change only their own posts, and only while they are on the team. The author, the project owner, Admins and the Founder can delete a post.
+- A post holds up to 10 photos (JPG, PNG, WebP, GIF, 10 MB) and videos (MP4, WebM, MOV, 50 MB) and up to 5 `https://` links. SVG is refused because it can carry scripts.
+- Files are stored as `<project id>/<profile id>/<file>` and are private to the uploader until a post names them. A post can name only files its author uploaded. Files taken out of a post, and those of a deleted post or project, are removed through the queue of 024.
 
 ## Project chat
 

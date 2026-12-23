@@ -1,5 +1,6 @@
 import { supabase } from './supabase.js';
 import { deleteRow } from './deleteRow.js';
+import { cleanUpDeletedFiles } from './storageCleanupApi.js';
 import { planProjectCopy, TASK_STATUSES, toDayString } from '../utils/projectMetrics.js';
 
 const PROJECT_SELECT = '*, owner:profiles!projects_owner_id_fkey(id, full_name, email, role, avatar_url), departments:project_departments(department:departments(id, name))';
@@ -51,7 +52,10 @@ export const projectsApi = {
     return toProject(await run(supabase.from('projects').select(PROJECT_SELECT).eq('id', savedId).single()));
   },
 
-  deleteProject: (id) => deleteRow('projects', id),
+  async deleteProject(id) {
+    await deleteRow('projects', id);
+    cleanUpDeletedFiles(); // the photos and videos of its showcase
+  },
 
   /** Copies a project with its team, milestones and open tasks. */
   async duplicateProject(project, ownerId) {

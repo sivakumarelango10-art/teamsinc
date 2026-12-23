@@ -40,6 +40,22 @@ describe('TeamSync API security middleware', () => {
     assert.equal(response.headers.get('access-control-allow-origin'), null);
   });
 
+  it('lets a page call the API on its own address, whichever domain serves the app', async () => {
+    // fetch() does not allow setting Host.
+    const ask = (host, origin) => new Promise((resolve, reject) => {
+      http.request(baseUrl + '/api/v1/ai/resume', { method: 'POST', headers: { Host: host, Origin: origin } }, (res) => {
+        res.resume();
+        resolve([res.statusCode, res.headers['access-control-allow-origin']]);
+      }).on('error', reject).end();
+    });
+    // 401: past the origin check, and refused only because nobody is signed in.
+    assert.deepEqual(await ask('team.sincommunity.in', 'https://team.sincommunity.in'), [401, 'https://team.sincommunity.in']);
+    assert.deepEqual(await ask('some-preview.vercel.app', 'https://some-preview.vercel.app'), [401, 'https://some-preview.vercel.app']);
+    for (const origin of ['https://evil.example', 'https://team.sincommunity.in.evil.example', 'https://sub.team.sincommunity.in', 'null', 'not a url']) {
+      assert.deepEqual(await ask('team.sincommunity.in', origin), [403, undefined], origin);
+    }
+  });
+
   it('rejects a forged identity header without a Supabase bearer token', async () => {
     const response = await fetch(baseUrl + '/api/v1/meetings', {
       headers: { 'x-teamsync-user-email': 'founder@example.com', 'x-teamsync-role': 'FOUNDER' }

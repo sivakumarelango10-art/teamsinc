@@ -14,7 +14,8 @@ app.disable('x-powered-by');
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
-// Exact CORS allowlist. Add preview/custom app origins with TEAMSYNC_ALLOWED_ORIGINS.
+// Other addresses that may call the API. The page and the API share one address, which is always allowed,
+// so a new domain needs no setting. Add separate ones with TEAMSYNC_ALLOWED_ORIGINS.
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://teamsync-fawn.vercel.app',
   'http://localhost:5173',
@@ -28,11 +29,14 @@ function getAllowedOrigins() {
   return new Set([...DEFAULT_ALLOWED_ORIGINS, ...configured].map((origin) => origin.replace(/\/$/, '')));
 }
 
+/** Browsers set Host themselves, so another site cannot pretend to be this one. */
+const isSameOrigin = (origin, host) => URL.canParse(origin) && new URL(origin).host === host;
+
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   res.vary('Origin');
   if (origin) {
-    if (!getAllowedOrigins().has(origin.replace(/\/$/, ''))) return res.status(403).json({ success: false, error: 'Origin is not allowed.' });
+    if (!isSameOrigin(origin, req.headers.host) && !getAllowedOrigins().has(origin.replace(/\/$/, ''))) return res.status(403).json({ success: false, error: 'Origin is not allowed.' });
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Credentials', 'true');
   }

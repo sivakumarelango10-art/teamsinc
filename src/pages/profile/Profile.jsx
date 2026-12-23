@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
-import { Building2, Camera, ExternalLink, FileText, Loader2, Mail, MessageSquare, Pencil, Phone, Sparkles, Trash2 } from 'lucide-react';
+import { Building2, Camera, ExternalLink, FileText, Loader2, Mail, MessageSquare, Pencil, Phone, Trash2 } from 'lucide-react';
 import { departmentsApi } from '../../api/departmentsApi';
 import { validatePicture } from '../../api/pictureApi';
 import { profileApi, RESUME_ACCEPT } from '../../api/profileApi';
@@ -206,7 +206,7 @@ const Profile = () => {
               <span className="flex flex-wrap gap-2">
                 {person.resume && (
                   <button type="button" disabled={Boolean(busy)} onClick={readResume} className={BUTTON}>
-                    {busy === 'reading' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} Fill profile from resume
+                    {busy === 'reading' && <Loader2 className="h-3.5 w-3.5 animate-spin" />} Fill profile from resume
                   </button>
                 )}
                 <FileButton accept={RESUME_ACCEPT} disabled={Boolean(busy)} className={BUTTON} onFile={saveResume}>

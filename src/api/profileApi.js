@@ -13,7 +13,16 @@ const RESUME_TYPES = {
   'application/msword': 'doc',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx'
 };
-export const RESUME_ACCEPT = Object.keys(RESUME_TYPES).join(',');
+const RESUME_EXTENSIONS = Object.values(RESUME_TYPES);
+export const RESUME_ACCEPT = [...Object.keys(RESUME_TYPES), ...RESUME_EXTENSIONS.map((extension) => `.${extension}`)].join(',');
+
+/** The type of a resume, or null. Some phones and computers without Word do not name it, so the file name decides then. */
+export function resumeTypeOf({ name, type }) {
+  if (RESUME_TYPES[type]) return type;
+  if (type && type !== 'application/octet-stream') return null;
+  const extension = name.split('.').pop().toLowerCase();
+  return Object.keys(RESUME_TYPES).find((known) => RESUME_TYPES[known] === extension) || null;
+}
 
 export const profileApi = {
   /** A person's profile with only the fields they share with the signed-in person. */
@@ -59,10 +68,13 @@ export const profileApi = {
   },
 
   async saveResume(profileId, file) {
-    if (!RESUME_TYPES[file.type]) throw new Error('Choose a PDF or Word document.');
+    const type = resumeTypeOf(file);
+    if (!type) throw new Error('Choose a PDF or Word document.');
+    if (!file.size) throw new Error('This file is empty. Choose another one.');
     if (file.size > MAX_FILE_BYTES) throw new Error('Choose a file smaller than 10 MB.');
-    const path = `${profileId}/resume/${crypto.randomUUID()}.${RESUME_TYPES[file.type]}`;
-    const { error } = await supabase.storage.from(BUCKET).upload(path, file, { contentType: file.type });
+    const path = `${profileId}/resume/${crypto.randomUUID()}.${RESUME_TYPES[type]}`;
+    // Storage checks the type of the file itself.
+    const { error } = await supabase.storage.from(BUCKET).upload(path, file.type === type ? file : new Blob([file], { type }), { contentType: type });
     if (error) throw new Error('The file could not be uploaded. Please try again.');
     try {
       await profileApi.saveDetails(profileId, { resume_path: path, resume_name: file.name.slice(0, 200) });

@@ -253,9 +253,13 @@ export default function ProjectHub() {
   const removeMember = (member) => {
     if (window.confirm('Remove ' + (member.profile?.full_name || 'this member') + ' from this project?')) act(() => projectsApi.removeProjectMember(member.id), 'Member removed.', reloadDetails);
   };
-  const removeProject = async (project) => {
+  const removeProject = (project) => {
     if (!window.confirm('Delete "' + project.name + '"? Its milestones and member records will be removed. Linked tasks will remain in the workspace, but will no longer belong to this project.')) return;
-    if (await act(() => projectsApi.deleteProject(project.id), 'Project deleted.', () => Promise.all([loadProjects(), loadSummaries()]))) closeProject();
+    const deleteAndClose = async () => {
+      await projectsApi.deleteProject(project.id);
+      closeProject();
+    };
+    act(deleteAndClose, 'Project deleted.', () => Promise.all([loadProjects(), loadSummaries()]));
   };
   const duplicateProject = async (project) => {
     if (!window.confirm('Duplicate "' + project.name + '"? The copy includes its team, milestones and tasks, with everything set back to not started. Assignees will see the new tasks.')) return;

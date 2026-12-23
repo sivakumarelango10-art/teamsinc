@@ -59,7 +59,7 @@ describe('Attendance', () => {
     const { rows: [department] } = await query("INSERT INTO public.departments (name) VALUES ('Attendance test') RETURNING id");
     await query('INSERT INTO public.department_members (department_id, user_id) VALUES ($1, $2)', [department.id, ann.id]);
 
-    const { meetingId } = await attendanceService.startDiscussion({ title: 'Launch plan', departmentId: department.id }, founder, VERIFIED);
+    const { meetingId } = await attendanceService.startDiscussion({ title: 'Launch plan', audience: { type: 'DEPARTMENTS', ids: [department.id] } }, founder, VERIFIED);
     const { people, meeting } = await attendanceService.getMeetingAttendance(meetingId, founder);
     assert.equal(meeting.title, 'Launch plan');
     assert.deepEqual(people.map((p) => p.id), [ann.id]);
@@ -69,7 +69,7 @@ describe('Attendance', () => {
 
   it('leaves nothing behind when nobody can attend', async () => {
     const { rows: [department] } = await query("INSERT INTO public.departments (name) VALUES ('Empty') RETURNING id");
-    await fails(attendanceService.startDiscussion({ title: 'Alone', departmentId: department.id }, founder, VERIFIED), 409, /Nobody/);
+    await fails(attendanceService.startDiscussion({ title: 'Alone', audience: { type: 'DEPARTMENTS', ids: [department.id] } }, founder, VERIFIED), 409, /Nobody/);
     assert.equal((await query('SELECT 1 FROM public.meetings')).rows.length, 0);
   });
 

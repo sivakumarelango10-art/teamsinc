@@ -87,7 +87,7 @@ describe('Starting attendance on the server', () => {
   let api, founder, admin, member;
   const seconds = () => Math.floor(Date.now() / 1000);
   const verified = (age = 10, method = 'totp') => ({ aal: 'aal2', amr: [{ method: 'oauth', timestamp: seconds() }, { method, timestamp: seconds() - age }] });
-  const start = (user, claims) => api.request(user, 'POST', '/api/v1/attendance/discussions', { title: 'Launch plan' }, claims);
+  const start = (user, claims) => api.request(user, 'POST', '/api/v1/attendance/discussions', { title: 'Launch plan', audience: { type: 'ALL' } }, claims);
 
   before(async () => {
     await useTestDatabase();

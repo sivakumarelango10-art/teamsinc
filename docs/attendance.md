@@ -2,14 +2,17 @@
 
 ## How it works
 
-1. The Founder opens attendance for a meeting (from 15 minutes before it starts until it ends), or for a discussion that was never scheduled. This needs a second factor confirmed in the last five minutes: an authenticator app, or a passkey or security key where they are switched on. The dialog guides the first set-up; the server checks the role, the active account, the second factor and its age again.
-2. Every active Admin and Member who is expected there gets a notification and a banner in the Meeting Hub. The window stays open for five minutes.
-3. Each person agrees to the use of their photo, sees a live camera preview, takes the picture, reviews it and chooses **Mark attendance**. The page explains what to do when the camera is blocked, missing, busy or not supported.
-4. When the window closes, people who did not answer are recorded as absent.
+1. The Founder opens attendance for a meeting (from 15 minutes before it starts until it ends), or for a discussion that was never scheduled with **Take attendance** in the Meeting Hub. This needs a second factor confirmed in the last five minutes: an authenticator app, or a passkey or security key where they are switched on. The dialog guides the first set-up; the server checks the role, the active account, the second factor and its age again.
+2. The Founder chooses who is expected: everyone, single people, or one or more departments. For a planned meeting the invited people are the default. The next screen shows the exact list, where people can still be taken out, before anything starts.
+3. The list is fixed when the window opens. It holds every active Admin and Member once, also when they are in several chosen departments. Later changes to departments, roles or accounts do not change it.
+4. Everyone in the list gets a notification and a banner in the Meeting Hub. The window stays open for five minutes.
+5. Each person agrees to the use of their photo, sees a live camera preview, takes the picture, reviews it and chooses **Mark attendance**. The page explains what to do when the camera is blocked, missing, busy or not supported.
+6. While the window is open the Founder can add people, take out people without a result, or stop early.
+7. When the window closes, people who did not answer are recorded as absent, with the reason in the history.
 
 | Action | Founder | Admin | Member |
 | --- | --- | --- | --- |
-| Open attendance | Yes | No | No |
+| Open or stop attendance, choose and change its people | Yes | No | No |
 | Mark attendance with a photo | No | Yes | Yes |
 | Correct or mark somebody else, with a note | Yes | Yes | No |
 | Mark yourself without a photo | No | No | No |

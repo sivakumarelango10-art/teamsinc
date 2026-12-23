@@ -27,7 +27,7 @@ import MyAttendanceView from '../../components/meetings/MyAttendanceView';
 import AttendanceReportsView from '../../components/meetings/AttendanceReportsView';
 import Avatar from '../../components/common/Avatar';
 import LoadingSpinner from '../../components/common/LoadingSpinner';
-import { StartDiscussionModal } from '../../components/meetings/StartDiscussionModal';
+import { StartAttendanceModal } from '../../components/meetings/StartAttendanceModal';
 import PersonLink from '../../components/common/PersonLink';
 import { describeError, showError } from '../../utils/notices';
 import { toDayString } from '../../utils/projectMetrics';
@@ -727,8 +727,7 @@ const MeetingHub = () => {
       {isCreateModalOpen && <MeetingFormModal departments={departmentsList} onClose={() => setIsCreateModalOpen(false)} onSaved={loadData} />}
 
       {isStartingDiscussion && (
-        <StartDiscussionModal
-          departments={departmentsList}
+        <StartAttendanceModal
           onClose={() => setIsStartingDiscussion(false)}
           onStarted={(meetingId) => {
             setIsStartingDiscussion(false);

@@ -16,8 +16,13 @@ async function withPhotoLinks(rows) {
 
 export const attendanceApi = {
   getActiveSession: async () => (await apiRequest('/attendance/active-session')).session,
-  startSession: (meetingId) => apiRequest(`/attendance/meetings/${meetingId}/session`, { method: 'POST' }),
+  /** audience: { type: 'ALL' | 'MEMBERS' | 'DEPARTMENTS', ids }. A planned meeting without one is for the people it is open to. */
+  startSession: (meetingId, audience) => apiRequest(`/attendance/meetings/${meetingId}/session`, { method: 'POST', body: { audience } }),
   startDiscussion: (discussion) => apiRequest('/attendance/discussions', { method: 'POST', body: discussion }),
+
+  /** changes: { add: [personId], remove: [personId] }, only while the window is open. */
+  changePeople: (sessionId, changes) => apiRequest(`/attendance/sessions/${sessionId}/people`, { method: 'POST', body: changes }),
+  stopSession: (sessionId) => apiRequest(`/attendance/sessions/${sessionId}/stop`, { method: 'POST' }),
 
   /** Uploads the photo to private storage and marks the signed-in person present. */
   async submitPhoto({ id, meetingId }, photo) {

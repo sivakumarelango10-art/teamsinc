@@ -21,12 +21,18 @@ router.get('/mine', async (req, res) => {
 
 // Starting attendance needs a Founder who has just confirmed their second factor.
 router.post('/discussions', requireRecentFounderMfa, async (req, res) => {
-  const { title, departmentId } = req.body || {};
-  if (departmentId && !UUID.test(departmentId)) return res.status(400).json({ success: false, error: 'Choose a department.' });
-  return res.status(201).json(await attendanceService.startDiscussion({ title, departmentId }, req.user, verification(req)));
+  const { title, audience } = req.body || {};
+  res.status(201).json(await attendanceService.startDiscussion({ title, audience }, req.user, verification(req)));
 });
 router.post('/meetings/:id/session', requireRecentFounderMfa, async (req, res) => {
-  res.status(201).json(await attendanceService.startSession(req.params.id, req.user, verification(req)));
+  res.status(201).json(await attendanceService.startSession(req.params.id, req.user, verification(req), req.body?.audience));
+});
+// Only the Founder; the service checks the role.
+router.post('/sessions/:id/people', async (req, res) => {
+  res.json(await attendanceService.changePeople(req.params.id, req.body, req.user));
+});
+router.post('/sessions/:id/stop', async (req, res) => {
+  res.json(await attendanceService.stopSession(req.params.id, req.user));
 });
 
 // Founder and Admins; the service checks the role.

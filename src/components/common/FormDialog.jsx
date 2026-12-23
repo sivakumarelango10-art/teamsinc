@@ -23,7 +23,7 @@ export const CheckField = ({ label, hint, checked, onChange }) => (
   </label>
 );
 
-/** A form in a dialog. `onSubmit` may throw: the message is shown and the dialog stays open. */
+/** A form in a dialog. `onSubmit` may throw: the message is shown and the dialog stays open. It also stays open when it returns false. */
 export const FormDialog = ({ title, submitLabel, failure, canSubmit = true, onSubmit, onClose, children }) => {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -37,8 +37,8 @@ export const FormDialog = ({ title, submitLabel, failure, canSubmit = true, onSu
     setSaving(true);
     setError('');
     try {
-      await onSubmit();
-      onClose();
+      if (await onSubmit() === false) setSaving(false);
+      else onClose();
     } catch (err) {
       setError(describeError(err, failure));
       setSaving(false);

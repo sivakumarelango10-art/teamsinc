@@ -6,11 +6,14 @@ const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
 const STATUSES = ['PRESENT', 'ABSENT', 'UNMARKED'];
 const MAX_NOTE_LENGTH = 500;
+const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const MAX_CHOICES = 500;
 const DATE = /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/;
 
 /** Who is expected at a meeting (m): the Admins and Members (p) it is open to. */
+const CAN_BE_MARKED = "p.is_active AND p.role IN ('ADMIN', 'MEMBER')";
 const IS_EXPECTED = `
-  p.is_active AND p.role IN ('ADMIN', 'MEMBER') AND (
+  ${CAN_BE_MARKED} AND (
     m.visibility = 'ALL'
     OR (m.visibility LIKE 'LEADERSHIP%' AND p.role = 'ADMIN')
     OR (m.visibility LIKE 'DEPARTMENT%' AND EXISTS (
@@ -42,7 +45,56 @@ function countStatuses(records) {
 
 const groupBy = (rows, key) => rows.reduce((groups, row) => groups.set(row[key], [...(groups.get(row[key]) || []), row]), new Map());
 
-async function openSession(client, meeting, founder, { verifiedAt, method }) {
+function checkIds(ids, message) {
+  if (!Array.isArray(ids) || !ids.length || ids.length > MAX_CHOICES || !ids.every((id) => typeof id === 'string' && UUID.test(id))) {
+    throw httpError(400, message);
+  }
+  return [...new Set(ids.map((id) => id.toLowerCase()))];
+}
+
+/** The ids of these people, or an error that names who cannot be marked. */
+async function findMembers(client, ids) {
+  const wanted = checkIds(ids, 'Choose at least one person.');
+  const { rows } = await client.query(`SELECT p.id, p.full_name AS name, ${CAN_BE_MARKED} AS ok FROM public.profiles p WHERE p.id = ANY($1::uuid[])`, [wanted]);
+  const refused = rows.filter((person) => !person.ok).map((person) => person.name);
+  if (refused.length) throw httpError(400, `Attendance is for active Members and Admins. Remove: ${refused.join(', ')}.`);
+  if (rows.length !== wanted.length) throw httpError(400, 'Someone you chose is no longer in the workspace. Reload the page and choose again.');
+  return wanted;
+}
+
+/** The people an audience { type: ALL | MEMBERS | DEPARTMENTS, ids } stands for right now, each once. */
+async function findAudience(client, { type, ids } = {}) {
+  if (type === 'MEMBERS') return findMembers(client, ids);
+  if (type === 'DEPARTMENTS') {
+    const departments = checkIds(ids, 'Choose at least one department.');
+    const { rows: [{ found }] } = await client.query('SELECT count(*)::int AS found FROM public.departments WHERE id = ANY($1::uuid[])', [departments]);
+    if (found !== departments.length) throw httpError(400, 'A department you chose no longer exists. Reload the page and choose again.');
+    const { rows } = await client.query(`
+      SELECT DISTINCT p.id FROM public.department_members dm JOIN public.profiles p ON p.id = dm.user_id
+      WHERE dm.department_id = ANY($1::uuid[]) AND ${CAN_BE_MARKED}`, [departments]);
+    return rows.map((person) => person.id);
+  }
+  if (type === 'ALL') return (await client.query(`SELECT p.id FROM public.profiles p WHERE ${CAN_BE_MARKED}`)).rows.map((person) => person.id);
+  throw httpError(400, 'Choose who is expected: everyone, single people or departments.');
+}
+
+/** Lets people open a meeting they are marked for when it was not open to them already. */
+const inviteToMeeting = (client, meetingId, people) => client.query(`
+  INSERT INTO public.meeting_participants (meeting_id, profile_id)
+  SELECT m.id, p.id FROM public.meetings m JOIN public.profiles p ON p.id = ANY($2::uuid[])
+  WHERE m.id = $1 AND NOT (${IS_EXPECTED})
+  ON CONFLICT (meeting_id, profile_id) DO NOTHING`, [meetingId, people]);
+
+const announceSession = (client, meeting, session, people) => client.query(`
+  INSERT INTO public.meeting_notifications (meeting_id, recipient_id, type, title, message, metadata)
+  SELECT $1, unnest($2::uuid[]), 'ATTENDANCE_OPENED', 'Attendance is open', $3, $4::jsonb`, [
+  meeting.id, people,
+  `Mark your attendance for "${meeting.title}" with a photo before the five minutes are over.`,
+  JSON.stringify({ attendanceSessionId: session.id, expiresAt: session.expiresAt })
+]);
+
+/** Opens the window. `people` is fixed from here on: later changes to departments or accounts do not touch it. */
+async function openSession(client, meeting, founder, { verifiedAt, method }, people) {
   const { rows: [session] } = await client.query(`
     INSERT INTO public.meeting_attendance_sessions
       (meeting_id, started_by, verification_method, verified_at, started_at, expires_at)
@@ -54,33 +106,42 @@ async function openSession(client, meeting, founder, { verifiedAt, method }) {
   // People an Admin has already marked keep that result.
   const { rows: waiting } = await client.query(`
     INSERT INTO public.meeting_attendance (meeting_id, user_id, attendance_session_id)
-    SELECT m.id, p.id, $2 FROM public.meetings m JOIN public.profiles p ON ${IS_EXPECTED}
-    WHERE m.id = $1
+    SELECT $1, person, $2 FROM unnest($3::uuid[]) AS person
     ON CONFLICT (meeting_id, user_id) DO UPDATE SET attendance_session_id = EXCLUDED.attendance_session_id, updated_at = now()
       WHERE meeting_attendance.status = 'UNMARKED'
-    RETURNING user_id`, [meeting.id, session.id]);
+    RETURNING user_id`, [meeting.id, session.id, people]);
   if (!waiting.length) throw httpError(409, 'Nobody has to mark attendance for this meeting.');
 
-  await client.query(`
-    INSERT INTO public.meeting_notifications (meeting_id, recipient_id, type, title, message, metadata)
-    SELECT $1, unnest($2::uuid[]), 'ATTENDANCE_OPENED', 'Attendance is open', $3, $4::jsonb`, [
-    meeting.id, waiting.map((row) => row.user_id),
-    `Mark your attendance for "${meeting.title}" with a photo in the next five minutes.`,
-    JSON.stringify({ attendanceSessionId: session.id, expiresAt: session.expiresAt })
-  ]);
+  await inviteToMeeting(client, meeting.id, people);
+  await announceSession(client, meeting, session, waiting.map((row) => row.user_id));
   return { meetingId: meeting.id, session, waiting: waiting.length };
 }
 
+function requireFounder(user) {
+  if (user?.role !== 'FOUNDER') throw httpError(403, 'Only the Founder can start, change or stop attendance.');
+}
+
+/** Locks an open window, so that it cannot be closed or answered at the same moment. */
+async function lockOpenSession(client, sessionId) {
+  const { rows: [session] } = await client.query(`
+    SELECT s.id, s.meeting_id, s.expires_at AS "expiresAt", m.title, s.status = 'OPEN' AND s.expires_at > now() AS is_open
+    FROM public.meeting_attendance_sessions s JOIN public.meetings m ON m.id = s.meeting_id
+    WHERE s.id = $1 FOR UPDATE OF s`, [sessionId]);
+  if (!session) throw httpError(404, 'This attendance session does not exist.');
+  if (!session.is_open) throw httpError(409, 'This attendance is already closed.');
+  return session;
+}
+
 function requireFounderVerification(founder, verification) {
-  if (founder?.role !== 'FOUNDER') throw httpError(403, 'Only the Founder can start attendance.');
+  requireFounder(founder);
   if (!verification?.verifiedAt || !verification.method) {
     throw httpError(403, 'A recent Founder verification is required.', 'FOUNDER_MFA_REQUIRED');
   }
 }
 
 export const attendanceService = {
-  /** Opens the five-minute photo window for a meeting. */
-  async startSession(meetingId, founder, verification) {
+  /** Opens the five-minute photo window for a meeting: for the people it is open to, or for another audience. */
+  async startSession(meetingId, founder, verification, audience = null) {
     requireFounderVerification(founder, verification);
     return transaction(async (client) => {
       const { rows: [meeting] } = await client.query(`
@@ -89,22 +150,81 @@ export const attendanceService = {
       if (!meeting) throw httpError(404, 'Meeting not found.');
       if (meeting.status === 'CANCELLED') throw httpError(409, 'This meeting was cancelled.');
       if (!meeting.is_on) throw httpError(409, 'Attendance can be started from 15 minutes before a meeting until it ends.');
-      return openSession(client, meeting, founder, verification);
+      const people = audience ? await findAudience(client, audience) : (await client.query(`
+        SELECT p.id FROM public.meetings m JOIN public.profiles p ON ${IS_EXPECTED} WHERE m.id = $1`, [meetingId])).rows.map((person) => person.id);
+      return openSession(client, meeting, founder, verification, people);
     });
   },
 
   /** Records an unplanned discussion that is happening now and opens attendance for it. */
-  async startDiscussion({ title, departmentId = null }, founder, verification) {
+  async startDiscussion({ title, audience }, founder, verification) {
     requireFounderVerification(founder, verification);
     const name = typeof title === 'string' ? title.trim() : '';
     if (!name || name.length > 120) throw httpError(400, 'Enter a title of up to 120 characters.');
     return transaction(async (client) => {
+      // One start at a time: a second click waits here and then finds the first one.
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('attendance:' || $1::text))", [founder.id]);
+      const { rows: running } = await client.query(`
+        SELECT 1 FROM public.meeting_attendance_sessions s JOIN public.meetings m ON m.id = s.meeting_id
+        WHERE s.started_by = $1 AND s.status = 'OPEN' AND s.expires_at > now() AND m.title = $2`, [founder.id, name]);
+      if (running.length) throw httpError(409, `Attendance for "${name}" is already open.`);
+
+      const people = await findAudience(client, audience || {});
+      const departmentId = audience.type === 'DEPARTMENTS' && audience.ids.length === 1 ? audience.ids[0] : null;
+      const visibility = audience.type === 'ALL' ? 'ALL' : departmentId ? 'DEPARTMENT' : 'INVITED';
       const { rows: [meeting] } = await client.query(`
         INSERT INTO public.meetings (title, start_time, end_time, visibility, department_id, created_by)
         VALUES ($1, now(), now() + interval '1 hour', $2, $3, $4) RETURNING id, title`,
-      [name, departmentId ? 'DEPARTMENT' : 'ALL', departmentId, founder.id]);
-      return openSession(client, meeting, founder, verification);
+      [name, visibility, departmentId, founder.id]);
+      return openSession(client, meeting, founder, verification, people);
     });
+  },
+
+  /** Adds people to an open window or takes them out, as long as they have no result. */
+  async changePeople(sessionId, { add = [], remove = [] } = {}, founder) {
+    requireFounder(founder);
+    const meetingId = await transaction(async (client) => {
+      const session = await lockOpenSession(client, sessionId);
+      if (Array.isArray(remove) && !remove.length && Array.isArray(add) && !add.length) throw httpError(400, 'Choose at least one person.');
+      if (add?.length !== 0) {
+        const { rows: added } = await client.query(`
+          INSERT INTO public.meeting_attendance (meeting_id, user_id, attendance_session_id)
+          SELECT $1, person, $2 FROM unnest($3::uuid[]) AS person
+          ON CONFLICT (meeting_id, user_id) DO NOTHING RETURNING user_id`, [session.meeting_id, session.id, await findMembers(client, add)]);
+        const people = added.map((row) => row.user_id);
+        await inviteToMeeting(client, session.meeting_id, people);
+        await announceSession(client, { id: session.meeting_id, title: session.title }, session, people);
+      }
+      if (remove?.length !== 0) {
+        const people = checkIds(remove, 'Choose at least one person.');
+        const { rowCount } = await client.query(`
+          DELETE FROM public.meeting_attendance a WHERE a.meeting_id = $1 AND a.user_id = ANY($2::uuid[]) AND a.status = 'UNMARKED'
+            AND NOT EXISTS (SELECT 1 FROM public.meeting_attendance_history h WHERE h.attendance_id = a.id)`, [session.meeting_id, people]);
+        if (rowCount !== people.length) throw httpError(409, 'Someone you want to remove already has a result, or is not in this list.');
+        const { rows: left } = await client.query('SELECT 1 FROM public.meeting_attendance WHERE meeting_id = $1 LIMIT 1', [session.meeting_id]);
+        if (!left.length) throw httpError(409, 'At least one person has to stay. Stop attendance instead.');
+      }
+      return session.meeting_id;
+    });
+    return this.getMeetingAttendance(meetingId, founder);
+  },
+
+  /** Closes the window before its five minutes are over. Everyone without a result is absent. */
+  async stopSession(sessionId, founder) {
+    requireFounder(founder);
+    const meetingId = await transaction(async (client) => {
+      const session = await lockOpenSession(client, sessionId);
+      const note = 'Marked absent: the Founder closed early, before this person had answered.';
+      await client.query("UPDATE public.meeting_attendance_sessions SET status = 'CLOSED', closed_at = now() WHERE id = $1", [session.id]);
+      await client.query(`
+        WITH absent AS (
+          UPDATE public.meeting_attendance SET status = 'ABSENT', marked_at = now(), marked_by = NULL, correction_note = $2, updated_at = now()
+          WHERE attendance_session_id = $1 AND status = 'UNMARKED' RETURNING id, meeting_id, user_id)
+        INSERT INTO public.meeting_attendance_history (attendance_id, meeting_id, user_id, previous_status, new_status, changed_by, correction_note)
+        SELECT id, meeting_id, user_id, 'UNMARKED', 'ABSENT', $3, $2 FROM absent`, [session.id, note, founder.id]);
+      return session.meeting_id;
+    });
+    return this.getMeetingAttendance(meetingId, founder);
   },
 
   /** The open window this person can answer, or null. One that still waits for them comes first. */
@@ -162,7 +282,7 @@ export const attendanceService = {
     });
   },
 
-  /** Everyone expected at a meeting or already recorded for it, with the totals. */
+  /** Everyone the window was opened for. Before that: everyone expected now or already recorded. */
   async getMeetingAttendance(meetingId, user) {
     requireLeader(user);
     await closeExpiredSessions();
@@ -182,7 +302,8 @@ export const attendanceService = {
         JOIN public.profiles p ON true
         LEFT JOIN public.meeting_attendance a ON a.meeting_id = m.id AND a.user_id = p.id
         LEFT JOIN public.profiles marker ON marker.id = a.marked_by
-        WHERE m.id = $1 AND (a.id IS NOT NULL OR ${IS_EXPECTED})
+        WHERE m.id = $1 AND (a.id IS NOT NULL OR (${IS_EXPECTED}
+          AND NOT EXISTS (SELECT 1 FROM public.meeting_attendance_sessions s WHERE s.meeting_id = m.id)))
         ORDER BY p.full_name`, [meetingId, user.role === 'FOUNDER'])
     ]);
     if (!meeting) throw httpError(404, 'Meeting not found.');

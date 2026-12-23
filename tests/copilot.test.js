@@ -209,8 +209,24 @@ describe('Research', () => {
     await api.request(user, 'POST', '/api/v1/ai/keys', { provider: 'gemini', key: 'AIza-personal-gemini-key-GEM1' });
     const { status, body } = await api.request(user, 'POST', '/api/v1/ai/research', { question: 'x' });
     assert.equal(status, 429);
-    assert.match(body.error, /no web search left.*plan/);
+    assert.match(body.error, /^Google Gemini has no web search left for your key\. .*free plan has no web search.*billing.*another provider/);
     assert.equal((await api.request(user, 'GET', '/api/v1/ai/keys')).body.keys[0].status, 'connected');
+  });
+
+  it('searches with a model that Groq still runs, and lets it step in for Gemini', async () => {
+    const user = await database.createUser('Gil Groq');
+    script = [() => says('OK'), () => ({ content: 'OK' })];
+    await api.request(user, 'POST', '/api/v1/ai/keys', { provider: 'gemini', key: 'AIza-personal-gemini-key-GEM2' });
+    assert.equal((await api.request(user, 'POST', '/api/v1/ai/keys', { provider: 'groq', key: 'gsk_personal-groq-key-GRQ1' })).status, 200);
+    script = [() => Response.json({ error: {} }, { status: 429 }), () => ({
+      content: 'It is 19【2†L6-L10】.', executed_tools: [{ type: 'browser_search', search_results: { results: [{ url: 'https://postgresql.org/a', title: 'PostgreSQL' }] } }]
+    })];
+    const { status, body } = await api.request(user, 'POST', '/api/v1/ai/research', { question: 'Latest Postgres?' });
+    assert.equal(status, 200, body.error);
+    const sent = requests.at(-1).body;
+    assert.deepEqual([sent.model, sent.tools, sent.tool_choice, sent.reasoning_effort], ['openai/gpt-oss-120b', [{ type: 'browser_search' }], 'required', 'low']);
+    assert.deepEqual([body.text, body.sources], ['It is 19.', [{ url: 'https://postgresql.org/a', title: 'PostgreSQL' }]]);
+    assert.equal(body.notice, 'Google Gemini has no web search left for your key. Groq answered instead.');
   });
 });
 

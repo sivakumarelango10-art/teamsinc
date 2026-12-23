@@ -1,6 +1,6 @@
 import { getServerEnv } from '../env.js';
 import { httpError } from '../utils/httpError.js';
-import { answerTokens } from './aiProviders.js';
+import { AI_PROVIDERS, answerTokens } from './aiProviders.js';
 import { askRecorded } from './aiUsageService.js';
 
 const ATTEMPT_MS = 12_000;
@@ -39,7 +39,7 @@ export function openWorkspaceAi({ id: profileId, role }, feature, startedAt = Da
   ];
   if (chosen && keys.gemini) models = [{ provider: 'gemini', model: chosen, mode: workspaceMode }, ...(fallback === 'none' ? [] : models.filter(({ model }) => model !== chosen))];
   if (feature === 'research') {
-    models = [...(keys.gemini ? [{ provider: 'gemini', model: MODELS[0] }] : []), ...(keys.groq ? [{ provider: 'groq', model: 'groq/compound' }] : [])];
+    models = [...(keys.gemini ? [{ provider: 'gemini', model: MODELS[0] }] : []), ...(keys.groq ? [{ provider: 'groq', model: AI_PROVIDERS.groq.searchModel }] : [])];
   }
   if (!models.length) throw httpError(503, 'AI is not configured for this workspace role.');
 
@@ -65,7 +65,7 @@ export function openWorkspaceAi({ id: profileId, role }, feature, startedAt = Da
     }
     const limited = failures.find(({ kind }) => kind === 'limited');
     if (limited) {
-      const message = feature === 'research' ? 'The workspace AI has no web search left. Its plan may not include web search.' : 'AI provider rate limit reached. Please retry shortly.';
+      const message = feature === 'research' ? 'The workspace AI has no web search left.' : 'AI provider rate limit reached. Please retry shortly.';
       throw Object.assign(httpError(429, message), { retryAfter: limited.retryAfter });
     }
     console.error('[AI] The workspace AI did not answer:', failures.map(({ status, reason }) => status || reason).join(', '));

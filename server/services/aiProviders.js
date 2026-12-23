@@ -272,12 +272,14 @@ export const AI_PROVIDERS = {
     name: 'Groq',
     keyPage: 'https://console.groq.com/keys',
     defaultModel: describe('openai/gpt-oss-120b', { tools: true, modes: BASIC_MODES }),
-    searchModel: 'groq/compound', // searches the web by itself
+    searchModel: 'openai/gpt-oss-120b', // only the gpt-oss models can search the web
     modesOf: groqModes,
     maxTokens: 3000, // counts against the limit per minute, even when it is not used
-    ask: openAiApi(`${GROQ_URL}/chat/completions`, ({ model, maxTokens, mode }) => ({
+    ask: openAiApi(`${GROQ_URL}/chat/completions`, ({ model, maxTokens, mode, webSearch }) => ({
       max_completion_tokens: maxTokens,
-      ...(mode && groqModes(model).length > 1 && { reasoning_effort: effortOf(mode) })
+      ...(mode && groqModes(model).length > 1 && { reasoning_effort: effortOf(mode) }),
+      // Groq recommends 'low' here, because more effort opens many more pages.
+      ...(webSearch && { tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low' })
     }), readGroqQuota),
     listModels: listGroqModels
   },

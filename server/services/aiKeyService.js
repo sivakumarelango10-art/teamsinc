@@ -282,8 +282,10 @@ function planOrder(keys, { preferred, fallback }, hasWorkspace) {
   return [...new Set([first, ...others])].filter((id) => (id === WORKSPACE ? hasWorkspace : id));
 }
 
+// Google refuses a search that the plan does not include in the same way as one above the limit.
+const SEARCH_HELP = "Google's free plan has no web search. A Google key with billing, or a key of another provider in Settings, can search.";
 const failureOf = (err, name, feature) => {
-  if (feature === 'research' && err.kind === 'limited') err.message = `${name} has no web search left for your key. Its plan may not include web search.`;
+  if (feature === 'research' && err.kind === 'limited') err.message = `${name} has no web search left for your key.`;
   return err;
 };
 
@@ -338,5 +340,6 @@ export async function askAi({ id: profileId, role }, feature, answer, { withWork
     }
   }
   const main = failures.find(({ isShared }) => isShared) || failures[0];
-  throw Object.assign(httpError(main.statusCode, failures.map(({ message }) => message).join(' ')), { retryAfter: main.retryAfter });
+  const help = feature === 'research' && failures.some(({ statusCode }) => statusCode === 429) ? [SEARCH_HELP] : [];
+  throw Object.assign(httpError(main.statusCode, [...failures.map(({ message }) => message), ...help].join(' ')), { retryAfter: main.retryAfter });
 }

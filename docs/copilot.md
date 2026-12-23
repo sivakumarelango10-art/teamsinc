@@ -32,7 +32,7 @@ The page receives each step when it really happens (`Accept: application/x-ndjso
 
 ## `/research`
 
-Searches the web with the search of the provider: Google Search for Gemini, `groq/compound` for Groq, `openrouter:web_search` for OpenRouter. Only the question is sent, never workspace data or the chat. Sources are shown as the provider returned them; without sources a warning appears. Google allows its search only on some plans.
+Searches the web with the search of the provider: Google Search for Gemini, `browser_search` with `gpt-oss-120b` for Groq, `openrouter:web_search` for OpenRouter. Only the question is sent, never workspace data or the chat. Sources are shown as the provider returned them; without sources a warning appears. The free plan of Google has no web search for the current models: every search is refused with 429, while normal questions work. OpenRouter charges credits for each search.
 
 ## Finding problems (Founder and Admin)
 

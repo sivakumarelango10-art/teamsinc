@@ -3,7 +3,12 @@ import { SINC } from '../../pages/public/pageList';
 
 export const SincLink = ({ children = 'SINC', className = 'text-white underline underline-offset-4' }) => <a href={SINC.link} className={className}>{children}</a>;
 
-/** Says whose product this is. */
+export const FounderLink = () => <a href={SINC.founder.link} className="text-white underline underline-offset-4">{SINC.founder.name}</a>;
+
+/** Says whose product this is and who made it. */
 export const SincCredit = ({ className = '' }) => (
-  <p className={`text-neutral-400 ${className}`}>TeamSinc is a product of <SincLink />, the {SINC.fullName}</p>
+  <div className={`space-y-1.5 text-neutral-400 ${className}`}>
+    <p>TeamSinc is a product of <SincLink />, the {SINC.fullName}</p>
+    <p>Founder: <FounderLink />. Developed by {SINC.founder.name} and SINC</p>
+  </div>
 );

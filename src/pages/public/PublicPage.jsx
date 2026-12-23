@@ -2,7 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from '../../components/common/BrandLogo';
 import { LegalLinks } from '../../components/common/LegalLinks';
-import { SincCredit, SincLink } from '../../components/common/SincCredit';
+import { FounderLink, SincCredit, SincLink } from '../../components/common/SincCredit';
 import { CONTACT } from '../legal/legalDetails';
 import { PUBLIC_PAGES, SINC } from './pageList';
 
@@ -231,6 +231,7 @@ const Help = () => (
 
 const ABOUT = [
   ['A product of SINC', <><SincLink key="sinc" />, the {SINC.fullName}, is a technology community in Bengaluru where developers, designers and founders build together. TeamSinc is the workspace of its team. To learn about the community or to join it, visit <SincLink key="site">sincommunity.in</SincLink>.</>],
+  ['Founder and development', <><FounderLink key="founder" /> is the founder of SINC. TeamSinc is developed by {SINC.founder.name} and SINC.</>],
   ['Who it is for', <>TeamSinc is used inside SINC. It is not sold, and there is no public sign-up or price list. If you were invited, <Link key="in" to="/login" reloadDocument className={LINK}>sign in</Link> with the Google account you were registered with.</>],
   ['Access and safety', <>Every account has one of four roles, and the database applies the rules of that role to each request. Access ends at once when an account is deactivated. Opening attendance needs a second confirmation from the Founder. Connections are encrypted, and personal AI keys are encrypted again before they are stored.</>],
   ['What it is built on', <>The website and its server run on Vercel. Supabase provides the database, the sign-in and the storage for files, in Tokyo. AI requests go to Google Gemini, Groq or OpenRouter, depending on what the person chose. The <Link key="privacy" to="/privacy" className={LINK}>privacy notice</Link> lists what each of them receives.</>],

@@ -4,7 +4,8 @@ export const SITE = 'https://team.sincommunity.in';
 /** The organisation TeamSinc belongs to. `link` is what people open. `url` is only for search data: the address its website names as its main one. */
 export const SINC = {
   name: 'SINC', fullName: 'Society for Innovation, Network & Collaboration', link: 'https://sincommunity.in', url: 'https://www.sincommunity.in/', logo: 'https://www.sincommunity.in/images/brand/sinc-logo.jpeg',
-  profiles: ['https://www.instagram.com/sincommunity.in/', 'https://www.linkedin.com/company/sincommunity']
+  profiles: ['https://www.instagram.com/sincommunity.in/', 'https://www.linkedin.com/company/sincommunity'],
+  founder: { name: 'Elango S', link: 'https://www.sincommunity.in/leadership/elango-s' }
 };
 
 export const PUBLIC_PAGES = [
@@ -22,7 +23,7 @@ export const PUBLIC_PAGES = [
   },
   {
     path: '/about', file: 'about.html', name: 'About', title: 'About TeamSinc, a product of SINC',
-    description: 'TeamSinc is a product of SINC (sincommunity.in). What it is, who can use it, how private data is protected, and which services it is built on.'
+    description: 'TeamSinc is a product of SINC (sincommunity.in), developed by its founder Elango S and SINC. Who can use it, how data is protected, and what it is built on.'
   },
   { path: '/terms', file: 'terms.html', name: 'Terms of use', needsApp: true, title: 'Terms of use | TeamSinc', description: 'The rules for using the TeamSinc workspace: accounts, what is not allowed, AI features and ending access.' },
   { path: '/privacy', file: 'privacy.html', name: 'Privacy notice', needsApp: true, title: 'Privacy notice | TeamSinc', description: 'Which data the TeamSinc workspace stores, why, who else handles it, how long it is kept, and what you can change yourself.' },

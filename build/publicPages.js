@@ -9,16 +9,18 @@ const escapeHtml = (text) => text.replaceAll('&', '&amp;').replaceAll('"', '&quo
 /** Only facts: no ratings, prices or addresses, because there are none. */
 function structuredData({ path: pagePath, name, title, description }) {
   const url = SITE + pagePath;
-  // The same id as on the website of SINC, so that both sites speak of one organisation.
-  const organisation = { '@type': 'Organization', '@id': `${SINC.url}#organization`, name: SINC.name, alternateName: [SINC.fullName, 'SINC Community', 'sincommunity'], url: SINC.url, logo: SINC.logo, sameAs: SINC.profiles };
-  const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'TeamSinc', alternateName: ['Team SINC', 'SINC Workspace', 'team.sincommunity.in'], url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': organisation['@id'] } };
+  // The same ids as on the website of SINC, so that both sites speak of one organisation and one founder.
+  const founder = { '@type': 'Person', '@id': `${SINC.founder.link}#person`, name: SINC.founder.name, jobTitle: 'Founder', url: SINC.founder.link };
+  const organisation = { '@type': 'Organization', '@id': `${SINC.url}#organization`, name: SINC.name, alternateName: [SINC.fullName, 'SINC Community', 'sincommunity'], url: SINC.url, logo: SINC.logo, sameAs: SINC.profiles, founder: { '@id': founder['@id'] } };
+  const creator = [{ '@id': founder['@id'] }, { '@id': organisation['@id'] }];
+  const website = { '@type': 'WebSite', '@id': `${SITE}/#website`, name: 'TeamSinc', alternateName: ['Team SINC', 'SINC Workspace', 'team.sincommunity.in'], url: `${SITE}/`, inLanguage: 'en', publisher: { '@id': organisation['@id'] }, creator };
   const page = { '@type': pagePath === '/about' ? 'AboutPage' : 'WebPage', '@id': `${url}#page`, url, name: title, description, inLanguage: 'en', isPartOf: { '@id': website['@id'] } };
   const more = pagePath === '/' ? {
-    '@type': 'SoftwareApplication', name: 'TeamSinc', image: `${SITE}/logo.png`, url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', description, publisher: { '@id': organisation['@id'] }
+    '@type': 'SoftwareApplication', name: 'TeamSinc', image: `${SITE}/logo.png`, url: `${SITE}/`, applicationCategory: 'BusinessApplication', operatingSystem: 'Web browser', description, publisher: { '@id': organisation['@id'] }, creator
   } : {
     '@type': 'BreadcrumbList', itemListElement: [{ '@type': 'ListItem', position: 1, name: 'TeamSinc', item: `${SITE}/` }, { '@type': 'ListItem', position: 2, name, item: url }]
   };
-  return JSON.stringify({ '@context': 'https://schema.org', '@graph': [organisation, website, page, more] }).replaceAll('<', '\\u003c');
+  return JSON.stringify({ '@context': 'https://schema.org', '@graph': [organisation, founder, website, page, more] }).replaceAll('<', '\\u003c');
 }
 
 function headOf(page) {

@@ -175,6 +175,25 @@ describe('Public pages', () => {
     assert.match(read('public/llms.txt'), /product of SINC/);
   });
 
+  it('name the founder and who developed TeamSinc, to people and to search engines', () => {
+    const profile = 'https://www.sincommunity.in/leadership/elango-s';
+    for (const { path, file } of PUBLIC_PAGES) {
+      const html = pages[file];
+      const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '').replaceAll('&amp;', '&');
+      assert.match(text, /Founder: Elango S/, path);
+      assert.match(text, /Developed by Elango S and SINC/, path);
+      assert.ok(html.includes(`<a href="${profile}"`), path);
+      const graph = JSON.parse(one(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))['@graph'];
+      const find = (type) => graph.find((entry) => entry['@type'] === type);
+      const person = find('Person');
+      assert.deepEqual([person['@id'], person.name, person.jobTitle, person.url], [`${profile}#person`, 'Elango S', 'Founder', profile], path);
+      assert.equal(find('Organization').founder['@id'], person['@id']);
+      assert.deepEqual(find('WebSite').creator.map((entry) => entry['@id']), [person['@id'], find('Organization')['@id']]);
+      if (path === '/') assert.deepEqual(find('SoftwareApplication').creator, find('WebSite').creator);
+    }
+    assert.match(read('public/llms.txt'), /Elango S/);
+  });
+
   it('start without the code of the app, which stays hidden from search engines', () => {
     for (const { file, needsApp } of PUBLIC_PAGES) assert.equal(/type="module"/.test(pages[file]), Boolean(needsApp), file);
     assert.match(pages['index.html'], /<script src="\/start\.js"><\/script>/);

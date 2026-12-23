@@ -7,12 +7,14 @@ import attendanceRoutes from './routes/attendanceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import callsRoutes from './routes/callsRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
+import { addRequestReference } from './middleware/requestReference.js';
 import { recordIssue, watchSlowRequests } from './services/issueService.js';
 
 export const app = express();
 
 // Core Security & Parsing Middleware
 app.disable('x-powered-by');
+app.use(addRequestReference);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 
@@ -66,6 +68,13 @@ const handleHealth = async (req, res) => {
 app.get('/health', handleHealth);
 app.get('/api/health', handleHealth);
 
+// Set VITE_MAINTENANCE=1 in Vercel and deploy again: the page shows a notice and the API answers this.
+app.use('/api', (req, res, next) => {
+  if (process.env.VITE_MAINTENANCE !== '1') return next();
+  res.setHeader('Retry-After', '600');
+  return res.status(503).json({ success: false, error: 'TeamSync is being updated. Please try again in a few minutes.', code: 'MAINTENANCE' });
+});
+
 // Mount API Routes
 app.use('/api', watchSlowRequests);
 app.use('/api/v1/tickets', ticketsRoutes);
@@ -96,7 +105,7 @@ app.use(async (err, req, res, _next) => {
   const safeMessage = err.type === 'entity.parse.failed' ? 'The request is not valid JSON.' : sanitizeDbErrorMessage(err);
 
   // Safe logging: never log sensitive headers, connection strings, or passwords
-  console.error(`[API Error] ${req.method} ${req.path} - ${statusCode}:`, safeMessage);
+  console.error(JSON.stringify({ level: 'error', requestId: req.requestId, method: req.method, path: req.path, status: statusCode, message: safeMessage }));
 
   // Awaited, because a server on Vercel can be paused as soon as the answer is sent.
   if (statusCode === 500) await recordIssue({ kind: 'api_error', source: `${req.method} ${req.originalUrl}`, message: safeMessage });

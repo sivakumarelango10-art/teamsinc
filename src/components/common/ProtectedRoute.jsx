@@ -2,10 +2,11 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { getRolePath } from '../../utils/roles';
+import { StatusPage } from '../../pages/common/StatusPage';
 import LoadingSpinner from './LoadingSpinner';
 
 const ProtectedRoute = ({ children, allowedRoles }) => {
-  const { user, profile, loading } = useAuth();
+  const { profile, loading, isUnreachable } = useAuth();
   const location = useLocation();
 
   if (loading) {
@@ -16,12 +17,14 @@ const ProtectedRoute = ({ children, allowedRoles }) => {
     );
   }
 
-  if (!user || !profile) {
+  // Signed in, but the profile could not be loaded: signing in again would not help.
+  if (!profile && isUnreachable) return <StatusPage kind="unavailable" />;
+  if (!profile) {
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(profile.role)) {
-    return <Navigate to={getRolePath(profile.role)} replace />;
+    return <StatusPage kind="forbidden" homePath={getRolePath(profile.role)} />;
   }
 
   return children;

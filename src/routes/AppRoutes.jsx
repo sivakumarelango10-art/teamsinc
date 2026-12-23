@@ -40,6 +40,7 @@ const MyReportedBugs = lazyWithRetry(() => import('../pages/bugs/MyReportedBugs'
 const MeetingHub = lazyWithRetry(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
 const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile');
 const Settings = lazyWithRetry(() => import('../pages/settings/Settings'), 'Settings');
+const Legal = lazyWithRetry(() => import('../pages/legal/LegalPages'), 'LegalPages');
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
 const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
@@ -70,6 +71,11 @@ export const AppRoutes = () => {
         path="/login"
         element={profile ? goTo('dashboard') : <Login />}
       />
+
+      {/* Open to everybody, signed in or not */}
+      <Route path="/terms" element={<Legal page="terms" />} />
+      <Route path="/privacy" element={<Legal page="privacy" />} />
+      <Route path="/cookies" element={<Legal page="cookies" />} />
 
       {/* Founder Protected Routes */}
       <Route

@@ -12,7 +12,7 @@ router.post('/page-errors', limitReports, async (req, res) => {
   const { message, page } = req.body || {};
   if (typeof message !== 'string' || !message.trim() || typeof page !== 'string') throw httpError(400, 'An error report needs a message and a page.');
   await recordIssue({ kind: 'page_error', source: page.slice(0, 500), message: message.slice(0, 2000) });
-  return res.status(201).json({ success: true });
+  return res.status(201).json({ success: true, reference: req.requestId });
 });
 
 router.post('/issues/:id/resolve', async (req, res) => {

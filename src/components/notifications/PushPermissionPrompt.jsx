@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { Bell, BellOff, X, Check } from 'lucide-react';
 import notificationService from '../../utils/notificationService';
 import { useAuth } from '../../hooks/useAuth';
+import { needsChoice, watchChoice } from '../../utils/cookieChoice';
 import { hasUserDismissedPrompt, markPromptDismissed } from '../../utils/pushSubscriptionManager';
 
 /**
@@ -16,6 +17,7 @@ import { hasUserDismissedPrompt, markPromptDismissed } from '../../utils/pushSub
  */
 const PushPermissionPrompt = () => {
   const { profile } = useAuth();
+  const isAskingAboutCookies = useSyncExternalStore(watchChoice, needsChoice); // one question at a time, in the same corner
   const [visible, setVisible] = useState(false);
   const [state, setState] = useState('idle'); // 'idle' | 'requesting' | 'granted' | 'denied'
 
@@ -27,6 +29,7 @@ const PushPermissionPrompt = () => {
     // 4. User is logged in
     if (
       !profile?.id ||
+      isAskingAboutCookies ||
       !('Notification' in window) ||
       Notification.permission !== 'default' ||
       hasUserDismissedPrompt()
@@ -37,7 +40,7 @@ const PushPermissionPrompt = () => {
     // Defer showing by 3 seconds so it doesn't pop up immediately on load
     const timer = setTimeout(() => setVisible(true), 3000);
     return () => clearTimeout(timer);
-  }, [profile?.id]);
+  }, [profile?.id, isAskingAboutCookies]);
 
   const handleEnable = async () => {
     setState('requesting');

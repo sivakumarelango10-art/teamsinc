@@ -169,6 +169,7 @@ AI-generated actions should remain subject to explicit user confirmation and the
 | `npm run api` | Start the standalone Express API |
 | `npm run lint` | Check the code with ESLint |
 | `npm run verify` | Lint, all tests and the build, as CI does |
+| `npm run eval:ai` | Asks the real AI questions about made-up data: see [docs/operations.md](docs/operations.md) |
 | `npm test` | Run the complete Node test suite |
 | `npm run test:security` | Run API authentication and CORS regression tests |
 | `npm run security:audit` | Audit production npm dependencies for high/critical vulnerabilities |

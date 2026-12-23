@@ -1,0 +1,38 @@
+# Used by the "Secrets" job on every push. To scan by hand: gitleaks git . --redact
+[extend]
+useDefault = true
+
+[[rules]]
+id = "postgres-password"
+description = "A database address with a password"
+regex = '''postgres(?:ql)?://[^\s:/@'"`]+:([^\s@'"`]{6,})@'''
+secretGroup = 1
+keywords = ["postgres"]
+[[rules.allowlists]]
+description = "Placeholders of the documentation and tests"
+regexTarget = "secret"
+regexes = ['''(?i)^[\[<$%{*]''', '''(?i)password|placeholder|example|secret$''']
+
+[[rules]]
+id = "groq-key"
+description = "Groq API key"
+regex = '''\bgsk_[A-Za-z0-9]{40,}\b'''
+keywords = ["gsk_"]
+
+[[rules]]
+id = "openrouter-key"
+description = "OpenRouter API key"
+regex = '''\bsk-or-v1-[0-9a-f]{40,}\b'''
+keywords = ["sk-or-v1-"]
+
+[[rules]]
+id = "supabase-secret-key"
+description = "Supabase secret key"
+regex = '''\bsb_secret_[A-Za-z0-9_-]{20,}'''
+keywords = ["sb_secret_"]
+
+[[allowlists]]
+description = "Made-up keys of the tests: words instead of random characters"
+paths = ['''^tests/''']
+condition = "AND"
+regexes = ['''^gsk_a-(?:second|third|replacement)-''']

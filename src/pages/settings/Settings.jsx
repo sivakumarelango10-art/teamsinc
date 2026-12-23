@@ -1,5 +1,7 @@
 import React from 'react';
 import { Check } from 'lucide-react';
+import { CookieSettingsButton } from '../../components/common/CookieChoice';
+import { LegalLinks } from '../../components/common/LegalLinks';
 import { AiKeysSection } from '../../components/settings/AiKeysSection';
 import { useTheme } from '../../context/ThemeContext';
 import { THEMES } from '../../theme/themes';
@@ -45,6 +47,14 @@ const Settings = () => {
         </div>
       </section>
       <AiKeysSection />
+      <section className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 sm:p-6">
+        <h2 className="text-lg font-bold text-white">Privacy</h2>
+        <p className="mt-1 text-xs leading-relaxed text-neutral-400">What this device may store, and what TeamSinc does with your data.</p>
+        <div className="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
+          <CookieSettingsButton className="rounded-xl border border-neutral-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900" />
+          <LegalLinks />
+        </div>
+      </section>
     </div>
   );
 };

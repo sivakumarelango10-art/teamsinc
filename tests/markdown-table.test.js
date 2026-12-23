@@ -81,3 +81,14 @@ npm run test
     });
   });
 });
+
+it('names the site behind a link whose text does not', () => {
+  const hostOf = (text) => tokenizeInline(text).find(({ type }) => type === 'link')?.host;
+  assert.equal(hostOf('[Open the report](https://evil.test/?data=secret)'), 'evil.test');
+  assert.equal(hostOf('[team.sincommunity.in](https://evil.test/a)'), 'evil.test');
+  assert.equal(hostOf('[https://docs.test/a](https://docs.test/a)'), undefined);
+  assert.equal(hostOf('https://docs.test/a'), undefined);
+  assert.equal(hostOf('[Mia](/profile/1)'), undefined);
+  assert.deepEqual(tokenizeInline('![x](https://evil.test/p.png)').map(({ type }) => type), ['text', 'link']); // never loads a picture
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', '//evil.test', '/founder/users']) assert.ok(tokenizeInline(`[x](${bad})`).every(({ type }) => type === 'text'), bad);
+});

@@ -442,20 +442,9 @@ INSERT INTO public.departments (name, description) VALUES
 ON CONFLICT (name) DO NOTHING;
 
 -- -----------------------------------------------------------------------------
--- SEED REGISTERED PROFILES (Founder + Founding Advisor + Authorized Team Members)
+-- PEOPLE ARE NOT PART OF THE SCHEMA
 -- -----------------------------------------------------------------------------
-INSERT INTO public.profiles (full_name, email, role, is_active) VALUES
-    ('Sivakumar Elango', 'sivakumarelango10@gmail.com', 'FOUNDER', true),
-    ('Aaditya RM', 'aaditya.rm@kalvium.com', 'FOUNDING_ADVISOR', true),
-    ('Alina Syed Ali', 'alinasyedali786@gmail.com', 'MEMBER', true),
-    ('Yashas', 'yashas1325143@gmail.com', 'MEMBER', true),
-    ('Kavya Ramesh', 'kavyaramesh293@gmail.com', 'MEMBER', true),
-    ('Prajith P', 'prajith.p.dev.1@gmail.com', 'MEMBER', true),
-    ('SG Jitbros', 'sgjitbros@gmail.com', 'MEMBER', true)
-ON CONFLICT (email) DO UPDATE
-SET full_name = EXCLUDED.full_name,
-    role = EXCLUDED.role,
-    is_active = true;
+-- Register the first Founder by hand: INSERT INTO public.profiles (full_name, email, role) VALUES (...).
 
 -- -----------------------------------------------------------------------------
 -- 6. COMPANY-WIDE & LEADERSHIP TEAM CHAT MESSAGES

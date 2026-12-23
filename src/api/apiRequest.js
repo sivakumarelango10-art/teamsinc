@@ -35,9 +35,12 @@ export async function apiRequest(path, { method = 'GET', body, headers } = {}) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || !result) {
-    const failure = new Error(result?.error || 'The server could not complete this request. Please try again.');
+    const text = result?.error || 'The server could not complete this request. Please try again.';
+    const reference = result?.requestId;
+    const failure = new Error(response.status >= 500 && reference ? `${text} Reference: ${reference}` : text);
     failure.status = response.status;
     failure.code = result?.code;
+    failure.reference = reference;
     throw failure;
   }
   return result;

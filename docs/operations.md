@@ -1,0 +1,40 @@
+# Operations
+
+## When something fails
+
+Every answer of the API has an `X-Request-Id`. A failure also carries it in its body:
+
+```json
+{ "success": false, "error": "An unexpected server error occurred.", "category": "server_error", "requestId": "3f9a1c0b72de", "retry": true }
+```
+
+- `category`: `invalid_request`, `sign_in_required`, `not_allowed`, `not_found`, `conflict`, `gone`, `too_large`, `too_many_requests`, `unavailable` or `server_error`.
+- `retry` is there when the same request can work later (429 and 5xx). `Retry-After` says when, if it is known.
+- The page shows the reference with server errors. Search the logs in Vercel for it: each failure is one line of JSON with the reference, method, path, status and cleaned message.
+- Repeated problems are counted in `system_issues`. The Founder and Admins ask the Copilot "Which problems does the app have?" ([copilot.md](copilot.md)).
+
+## Monitoring
+
+- `GET /api/health` answers 200, or 503 when the database cannot be reached.
+- The workflow **Uptime** opens the live site every 30 minutes. When it fails, GitHub sends an e-mail to the person who last changed its schedule. Check in GitHub under Settings, Notifications, Actions that these e-mails are on. A dedicated service is faster; point it at `/api/health`.
+
+## Maintenance
+
+Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the API answers 503 with `Retry-After`; `/api/health` keeps working. Remove the variable and deploy again to open the app.
+
+## Addresses
+
+`vercel.json` lists the pages of the app. **A new top-level route has to be added there**, otherwise it answers 404 with `public/404.html`; `tests/public-pages.test.js` checks this. Search engines may list only the sign-in and legal pages.
+
+## Secrets
+
+CI scans all files and every commit since 23 December 2026 with Gitleaks and `.gitleaks.toml`. If it finds a real secret, first replace that secret at its provider, then remove it from the code. Removing it alone is not enough, because the repository is public.
+
+## Legal pages and cookies
+
+- `src/pages/legal/legalDetails.js` holds the name, contact, governing law and photo retention. The pages say "draft" until all four are filled in. Have them checked by a lawyer.
+- `src/utils/cookieChoice.js` keeps the choice on the device. Page statistics (Vercel Web Analytics) load only after "Accept". When a new optional purpose is added, describe it on `/cookies` and raise `CHOICE_VERSION`, so that everybody is asked again.
+
+## Quality of the Copilot
+
+`npm run eval:ai` asks the real AI six questions about made-up data: facts, missing data, preparing a change, text planted by others, rights and language. Run it after changing the instructions, tools or default model. It uses the Gemini key in `.env`.

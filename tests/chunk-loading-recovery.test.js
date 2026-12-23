@@ -68,7 +68,7 @@ describe('TeamSync Chunk Loading & Safe Recovery Test Suite', () => {
     const spaRewrite = config.rewrites.find(r => r.destination === '/index.html');
     assert.ok(spaRewrite, 'Must have SPA rewrite to index.html');
     assert.ok(
-      spaRewrite.source.includes('assets/'),
+      !new RegExp(`^${spaRewrite.source}$`).test('/assets/index-old.js'),
       'SPA rewrite must exclude /assets/ so missing JS assets return 404 instead of HTML'
     );
   });

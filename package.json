@@ -10,6 +10,7 @@
     "api": "node server/index.js",
     "lint": "eslint .",
     "test": "node --test --test-concurrency=4 --test-timeout=60000 tests/*.test.js",
+    "eval:ai": "node --test tests/evaluations/copilot.eval.mjs",
     "test:security": "node --test tests/security-middleware.test.js",
     "verify": "npm run lint && npm test && npm run build",
     "security:audit": "npm audit --omit=dev --audit-level=high"

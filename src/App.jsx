@@ -7,6 +7,7 @@ import { CallNotificationProvider } from './context/CallNotificationContext';
 import AppRoutes from './routes/AppRoutes';
 import PushPermissionPrompt from './components/notifications/PushPermissionPrompt';
 import Notices from './components/common/Notices';
+import { CookieBanner } from './components/common/CookieChoice';
 
 function App() {
   return (
@@ -17,6 +18,7 @@ function App() {
             <CallNotificationProvider>
               <AppRoutes />
               <PushPermissionPrompt />
+              <CookieBanner />
               <Notices />
             </CallNotificationProvider>
           </PresenceProvider>

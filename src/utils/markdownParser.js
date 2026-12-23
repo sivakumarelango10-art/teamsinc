@@ -199,6 +199,12 @@ export const parseMarkdownBlocks = (content) => {
 /** Links people type may only open web pages, mail or a profile; never run a script. */
 const isSafeHref = (href) => /^(https?:\/\/|mailto:|\/profile\/)/i.test(href.trim());
 
+/** The site a link opens, unless its whole text is that address already. A text can promise anything. */
+const hiddenHost = (text, href) => {
+  if (!/^https?:/i.test(href) || !URL.canParse(href) || text.trim() === href.trim()) return {};
+  return { host: new URL(href).host };
+};
+
 /**
  * Tokenize inline text into tokens:
  * - text
@@ -225,7 +231,7 @@ export const tokenizeInline = (text) => {
     } else if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
       const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (match && isSafeHref(match[2])) {
-        tokens.push({ type: 'link', text: match[1], href: match[2] });
+        tokens.push({ type: 'link', text: match[1], href: match[2], ...hiddenHost(match[1], match[2]) });
       } else {
         tokens.push({ type: 'text', text: part });
       }

@@ -1,0 +1,22 @@
+name: Uptime
+
+# Looks at the live site every 30 minutes. When it fails, GitHub sends an e-mail to whoever last changed the schedule.
+# GitHub turns the schedule off after 60 days without a commit; the Actions tab turns it on again.
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      SITE: https://team.sincommunity.in
+    steps:
+      - name: API and database
+        run: curl -fsS --retry 3 --retry-delay 20 --retry-all-errors --max-time 20 "$SITE/api/health"
+      - name: Page
+        run: curl -fsS --retry 3 --retry-delay 20 --retry-all-errors --max-time 20 "$SITE/login" | grep -q 'id="root"'

@@ -55,6 +55,7 @@ const renderInlineTokens = (text, keyPrefix = 'inline') => {
             className="text-purple-400 hover:text-purple-300 underline font-medium inline-flex items-center gap-0.5"
           >
             <span>{t.text}</span>
+            {t.host && <span className="font-normal text-neutral-400">({t.host})</span>}
             <ExternalLink className="w-2.5 h-2.5 opacity-70" />
           </a>
         );

@@ -23,6 +23,7 @@ Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` 
 - Deleting a record must also remove its files: extend the triggers in 024 and call `cleanUpDeletedFiles()`.
 - Do not hide failures: no silent fallback data, show them with `showError`.
 - AI requests go through `askAi()` or `answerQuestion()`; a new Copilot tool reads with `readAs()`, and anything that changes data is only proposed and confirmed by the person (`docs/copilot.md`).
+- A new top-level page address also goes into `vercel.json` (`docs/operations.md`). Something new stored in the browser goes on the `/cookies` page.
 - Dialogs use `useDialog` or `FormDialog`; people are shown with `PersonLink`.
 - Database tests use `tests/helpers/testDatabase.js` (in-memory Postgres with every migration), API tests also `testApi.js`. Tests exercise the real code, not a copy of it.
 

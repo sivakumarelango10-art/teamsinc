@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { AlertCircle } from 'lucide-react';
 import BrandLogo from '../../components/common/BrandLogo';
+import { LegalLinks } from '../../components/common/LegalLinks';
 
 const Login = () => {
   const [loading, setLoading] = useState(false);
@@ -81,6 +82,7 @@ const Login = () => {
             <span>{loading ? 'Authenticating...' : 'Continue with Google'}</span>
           </button>
         </div>
+        <LegalLinks className="mt-6 justify-center" />
       </div>
     </div>
   );

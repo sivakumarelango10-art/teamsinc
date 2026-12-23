@@ -32,6 +32,15 @@
       ]
     },
     {
+      "source": "/((?!$|(?:login|terms|privacy|cookies)$|assets/|[^/]+[.]png$).*)",
+      "headers": [
+        {
+          "key": "X-Robots-Tag",
+          "value": "noindex"
+        }
+      ]
+    },
+    {
       "source": "/(.*)",
       "headers": [
         {
@@ -71,7 +80,7 @@
       "destination": "/api/index.js"
     },
     {
-      "source": "/((?!assets/|api/|health).*)",
+      "source": "/((?:login|terms|privacy|cookies|users|founder|admin|founding-advisor|member|projects|chat|leadership-chat|meetings|profile|settings)(?:/.*)?)",
       "destination": "/index.html"
     }
   ]

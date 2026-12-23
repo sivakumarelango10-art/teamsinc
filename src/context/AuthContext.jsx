@@ -8,6 +8,7 @@ import { showError } from '../utils/notices';
 import notificationService from '../utils/notificationService';
 
 const NOT_REGISTERED = 'This Google account is not registered in TeamSinc. Ask the Founder to add it.';
+const NOT_LOADED = 'Your profile could not be loaded. Check your connection and sign in again.';
 const DEACTIVATED = 'Your account has been deactivated by the Founder.';
 
 export const AuthContext = createContext(null);
@@ -67,7 +68,7 @@ export const AuthProvider = ({ children }) => {
       })
       .catch((err) => {
         console.error('Could not load the signed-in profile:', err);
-        if (isCurrent) setError('Your profile could not be loaded. Check your connection and sign in again.');
+        if (isCurrent) setError(NOT_LOADED);
       });
     return () => { isCurrent = false; };
   }, [userId, refuse]);
@@ -117,6 +118,7 @@ export const AuthProvider = ({ children }) => {
     isFoundingAdvisor: role === 'FOUNDING_ADVISOR',
     loading: user === undefined || Boolean(user && !profile && !error),
     error,
+    isUnreachable: error === NOT_LOADED,
     signInWithGoogle,
     logout,
     updateProfile

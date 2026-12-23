@@ -87,9 +87,6 @@ export async function createTestDatabase({ liveLike = false } = {}) {
     }
   }
 
-  // The schema seeds real people. Replace them with synthetic identities.
-  await db.exec('DELETE FROM public.profiles');
-
   /** Adds an auth user plus linked profile and returns the profile. */
   async function createUser(name, role = 'MEMBER') {
     const authId = crypto.randomUUID();

@@ -1,0 +1,6 @@
+# The workspace needs an account, so only the public pages are of use to a search engine.
+# Other pages answer with "noindex", which a crawler can only see when it may open them.
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://team.sincommunity.in/sitemap.xml

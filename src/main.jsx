@@ -3,7 +3,8 @@ import ReactDOM from 'react-dom/client';
 import App from './App';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import './index.css';
-import { inject } from '@vercel/analytics';
+import { StatusPage } from './pages/common/StatusPage';
+import { watchAnalytics } from './utils/analytics';
 import { watchPageErrors } from './utils/errorReporter';
 
 // Automated Vite Chunk / Module Preload Error Recovery
@@ -41,13 +42,12 @@ if (typeof window !== 'undefined') {
 
 watchPageErrors();
 
-// Initialize Vercel Web Analytics
-inject();
+watchAnalytics();
 
 ReactDOM.createRoot(document.getElementById('root')).render(
   <React.StrictMode>
     <ErrorBoundary>
-      <App />
+      {import.meta.env.VITE_MAINTENANCE === '1' ? <StatusPage kind="maintenance" /> : <App />}
     </ErrorBoundary>
   </React.StrictMode>
 );

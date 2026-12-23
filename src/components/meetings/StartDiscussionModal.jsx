@@ -32,7 +32,7 @@ export const StartDiscussionModal = ({ departments, onClose, onStarted }) => {
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-always-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <form ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="discussion-title" tabIndex={-1} onSubmit={(e) => { e.preventDefault(); setIsVerifying(true); }} className="w-full max-w-md space-y-4 rounded-t-3xl border border-neutral-800 bg-neutral-950 p-5 outline-none sm:rounded-3xl">
         <header className="flex items-center justify-between">
           <h2 id="discussion-title" className="text-lg font-bold text-white">Take attendance now</h2>

@@ -59,7 +59,7 @@ export function ShowcasePostForm({ projectId, authorId, initial, onSaved, onClos
           {media.map((item, index) => (
             <li key={item.path} className="relative aspect-square overflow-hidden rounded-xl border border-neutral-800 bg-black">
               {item.type === 'video' ? <video src={item.url} muted playsInline preload="metadata" className="h-full w-full object-cover" /> : <img src={item.url} alt="" className="h-full w-full object-cover" />}
-              <button type="button" onClick={() => setMedia((prev) => prev.filter((other) => other !== item))} aria-label={`Remove ${item.type === 'video' ? 'video' : 'photo'} ${index + 1}`} className="absolute right-1 top-1 rounded-full bg-black/80 p-1.5 text-white hover:bg-neutral-800"><X className="h-3.5 w-3.5" /></button>
+              <button type="button" onClick={() => setMedia((prev) => prev.filter((other) => other !== item))} aria-label={`Remove ${item.type === 'video' ? 'video' : 'photo'} ${index + 1}`} className="absolute right-1 top-1 rounded-full bg-always-black/80 p-1.5 text-always-white hover:bg-always-black"><X className="h-3.5 w-3.5" /></button>
             </li>
           ))}
           {media.length < MAX_MEDIA && (

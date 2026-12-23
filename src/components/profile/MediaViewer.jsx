@@ -21,7 +21,7 @@ export const MediaViewer = ({ items, index, label, onIndexChange, onClose }) => 
 
   if (!item) return null;
   return createPortal(
-    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-black/95 outline-none" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <div ref={dialogRef} data-theme="default" role="dialog" aria-modal="true" aria-label={label} tabIndex={-1} className="fixed inset-0 z-50 flex items-center justify-center bg-always-black/95 outline-none" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <img key={item.id} src={item.url} alt={label} referrerPolicy="no-referrer" className="max-h-[88dvh] max-w-full object-contain" />
       <button type="button" onClick={onClose} aria-label="Close" className={`absolute right-3 top-3 ${BUTTON}`}><X className="h-5 w-5" /></button>
       {index > 0 && <button type="button" onClick={() => onIndexChange(index - 1)} aria-label="Previous" className={`absolute left-3 top-1/2 ${BUTTON}`}><ChevronLeft className="h-5 w-5" /></button>}

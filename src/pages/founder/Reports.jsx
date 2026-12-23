@@ -24,7 +24,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { StorageCheckCard } from '../../components/reports/StorageCheckCard';
 
 const STATUS_COLORS = {
-  TODO: '#525252', IN_PROGRESS: '#a3a3a3', ON_HOLD: '#fcd34d', BLOCKED: '#f87171', UNDER_REVIEW: '#7dd3fc', COMPLETED: '#ffffff', CANCELLED: '#262626'
+  TODO: 'rgb(var(--neutral-600))', IN_PROGRESS: 'rgb(var(--neutral-400))', ON_HOLD: 'rgb(var(--text-amber-300))', BLOCKED: 'rgb(var(--text-red-400))', UNDER_REVIEW: 'rgb(var(--text-sky-300))', COMPLETED: 'rgb(var(--neutral-white))', CANCELLED: 'rgb(var(--neutral-800))'
 };
 
 const Reports = () => {
@@ -170,12 +170,12 @@ const Reports = () => {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={tasksByDepartment} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                <XAxis dataKey="name" stroke="#525252" fontSize={11} angle={-25} textAnchor="end" />
-                <YAxis stroke="#525252" fontSize={11} allowDecimals={false} />
+                <XAxis dataKey="name" stroke="rgb(var(--neutral-600))" fontSize={11} angle={-25} textAnchor="end" />
+                <YAxis stroke="rgb(var(--neutral-600))" fontSize={11} allowDecimals={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0a0a0a', borderColor: '#262626', borderRadius: '0.75rem', fontSize: '12px', color: '#ffffff' }}
+                  contentStyle={{ backgroundColor: 'rgb(var(--neutral-950))', borderColor: 'rgb(var(--neutral-800))', borderRadius: '0.75rem', fontSize: '12px', color: 'rgb(var(--neutral-white))' }}
                 />
-                <Bar dataKey="tasks" fill="#ffffff" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="tasks" fill="rgb(var(--neutral-white))" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -188,12 +188,12 @@ const Reports = () => {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={departmentTableData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                <XAxis dataKey="name" stroke="#525252" fontSize={11} angle={-25} textAnchor="end" />
-                <YAxis stroke="#525252" fontSize={11} allowDecimals={false} />
+                <XAxis dataKey="name" stroke="rgb(var(--neutral-600))" fontSize={11} angle={-25} textAnchor="end" />
+                <YAxis stroke="rgb(var(--neutral-600))" fontSize={11} allowDecimals={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0a0a0a', borderColor: '#262626', borderRadius: '0.75rem', fontSize: '12px', color: '#ffffff' }}
+                  contentStyle={{ backgroundColor: 'rgb(var(--neutral-950))', borderColor: 'rgb(var(--neutral-800))', borderRadius: '0.75rem', fontSize: '12px', color: 'rgb(var(--neutral-white))' }}
                 />
-                <Bar dataKey="people" fill="#a3a3a3" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="people" fill="rgb(var(--neutral-400))" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -206,14 +206,14 @@ const Reports = () => {
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={tasksByMember} margin={{ top: 10, right: 10, left: -20, bottom: 10 }}>
-                <XAxis dataKey="name" stroke="#525252" fontSize={11} />
-                <YAxis stroke="#525252" fontSize={11} allowDecimals={false} />
+                <XAxis dataKey="name" stroke="rgb(var(--neutral-600))" fontSize={11} />
+                <YAxis stroke="rgb(var(--neutral-600))" fontSize={11} allowDecimals={false} />
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0a0a0a', borderColor: '#262626', borderRadius: '0.75rem', fontSize: '12px', color: '#ffffff' }}
+                  contentStyle={{ backgroundColor: 'rgb(var(--neutral-950))', borderColor: 'rgb(var(--neutral-800))', borderRadius: '0.75rem', fontSize: '12px', color: 'rgb(var(--neutral-white))' }}
                 />
                 <Legend wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }} />
-                <Bar dataKey="completed" name="Completed" stackId="a" fill="#ffffff" radius={[0, 0, 0, 0]} />
-                <Bar dataKey="active" name="Active" stackId="a" fill="#525252" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="completed" name="Completed" stackId="a" fill="rgb(var(--neutral-white))" radius={[0, 0, 0, 0]} />
+                <Bar dataKey="active" name="Active" stackId="a" fill="rgb(var(--neutral-600))" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -240,7 +240,7 @@ const Reports = () => {
                   ))}
                 </Pie>
                 <Tooltip
-                  contentStyle={{ backgroundColor: '#0a0a0a', borderColor: '#262626', borderRadius: '0.75rem', fontSize: '12px', color: '#ffffff' }}
+                  contentStyle={{ backgroundColor: 'rgb(var(--neutral-950))', borderColor: 'rgb(var(--neutral-800))', borderRadius: '0.75rem', fontSize: '12px', color: 'rgb(var(--neutral-white))' }}
                 />
                 <Legend wrapperStyle={{ fontSize: '12px' }} />
               </PieChart>

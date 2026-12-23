@@ -57,7 +57,7 @@ class ErrorBoundary extends React.Component {
             <div className="flex items-center gap-3">
               <button
                 onClick={this.handleReload}
-                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-lg shadow-blue-500/20"
+                className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white font-bold text-xs flex items-center gap-2 transition cursor-pointer shadow-lg shadow-blue-500/20"
               >
                 <RefreshCw className="w-4 h-4" />
                 Reload TeamSync

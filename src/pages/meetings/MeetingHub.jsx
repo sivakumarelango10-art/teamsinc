@@ -224,7 +224,7 @@ const MeetingHub = () => {
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] font-bold flex items-center justify-center">
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-blue-600 text-always-white text-[10px] font-bold flex items-center justify-center">
                   {unreadCount}
                 </span>
               )}
@@ -299,7 +299,7 @@ const MeetingHub = () => {
             <button
               type="button"
               onClick={() => setIsCreateModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white text-xs font-semibold flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
             >
               <Plus className="w-4 h-4" />
               <span>Schedule Meeting</span>
@@ -585,7 +585,7 @@ const MeetingHub = () => {
             <button
               type="button"
               onClick={() => setIsCreateModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
+              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white text-xs font-semibold inline-flex items-center gap-2 shadow-lg shadow-blue-500/20 transition"
             >
               <Plus className="w-4 h-4" />
               <span>Schedule New Meeting</span>

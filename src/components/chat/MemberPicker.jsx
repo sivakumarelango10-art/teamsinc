@@ -65,7 +65,7 @@ const MemberPicker = ({ people, selectedIds, onChange, disabled = false, autoFoc
                 <span className="block truncate text-xs font-semibold text-white">{p.full_name}</span>
                 <span className="block truncate text-[11px] text-neutral-400">{ROLE_LABELS[p.role] || 'Member'} · {p.email}</span>
               </span>
-              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${isSelected ? 'border-violet-500 bg-violet-600 text-white' : 'border-neutral-700'}`}>
+              <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${isSelected ? 'border-violet-500 bg-violet-600 text-always-white' : 'border-neutral-700'}`}>
                 {isSelected && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
               </span>
             </button>

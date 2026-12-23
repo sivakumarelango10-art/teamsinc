@@ -126,7 +126,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-sm animate-fadeIn" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex justify-end bg-always-black/70 backdrop-blur-sm animate-fadeIn" onMouseDown={(e) => { if (e.target === e.currentTarget && !busy) onClose(); }}>
       <aside ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="group-info-title" tabIndex={-1} className="flex h-dvh w-full max-w-md flex-col border-l border-neutral-800 bg-neutral-950 shadow-2xl outline-none">
         <header className="flex items-center justify-between border-b border-neutral-800 p-4">
           <h2 id="group-info-title" className="text-sm font-bold text-white">Group details</h2>
@@ -248,7 +248,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
               <p className="text-xs text-neutral-200">{confirming.text}</p>
               <div className="flex justify-end gap-2">
                 <button type="button" autoFocus disabled={busy} onClick={() => setConfirming(null)} className={quietButton}>Cancel</button>
-                <button type="button" disabled={busy} onClick={confirming.run} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50">{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{confirming.label}</button>
+                <button type="button" disabled={busy} onClick={confirming.run} className="inline-flex items-center gap-2 rounded-xl bg-red-600 px-4 py-2 text-xs font-bold text-always-white hover:bg-red-500 disabled:opacity-50">{busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}{confirming.label}</button>
               </div>
             </div>
           ) : (
@@ -278,7 +278,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
                   label: 'Delete group',
                   run: () => closeGroup(groupChatApi.deleteGroup)
                 })}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-red-500 disabled:opacity-50"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-red-600 px-4 py-2.5 text-xs font-bold text-always-white hover:bg-red-500 disabled:opacity-50"
               >
                 <Trash2 className="h-4 w-4" /> Delete group
               </button>

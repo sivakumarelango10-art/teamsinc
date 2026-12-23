@@ -260,7 +260,7 @@ const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => 
     : '';
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="presentation">
+    <div className="fixed inset-0 z-[100] bg-always-black/80 backdrop-blur-sm flex items-center justify-center p-4" role="presentation">
       <div className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-950 shadow-2xl overflow-hidden outline-none" ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="founder-attendance-verify-title">
         <div className="flex items-center justify-between p-5 border-b border-neutral-800">
           <div className="flex items-center gap-3">
@@ -295,7 +295,7 @@ const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => 
                 <p className="text-sm font-semibold text-white">Set up device biometric verification</p>
                 <p className="text-xs leading-relaxed text-neutral-400">Your browser will open the device's secure passkey prompt. The device may ask for Face ID, Touch ID, Windows Hello, or another platform verification method.</p>
               </div>
-              <button type="button" onClick={registerDeviceAuthenticator} disabled={loading} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold">
+              <button type="button" onClick={registerDeviceAuthenticator} disabled={loading} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-always-black text-xs font-bold">
                 {loading ? 'Waiting for device…' : 'Set up device verification'}
               </button>
               <button type="button" onClick={beginTotpFallback} disabled={loading} className="w-full py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-neutral-200 text-xs font-semibold">
@@ -309,7 +309,7 @@ const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => 
                 <p className="text-sm font-semibold text-white">Verify with your device</p>
                 <p className="text-xs leading-relaxed text-neutral-400">Approve the secure passkey prompt using the device verification method you enrolled.</p>
               </div>
-              <button type="button" onClick={verifyDeviceAuthenticator} disabled={loading} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold">
+              <button type="button" onClick={verifyDeviceAuthenticator} disabled={loading} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-always-black text-xs font-bold">
                 {loading ? 'Waiting for device…' : 'Verify with device'}
               </button>
               <button type="button" onClick={beginTotpFallback} disabled={loading} className="w-full py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 disabled:opacity-50 text-neutral-200 text-xs font-semibold">
@@ -352,7 +352,7 @@ const FounderAttendanceVerificationModal = ({ isOpen, onClose, onVerified }) => 
                   placeholder="Enter code"
                   className="w-full px-3 py-3 rounded-xl bg-neutral-900 border border-neutral-700 text-center text-lg tracking-[0.35em] font-mono text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
                 />
-                <button type="submit" disabled={loading || !/^\d{6,8}$/.test(code)} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-black text-xs font-bold transition">
+                <button type="submit" disabled={loading || !/^\d{6,8}$/.test(code)} className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-always-black text-xs font-bold transition">
                   {loading ? 'Verifying…' : step === 'totp-enroll' ? 'Verify and enable authenticator' : 'Verify Founder'}
                 </button>
               </form>

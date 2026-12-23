@@ -300,7 +300,7 @@ const VoiceRecorderBar = ({ onSend, onCancel }) => {
               <button
                 type="button"
                 onClick={handleTogglePreviewPlay}
-                className="w-7 h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 text-black flex items-center justify-center transition cursor-pointer shrink-0"
+                className="w-7 h-7 rounded-full bg-emerald-500 hover:bg-emerald-400 text-always-black flex items-center justify-center transition cursor-pointer shrink-0"
                 title={isPreviewPlaying ? 'Pause review' : 'Play review'}
               >
                 {isPreviewPlaying ? (
@@ -348,7 +348,7 @@ const VoiceRecorderBar = ({ onSend, onCancel }) => {
         type="button"
         onClick={handleSend}
         disabled={isSubmitting || isInitializing}
-        className="w-11 h-11 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-black disabled:opacity-50 transition flex items-center justify-center shadow-lg shadow-emerald-950/40 cursor-pointer shrink-0"
+        className="w-11 h-11 rounded-full bg-emerald-500 hover:bg-emerald-400 active:scale-95 text-always-black disabled:opacity-50 transition flex items-center justify-center shadow-lg shadow-emerald-950/40 cursor-pointer shrink-0"
         title="Send voice note"
       >
         {isSubmitting ? (

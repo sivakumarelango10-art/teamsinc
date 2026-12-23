@@ -108,7 +108,7 @@ export const AttendanceCaptureModal = ({ session, timeLeft, onClose, onMarked })
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/85 animate-fadeIn sm:items-center sm:p-4">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-always-black/85 animate-fadeIn sm:items-center sm:p-4">
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="attendance-title" tabIndex={-1} className="flex max-h-[94dvh] w-full max-w-lg flex-col overflow-y-auto rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
         <header className="flex items-start justify-between gap-3 px-5 pb-3 pt-4">
           <div className="min-w-0">

@@ -53,7 +53,7 @@ const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUse
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-sm animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-always-black/80 backdrop-blur-sm animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <form
         ref={dialogRef}
         role="dialog"

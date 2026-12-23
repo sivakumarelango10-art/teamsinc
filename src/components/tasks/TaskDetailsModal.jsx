@@ -91,7 +91,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-always-black/80 backdrop-blur-sm animate-fadeIn"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -316,7 +316,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
                   <button
                     type="button"
                     onClick={() => setOpenDialog('report')}
-                    className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
+                    className="px-3 py-1 rounded-xl bg-amber-600 hover:bg-amber-500 text-always-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>New Progress Report</span>
@@ -345,7 +345,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
                 <button
                   type="button"
                   onClick={() => setOpenDialog('note')}
-                  className="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
+                  className="px-3 py-1 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                 >
                   <Plus className="w-3.5 h-3.5" />
                   <span>Attach Note</span>
@@ -374,7 +374,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
                   <button
                     type="button"
                     onClick={() => setOpenDialog('transfer')}
-                    className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
+                    className="px-3 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-always-white font-bold text-xs transition cursor-pointer flex items-center gap-1 shadow-sm"
                   >
                     <ArrowRightLeft className="w-3.5 h-3.5" />
                     <span>Initiate Transfer</span>

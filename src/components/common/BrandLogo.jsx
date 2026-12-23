@@ -10,7 +10,7 @@ const BrandLogo = ({ size = 'default', showText = true, className = '' }) => {
 
   return (
     <div className={`flex items-center gap-2.5 ${className}`}>
-      <div className={`${sizeMap[size] || sizeMap.default} rounded-lg bg-white overflow-hidden p-0.5 flex items-center justify-center shadow-md shrink-0`}>
+      <div className={`${sizeMap[size] || sizeMap.default} rounded-lg bg-always-white overflow-hidden p-0.5 flex items-center justify-center shadow-md shrink-0`}>
         <img
           src="/logo.png"
           alt="TeamSinc Logo"

@@ -270,7 +270,7 @@ const ImageCropperModal = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="cropper-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-fadeIn"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-always-black/85 backdrop-blur-md animate-fadeIn"
     >
       <div className="w-full max-w-xl bg-neutral-950 border border-neutral-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col">
         {/* Modal Header */}

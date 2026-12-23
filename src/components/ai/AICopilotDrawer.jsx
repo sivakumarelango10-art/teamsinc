@@ -759,7 +759,7 @@ const AICopilotDrawer = ({ isOpen, onClose }) => {
       {/* Backdrop with smooth blur and fade */}
       <div
         onClick={onClose}
-        className={`fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+        className={`fixed inset-0 bg-always-black/75 backdrop-blur-sm transition-opacity duration-400 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isSlideActive ? 'opacity-100' : 'opacity-0'
         }`}
       />

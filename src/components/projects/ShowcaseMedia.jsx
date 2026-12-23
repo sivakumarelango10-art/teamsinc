@@ -23,7 +23,7 @@ function Viewer({ media, start, title, onClose }) {
   });
 
   return createPortal(
-    <div ref={ref} tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Photos and videos of ${title}`} className="fixed inset-0 z-[100] flex items-center justify-center bg-black/95 p-3 outline-none sm:p-12" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div ref={ref} data-theme="default" tabIndex={-1} role="dialog" aria-modal="true" aria-label={`Photos and videos of ${title}`} className="fixed inset-0 z-[100] flex items-center justify-center bg-always-black/95 p-3 outline-none sm:p-12" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       {item.type === 'video'
         ? <video key={item.path} src={item.url} controls autoPlay playsInline className="max-h-full max-w-full rounded-lg" />
         : <img src={item.url} alt={`${title}, ${index + 1} of ${media.length}`} className="max-h-full max-w-full rounded-lg object-contain" />}
@@ -58,7 +58,7 @@ export function ShowcaseMedia({ media, title }) {
             const hidden = index === TILES - 1 ? available.length - TILES : 0;
             const shape = tiles.length === 1 ? 'max-h-[34rem]' : tiles.length === 3 && index === 0 ? 'col-span-2 aspect-video' : 'aspect-square sm:aspect-[4/3]';
             return (
-              <button key={item.path} type="button" onClick={() => setOpened(index)} aria-label={`Open ${item.type === 'video' ? 'video' : 'photo'} ${index + 1} of ${available.length}`} className={'relative overflow-hidden focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ' + shape}>
+              <button key={item.path} data-theme="default" type="button" onClick={() => setOpened(index)} aria-label={`Open ${item.type === 'video' ? 'video' : 'photo'} ${index + 1} of ${available.length}`} className={'relative overflow-hidden focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white ' + shape}>
                 {item.type === 'video'
                   ? <video src={item.url} preload="metadata" muted playsInline tabIndex={-1} className="h-full w-full object-cover" />
                   : <img src={item.url} alt="" loading="lazy" className={'h-full w-full ' + (tiles.length === 1 ? 'max-h-[34rem] object-contain' : 'object-cover')} />}

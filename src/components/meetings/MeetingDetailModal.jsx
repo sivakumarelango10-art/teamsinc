@@ -62,7 +62,7 @@ const MeetingDetailModal = ({ meeting: opened, initialTab = 'details', departmen
 
   return createPortal(
     <>
-      <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="fixed inset-0 z-50 flex items-end justify-center bg-always-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="meeting-title" tabIndex={-1} className="flex max-h-[92vh] w-full max-w-2xl flex-col rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
           <header className="flex shrink-0 items-start justify-between gap-3 border-b border-neutral-800 px-5 py-4">
             <div className="min-w-0 space-y-1.5">
@@ -131,7 +131,7 @@ const MeetingDetailModal = ({ meeting: opened, initialTab = 'details', departmen
                     <p className="text-xs text-neutral-400">Everyone this meeting is for gets a notification.</p>
                     <div className="flex justify-end gap-2">
                       <button type="button" onClick={() => setStep(null)} className={QUIET}>Keep it</button>
-                      <button type="submit" disabled={saving} className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-white transition hover:bg-red-500 disabled:opacity-50">Cancel the meeting</button>
+                      <button type="submit" disabled={saving} className="rounded-xl bg-red-600 px-3 py-2 text-xs font-bold text-always-white transition hover:bg-red-500 disabled:opacity-50">Cancel the meeting</button>
                     </div>
                   </form>
                 )}

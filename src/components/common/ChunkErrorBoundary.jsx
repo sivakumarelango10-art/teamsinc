@@ -74,7 +74,7 @@ class ChunkErrorBoundary extends React.Component {
                 <button
                   type="button"
                   onClick={this.handleReload}
-                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-lg shadow-blue-500/20 cursor-pointer"
+                  className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-always-white text-xs font-bold flex items-center justify-center gap-2 transition shadow-lg shadow-blue-500/20 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
                   <span>Update & Refresh</span>

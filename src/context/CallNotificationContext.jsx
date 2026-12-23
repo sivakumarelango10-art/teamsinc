@@ -20,7 +20,7 @@ const IncomingCallDialog = ({ call, isInAnotherCall, onJoin, onDecline }) => {
   const isVoice = call.call_type === 'voice';
   const Icon = isVoice ? Phone : Video;
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fadeIn">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-always-black/80 p-4 backdrop-blur-md animate-fadeIn">
       <div
         ref={dialogRef}
         role="dialog"
@@ -50,7 +50,7 @@ const IncomingCallDialog = ({ call, isInAnotherCall, onJoin, onDecline }) => {
             type="button"
             data-autofocus
             onClick={onJoin}
-            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3 text-xs font-bold text-black transition hover:bg-emerald-400"
+            className="flex flex-1 cursor-pointer items-center justify-center gap-2 rounded-2xl bg-emerald-500 py-3 text-xs font-bold text-always-black transition hover:bg-emerald-400"
           >
             <Icon className="h-4 w-4" /> {isInAnotherCall ? 'Leave and join' : 'Join'}
           </button>

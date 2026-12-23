@@ -95,7 +95,7 @@ const InCallChatDrawer = ({ messages = [], onSendMessage, onClose, currentUserId
         <button
           type="submit"
           disabled={!text.trim()}
-          className="p-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-black rounded-xl transition cursor-pointer shrink-0 shadow-md"
+          className="p-2 bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-always-black rounded-xl transition cursor-pointer shrink-0 shadow-md"
           title="Send"
         >
           <Send className="w-3.5 h-3.5" />

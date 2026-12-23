@@ -48,7 +48,7 @@ const ParticipantTileComponent = ({
   }, [stream, playSound]);
 
   return (
-    <div className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border bg-neutral-950 transition-colors md:rounded-3xl ${
+    <div data-theme="default" className={`relative flex h-full w-full items-center justify-center overflow-hidden rounded-2xl border bg-neutral-950 transition-colors md:rounded-3xl ${
       isSpeaking ? 'border-emerald-500 ring-2 ring-emerald-500/80' : 'border-neutral-800/80'
     }`}
     >

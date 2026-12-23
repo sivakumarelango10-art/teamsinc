@@ -355,7 +355,7 @@ const BugManagement = () => {
                     <button
                       type="button"
                       onClick={() => handleUpdateStatus(bug.id, 'RESOLVED')}
-                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
+                      className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-always-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
                       Mark Resolved

@@ -23,7 +23,7 @@ const WhatsAppCheck = ({ status = 'read', isOptimistic = false, className = '' }
     return (
       <svg
         viewBox="0 0 16 15"
-        className={`w-3.5 h-3 text-[#8696a0] shrink-0 ${className}`}
+        className={`w-3.5 h-3 text-tick-sent shrink-0 ${className}`}
         fill="currentColor"
       >
         <path d="M10.91 3.316l-.478-.372a.365.365 0 0 0-.51.063L4.566 9.875 1.912 6.7a.365.365 0 0 0-.51-.063l-.478.372a.365.365 0 0 0-.063.51l3.235 3.874a.365.365 0 0 0 .563.01l6.314-7.577a.365.365 0 0 0-.063-.51z" />
@@ -33,7 +33,7 @@ const WhatsAppCheck = ({ status = 'read', isOptimistic = false, className = '' }
 
   // Double blue/cyan ticks (Official WhatsApp double checkmark SVG)
   const isRead = status === 'read' || status === 'delivered';
-  const colorClass = isRead ? 'text-[#53bdeb]' : 'text-[#8696a0]';
+  const colorClass = isRead ? 'text-tick-read' : 'text-tick-sent';
 
   return (
     <svg

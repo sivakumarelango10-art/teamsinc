@@ -11,6 +11,7 @@ import {
   PlusCircle,
   LogOut,
   MessageSquare,
+  Settings,
   Bug,
   User,
   ChevronRight,
@@ -38,7 +39,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/admin/tasks', label: 'All Tasks', icon: CheckSquare },
         { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
         { to: '/founder/reports', label: 'Reports & Analytics', icon: BarChart3 },
-        { to: '/profile', label: 'My Profile', icon: User }
+        { to: '/profile', label: 'My Profile', icon: User },
+        { to: '/settings', label: 'Settings', icon: Settings }
       ];
     } else if (isAdmin) {
       return [
@@ -51,7 +53,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/admin/tasks/new', label: 'Assign New Task', icon: PlusCircle },
         { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
-        { to: '/profile', label: 'My Profile', icon: User }
+        { to: '/profile', label: 'My Profile', icon: User },
+        { to: '/settings', label: 'Settings', icon: Settings }
       ];
     } else if (isFoundingAdvisor) {
       return [
@@ -61,7 +64,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/founding-advisor/users', label: 'User Management', icon: Users },
         { to: '/founding-advisor/tasks', label: 'Tasks', icon: CheckSquare },
         { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/profile', label: 'My Profile', icon: User }
+        { to: '/profile', label: 'My Profile', icon: User },
+        { to: '/settings', label: 'Settings', icon: Settings }
       ];
     } else {
       return [
@@ -73,7 +77,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
         { to: '/projects', label: 'Projects', icon: FolderKanban },
         { to: '/member/daily-plan', label: 'My Daily Plan', icon: Calendar },
         { to: '/member/bugs', label: 'My Reported Bugs', icon: Bug },
-        { to: '/profile', label: 'My Profile', icon: User }
+        { to: '/profile', label: 'My Profile', icon: User },
+        { to: '/settings', label: 'Settings', icon: Settings }
       ];
     }
   };
@@ -86,7 +91,7 @@ export const Sidebar = ({ isOpen, onClose }) => {
       {isOpen && (
         <div
           onClick={onClose}
-          className="fixed inset-0 z-40 bg-black/80 backdrop-blur-sm lg:hidden"
+          className="fixed inset-0 z-40 bg-always-black/80 backdrop-blur-sm lg:hidden"
         />
       )}
 

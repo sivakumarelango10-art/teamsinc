@@ -135,6 +135,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 028 | Education and experience on profiles, phone numbers in E.164, no more personal photos and videos | |
 | 029 | Everyone sees all projects with their progress, only the team sees inside, and one group chat per project that follows the team | [docs/project-management-hub.md](docs/project-management-hub.md) |
 | 030 | Project showcase: posts with photos, videos and links for the whole workspace | [docs/project-management-hub.md](docs/project-management-hub.md#showcase) |
+| 031 | Personal settings: the colour theme | [docs/themes.md](docs/themes.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 

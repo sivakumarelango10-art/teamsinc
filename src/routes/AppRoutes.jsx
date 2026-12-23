@@ -39,6 +39,7 @@ const BugManagement = lazyWithRetry(() => import('../pages/bugs/BugManagement'),
 const MyReportedBugs = lazyWithRetry(() => import('../pages/bugs/MyReportedBugs'), 'MyReportedBugs');
 const MeetingHub = lazyWithRetry(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
 const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile');
+const Settings = lazyWithRetry(() => import('../pages/settings/Settings'), 'Settings');
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
 const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
@@ -197,6 +198,18 @@ export const AppRoutes = () => {
           }
         />
       ))}
+
+      {/* Personal settings (all roles) */}
+      <Route
+        path="/settings"
+        element={
+          <ProtectedRoute>
+            <DashboardLayout title="Settings">
+              <Settings />
+            </DashboardLayout>
+          </ProtectedRoute>
+        }
+      />
 
       {/* Legacy Redirect for /leadership-chat to unified /chat */}
       <Route path="/leadership-chat" element={<Navigate to="/chat" replace />} />

@@ -180,7 +180,7 @@ const MeetingCalendarView = ({ meetings = [], onSelectMeeting }) => {
                   <span
                     className={`text-xs font-semibold ${
                       cell.isToday
-                        ? 'w-6 h-6 rounded-full bg-blue-600 text-white flex items-center justify-center font-bold text-[11px]'
+                        ? 'w-6 h-6 rounded-full bg-blue-600 text-always-white flex items-center justify-center font-bold text-[11px]'
                         : cell.isCurrentMonth
                         ? 'text-neutral-300'
                         : 'text-neutral-600'

@@ -75,7 +75,7 @@ export function ProgressBar({ value = 0, label = 'Progress' }) {
 export function Modal({ title, description, onClose, children, wide = false }) {
   const ref = useDialog(true, onClose);
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm" onMouseDown={(event) => {
+    <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-always-black/80 p-4 backdrop-blur-sm" onMouseDown={(event) => {
       if (event.target === event.currentTarget) onClose();
     }}>
       <section ref={ref} tabIndex={-1} className={'my-auto w-full rounded-2xl border border-neutral-800 bg-neutral-950 p-5 shadow-2xl outline-none sm:p-6 ' + (wide ? 'max-w-2xl' : 'max-w-lg')} role="dialog" aria-modal="true" aria-label={title}>

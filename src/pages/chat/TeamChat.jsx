@@ -1207,7 +1207,7 @@ const TeamChat = ({ groupId = null }) => {
                 type="button"
                 onClick={() => setIsCreateGroupOpen(true)}
                 disabled={groupsStatus === 'unavailable'}
-                className="p-1.5 rounded-lg bg-violet-600 text-white hover:bg-violet-500 border border-violet-500 transition cursor-pointer flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
+                className="p-1.5 rounded-lg bg-violet-600 text-always-white hover:bg-violet-500 border border-violet-500 transition cursor-pointer flex items-center gap-1 text-[11px] font-semibold whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed"
                 title={groupsStatus === 'unavailable' ? 'Group chat needs a database update first' : 'Create a group'}
               >
                 <Plus className="w-4 h-4" />
@@ -1353,7 +1353,7 @@ const TeamChat = ({ groupId = null }) => {
                           <span className="ml-auto shrink-0 text-xs font-bold text-violet-300" title="You were mentioned" aria-label="You were mentioned">@</span>
                         )}
                         {group.unread_count > 0 && (
-                          <span className="px-1.5 rounded-full text-[10px] font-bold bg-violet-600 text-white shrink-0" aria-label={`${group.unread_count} unread`}>
+                          <span className="px-1.5 rounded-full text-[10px] font-bold bg-violet-600 text-always-white shrink-0" aria-label={`${group.unread_count} unread`}>
                             {group.unread_count > 99 ? '99+' : group.unread_count}
                           </span>
                         )}
@@ -1435,7 +1435,7 @@ const TeamChat = ({ groupId = null }) => {
                             {conv.lastMessagePreview || 'Started conversation'}
                           </p>
                           {conv.unreadCount > 0 && (
-                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-white shrink-0 shadow-sm animate-pulse">
+                            <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-blue-600 text-always-white shrink-0 shadow-sm animate-pulse">
                               {conv.unreadCount}
                             </span>
                           )}
@@ -1611,7 +1611,7 @@ const TeamChat = ({ groupId = null }) => {
         {/* 3. WhatsApp Message History Canvas */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 relative bg-[radial-gradient(#262626_1px,transparent_1px)] [background-size:16px_16px]"
+          className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 relative bg-[radial-gradient(rgb(var(--neutral-800))_1px,transparent_1px)] [background-size:16px_16px]"
         >
           {/* Infinite Scroll "Load Older Messages" Button */}
           {hasMoreOlder && (

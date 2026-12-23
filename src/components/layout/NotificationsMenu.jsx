@@ -16,7 +16,7 @@ const isTransfer = (notification) => notification.type.startsWith('TASK_TRANSFER
 const TransferDialog = ({ transfer, onClose }) => {
   const dialogRef = useDialog(true, onClose);
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 animate-fadeIn" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-always-black/80 p-4 animate-fadeIn" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Task handover" tabIndex={-1} className="w-full max-w-md space-y-2 outline-none">
         <button type="button" onClick={onClose} aria-label="Close" className="ml-auto block rounded-lg bg-neutral-900 p-2 text-neutral-300 transition hover:text-white"><X className="h-4 w-4" /></button>
         <TaskTransferCard transfer={transfer} />

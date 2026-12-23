@@ -46,7 +46,7 @@ export const FormDialog = ({ title, submitLabel, failure, canSubmit = true, onSu
   };
 
   return createPortal(
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-always-black/80 animate-fadeIn sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <form ref={dialogRef} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onSubmit={submit} className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-3xl border border-neutral-800 bg-neutral-950 outline-none sm:rounded-3xl">
         <header className="flex shrink-0 items-center justify-between border-b border-neutral-800 px-5 py-4">
           <h2 className="text-lg font-bold text-white">{title}</h2>

@@ -52,8 +52,8 @@ const HeaderButton = ({ icon: Icon, label, isActive = false, badge = null, class
 
 const CONTROL_TONES = {
   normal: 'border border-neutral-700 bg-neutral-850 text-white hover:bg-neutral-750',
-  danger: 'bg-red-500 text-white hover:bg-red-400',
-  active: 'bg-emerald-500 text-black hover:bg-emerald-400'
+  danger: 'bg-red-500 text-always-white hover:bg-red-400',
+  active: 'bg-emerald-500 text-always-black hover:bg-emerald-400'
 };
 const ControlButton = ({ icon: Icon, label, tone = 'normal', onClick }) => (
   <button
@@ -189,6 +189,7 @@ const VideoCallModal = ({ call, currentUser, onLeave, onEnded }) => {
     <div
       ref={containerRef}
       role="dialog"
+      data-theme="default"
       aria-label={title}
       className="fixed inset-0 z-50 flex select-none flex-col overflow-hidden bg-black text-white animate-fadeIn"
     >
@@ -214,7 +215,7 @@ const VideoCallModal = ({ call, currentUser, onLeave, onEnded }) => {
             isActive={openDrawer === 'chat'}
             onClick={() => toggleDrawer('chat')}
             badge={rtc.messages.length > 0 && openDrawer !== 'chat' && (
-              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold text-black">
+              <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-emerald-500 px-1 text-[9px] font-bold text-always-black">
                 {rtc.messages.length}
               </span>
             )}
@@ -325,7 +326,7 @@ const VideoCallModal = ({ call, currentUser, onLeave, onEnded }) => {
                   aria-pressed={filter === id}
                   onClick={() => setFilter(id)}
                   className={`cursor-pointer truncate rounded-lg border px-1 py-1.5 text-[10px] transition ${
-                    filter === id ? 'border-emerald-400 bg-emerald-500 font-bold text-black' : 'border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700'
+                    filter === id ? 'border-emerald-400 bg-emerald-500 font-bold text-always-black' : 'border-neutral-800 bg-neutral-950 text-neutral-300 hover:border-neutral-700'
                   }`}
                 >
                   {label}

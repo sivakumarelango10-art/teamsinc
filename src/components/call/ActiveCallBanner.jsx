@@ -33,7 +33,7 @@ const ActiveCallBanner = ({ call, onJoin, onDismiss }) => {
         <button
           type="button"
           onClick={onJoin}
-          className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-black font-bold rounded-xl text-xs flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer shadow-lg shadow-emerald-950/50"
+          className="px-4 py-2 bg-emerald-500 hover:bg-emerald-400 text-always-black font-bold rounded-xl text-xs flex items-center gap-1.5 transition-transform active:scale-95 cursor-pointer shadow-lg shadow-emerald-950/50"
         >
           <span>Join Call</span>
           <ArrowRight className="w-3.5 h-3.5" />

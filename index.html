@@ -6,6 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>TeamSinc — Task & Daily Workforce Management</title>
     <meta name="description" content="Modern enterprise team task management and daily workforce planning system." />
+    <script>
+      // The theme of the last visit, before the first paint. See src/theme/themes.js.
+      try { document.documentElement.dataset.theme = localStorage.getItem('teamsync_theme') || 'default'; } catch { /* storage is blocked */ }
+    </script>
     <!-- DNS Prefetch & Preconnect for API & Fonts -->
     <link rel="dns-prefetch" href="https://tuhkdblelsgjmcxiwyid.supabase.co">
     <link rel="preconnect" href="https://tuhkdblelsgjmcxiwyid.supabase.co" crossorigin>

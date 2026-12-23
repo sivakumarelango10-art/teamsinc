@@ -32,7 +32,7 @@
       ]
     },
     {
-      "source": "/((?!$|(?:features|help|about|terms|privacy|cookies)$|assets/|[^/]+[.]png$).*)",
+      "source": "/((?!$|(?:features|help|about|terms|privacy|cookies)$|assets/|screens/|[^/]+[.]png$).*)",
       "headers": [
         {
           "key": "X-Robots-Tag",

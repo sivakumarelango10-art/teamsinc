@@ -31,6 +31,8 @@ Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the
 The start page, `/features`, `/help`, `/about` and the legal pages can be read without an account. `build/publicPages.js` writes each one as a complete HTML file at the end of `npm run build`, so crawlers need no JavaScript; the app itself is `app.html`. `src/pages/public/pageList.js` holds their titles and descriptions. A new public page also goes into `public/sitemap.xml`, `public/llms.txt` and `vercel.json`; `tests/public-pages.test.js` checks that they agree.
 
 - The start page has none of the code of the app. `public/start.js` sends people who are signed in, or return from the Google sign-in, on to `/login`.
+- The start page looks like `/login`: both use `SignInScreen.jsx`. Its button opens `/login#google`, which starts the Google sign-in at once.
+- The pictures on `/about` are in `public/screens/`: the real app with invented people and content, never a picture of the live workspace. Each has a `-phone` version for small screens.
 - Every other address answers with `X-Robots-Tag: noindex`, and their data needs a sign-in anyway.
 - The pages say that TeamSinc is a product of SINC and who founded and developed it. Name, address, profiles and founder of SINC are in `SINC` in `pageList.js`; the search data uses the same ids for SINC and its founder as the website of SINC. A link from that website to `https://team.sincommunity.in/` helps the most.
 - `public/robots.txt` lets search crawlers in and asks crawlers that collect training data to stay out. To allow training, delete that group.

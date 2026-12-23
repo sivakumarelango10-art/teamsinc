@@ -22,8 +22,8 @@ export const PUBLIC_PAGES = [
     description: 'Answers for the SINC team on TeamSinc: signing in with Google, attendance photos, notifications, the AI Copilot, your own AI key, and reporting problems.'
   },
   {
-    path: '/about', file: 'about.html', name: 'About', title: 'About TeamSinc, a product of SINC',
-    description: 'TeamSinc is a product of SINC (sincommunity.in), developed by its founder Elango S and SINC. Who can use it, how data is protected, and what it is built on.'
+    path: '/about', file: 'about.html', name: 'About', title: 'About TeamSinc: how the workspace of SINC works',
+    description: 'All of TeamSinc explained with pictures of the real app. It is a product of SINC (sincommunity.in), developed by its founder Elango S and SINC.'
   },
   { path: '/terms', file: 'terms.html', name: 'Terms of use', needsApp: true, title: 'Terms of use | TeamSinc', description: 'The rules for using the TeamSinc workspace: accounts, what is not allowed, AI features and ending access.' },
   { path: '/privacy', file: 'privacy.html', name: 'Privacy notice', needsApp: true, title: 'Privacy notice | TeamSinc', description: 'Which data the TeamSinc workspace stores, why, who else handles it, how long it is kept, and what you can change yourself.' },

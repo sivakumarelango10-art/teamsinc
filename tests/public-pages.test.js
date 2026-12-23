@@ -1,6 +1,6 @@
 import { before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { buildPublicPages } from '../build/publicPages.js';
 import { cleanAddress } from '../src/utils/analytics.js';
@@ -140,7 +140,8 @@ describe('Public pages', () => {
       assert.equal(one(html, /<meta property="og:url" content="([^"]+)"/g), `${SITE}${path}`);
       one(html, /<h1[^>]*>([\s\S]+?)<\/h1>/g);
       const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
-      assert.ok(text.length > 900, `${path}: ${text.length}`);
+      // The start page is only the sign-in screen. The About page explains everything.
+      assert.ok(text.length > { '/': 250, '/about': 6000 }[path] || (!['/', '/about'].includes(path) && text.length > 900), `${path}: ${text.length}`);
       assert.doesNotMatch(html, /name="robots" content="noindex"/);
       for (const [, image] of html.matchAll(/https:\/\/team\.sincommunity\.in(\/[^"]+\.png)/g)) assert.ok(existsSync(new URL(`../public${image}`, import.meta.url)), image);
       for (const [, link] of html.matchAll(/<a [^>]*href="(\/[^"#]*)/g)) assert.ok(link === '/login' || PUBLIC_PAGES.some((page) => page.path === link), link);
@@ -180,9 +181,10 @@ describe('Public pages', () => {
     for (const { path, file } of PUBLIC_PAGES) {
       const html = pages[file];
       const text = html.replace(/<(script|style)[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, '').replaceAll('&amp;', '&');
-      assert.match(text, /Founder: Elango S/, path);
-      assert.match(text, /Developed by Elango S and SINC/, path);
-      assert.ok(html.includes(`<a href="${profile}"`), path);
+      // Everywhere except on the two sign-in screens, the start page and /login.
+      assert.equal(/Founder: Elango S/.test(text), path !== '/', path);
+      assert.equal(/Developed by Elango S and SINC/.test(text), path !== '/', path);
+      assert.equal(html.includes(`<a href="${profile}"`), path !== '/', path);
       const graph = JSON.parse(one(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/g))['@graph'];
       const find = (type) => graph.find((entry) => entry['@type'] === type);
       const person = find('Person');
@@ -192,6 +194,28 @@ describe('Public pages', () => {
       if (path === '/') assert.deepEqual(find('SoftwareApplication').creator, find('WebSite').creator);
     }
     assert.match(read('public/llms.txt'), /Elango S/);
+  });
+
+  it('open with the sign-in screen of the app, whose button goes on to Google', () => {
+    const html = pages['index.html'];
+    assert.match(html, /Sign in to TeamSinc/);
+    assert.match(html, /<a [^>]*href="\/login#google"[^>]*>[\s\S]*?Continue with Google/);
+    for (const path of ['/about', '/features', '/help']) assert.match(html, new RegExp(`<a [^>]*href="${path}"`));
+    assert.match(read('src/pages/auth/Login.jsx'), /<SignInScreen/);
+  });
+
+  it('explain the whole app on the About page, with pictures that exist, are described and may be found', () => {
+    const hidden = JSON.parse(read('vercel.json')).headers.find(({ headers }) => headers.some(({ key }) => key === 'X-Robots-Tag'));
+    const pictures = [...pages['about.html'].matchAll(/<img [^>]*src="(\/screens\/[^"]+)"[^>]*>/g)];
+    assert.ok(pictures.length >= 9, String(pictures.length));
+    for (const [tag] of pictures) assert.match(tag, /alt="[^"]{25,}"/);
+    const used = new Set([...pages['about.html'].matchAll(/(\/screens\/[a-z-]+\.webp)/g)].map(([, path]) => path));
+    for (const path of used) {
+      assert.ok(existsSync(new URL(`../public${path}`, import.meta.url)), path);
+      assert.ok(!new RegExp(`^${hidden.source}$`).test(path), path);
+    }
+    assert.deepEqual(readdirSync(new URL('../public/screens', import.meta.url)).map((name) => `/screens/${name}`).sort(), [...used].sort());
+    for (const topic of ['Attendance', 'Daily plan', 'Tasks', 'Chat', 'Copilot', 'Projects', 'Bug reports', 'Meetings', 'Four roles', 'What stays private']) assert.ok(pages['about.html'].includes(topic), topic);
   });
 
   it('start without the code of the app, which stays hidden from search engines', () => {

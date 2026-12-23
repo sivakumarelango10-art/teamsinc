@@ -8,10 +8,10 @@ Only people whom SINC has registered can sign in, with their Google account. The
 
 ## Pages
 
-- [Overview](https://team.sincommunity.in/): what a working day in TeamSinc looks like
+- [Overview](https://team.sincommunity.in/): the sign-in screen
 - [Features](https://team.sincommunity.in/features): what each part does and who may use it
 - [Help](https://team.sincommunity.in/help): signing in, attendance, notifications, the Copilot and AI keys
-- [About](https://team.sincommunity.in/about): who it is for, how data is protected, what it is built on
+- [About](https://team.sincommunity.in/about): the whole app explained with pictures: a working day, roles, how data is protected, what it is built on
 
 ## Legal
 

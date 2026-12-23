@@ -215,7 +215,7 @@ for (const liveLike of [false, true]) {
       assert.equal(await rooms(member), 1);
       assert.equal(await rooms(outsider), 0);
 
-      assert.equal((await t.as(null, 'SELECT * FROM public.profiles')).rows.length, 0);
+      await assert.rejects(t.as(null, 'SELECT * FROM public.profiles'), /permission denied/);
 
       const upload = (user, name) => t.as(user, "INSERT INTO storage.objects (bucket_id, name) VALUES ('chat-attachments', $1)", [name]);
       await upload(owner, `groups/${id}/plan.pdf`);

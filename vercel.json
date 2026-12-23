@@ -35,6 +35,10 @@
       "source": "/(.*)",
       "headers": [
         {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; script-src 'self' 'sha256-G4myJQImvd5KUe+nU5OjVDT/4vK6hucrPcKqUaXabmQ='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' https: data: blob:; media-src 'self' https://tuhkdblelsgjmcxiwyid.supabase.co blob:; connect-src 'self' https://tuhkdblelsgjmcxiwyid.supabase.co wss://tuhkdblelsgjmcxiwyid.supabase.co blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+        },
+        {
           "key": "X-Frame-Options",
           "value": "DENY"
         },

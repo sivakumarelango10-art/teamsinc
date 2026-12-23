@@ -23,13 +23,24 @@ describe('TeamSync API security middleware', () => {
     if (server) await new Promise((resolve) => server.close(resolve));
   });
 
-  it('allows preflight from the configured production origin', async () => {
-    const response = await fetch(baseUrl + '/api/v1/collaboration/polls', {
-      method: 'OPTIONS',
-      headers: { Origin: 'https://teamsync-fawn.vercel.app', 'Access-Control-Request-Method': 'POST' }
-    });
-    assert.equal(response.status, 204);
-    assert.equal(response.headers.get('access-control-allow-origin'), 'https://teamsync-fawn.vercel.app');
+  it('allows other sites only when they are configured, also the former address of the app', async () => {
+    const preflight = async () => {
+      const response = await fetch(baseUrl + '/api/v1/collaboration/polls', {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://teamsync-fawn.vercel.app', 'Access-Control-Request-Method': 'POST' }
+      });
+      return [response.status, response.headers.get('access-control-allow-origin')];
+    };
+    const original = process.env.TEAMSYNC_ALLOWED_ORIGINS;
+    try {
+      process.env.TEAMSYNC_ALLOWED_ORIGINS = '';
+      assert.deepEqual(await preflight(), [403, null]);
+      process.env.TEAMSYNC_ALLOWED_ORIGINS = 'https://teamsync-fawn.vercel.app';
+      assert.deepEqual(await preflight(), [204, 'https://teamsync-fawn.vercel.app']);
+    } finally {
+      if (original === undefined) delete process.env.TEAMSYNC_ALLOWED_ORIGINS;
+      else process.env.TEAMSYNC_ALLOWED_ORIGINS = original;
+    }
   });
 
   it('rejects origins that only contain the trusted domain as a substring', async () => {

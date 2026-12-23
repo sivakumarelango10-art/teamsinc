@@ -19,7 +19,6 @@ app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 // Other addresses that may call the API. The page and the API share one address, which is always allowed,
 // so a new domain needs no setting. Add separate ones with TEAMSYNC_ALLOWED_ORIGINS.
 const DEFAULT_ALLOWED_ORIGINS = [
-  'https://teamsync-fawn.vercel.app',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
   'http://localhost:3000',

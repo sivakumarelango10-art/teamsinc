@@ -6,9 +6,11 @@ import { remindOfFollowUps } from './clientService.js';
 import { detectIncidents, remindOfIncidents } from './incidentService.js';
 import { recordIssue } from './issueService.js';
 import { remindOfGoals } from './goalService.js';
+import { remindOfLearning } from './learningService.js';
 import { remindOfOldArticles } from './knowledgeService.js';
 import { remindOfJourneys } from './lifecycleService.js';
 import { notifyOverdueRequests } from './requestService.js';
+import { remindOfCertificates } from './skillService.js';
 import { runServices } from './serviceJobs.js';
 import { runAutomations } from './workflowEngine.js';
 import { remindOfLongTimers } from './timeService.js';
@@ -22,7 +24,9 @@ const JOBS = [
   ['new-incidents', detectIncidents],
   ['forgotten-incidents', remindOfIncidents],
   ['joining-and-leaving', remindOfJourneys],
-  ['client-follow-ups', remindOfFollowUps]
+  ['client-follow-ups', remindOfFollowUps],
+  ['learning-due', remindOfLearning],
+  ['certificates', remindOfCertificates]
 ];
 
 export async function requireJobSecret(given) {

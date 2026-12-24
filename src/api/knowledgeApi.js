@@ -40,6 +40,12 @@ export const knowledgeApi = {
     await remove(`/articles/${id}/files/${fileId}`);
     cleanUpDeletedFiles();
   },
+  /** Writes the summary with the AI unless this version has one. `again` writes a new one. */
+  summarize: (id, again = false) => article(post(`/articles/${id}/summary`, { again })),
+  removeSummary: (id) => article(remove(`/articles/${id}/summary`)),
+  /** Counts what was searched for, without the person. */
+  recordSearch: (words) => post('/searches', { words }),
+  getInsights: async () => (await get('/insights')).insights,
   findSimilar: async (text) => (await post('/similar', text)).articles,
   /** task: 'summary' or 'details'. The answer is a proposal and is not saved. */
   assist: (request) => post('/assist', request)

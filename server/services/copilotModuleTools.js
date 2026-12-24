@@ -10,7 +10,7 @@ import { departmentNamed, findTask, personNamed } from './copilotFinders.js';
 import { day, flag, input, isEmpty, oneOf, text } from './copilotInput.js';
 import { getGoal, listGoals } from './goalService.js';
 import { getIncident, listIncidents, SEVERITIES } from './incidentService.js';
-import { articleLink, getArticle, listArticles, listSpaces, searchKnowledge } from './knowledgeService.js';
+import { articleLink, CATEGORIES, getArticle, listArticles, listSpaces, searchKnowledge } from './knowledgeService.js';
 import { getAvailability, getLeaveOverview, workspaceToday } from './leaveService.js';
 import { getRoom } from './meetingRoomService.js';
 import { listKudos } from './recognitionService.js';
@@ -126,10 +126,10 @@ export const MODULE_TOOLS = [
   // ─── Knowledge ────────────────────────────────────────────────────────────
   {
     name: 'search_knowledge', label: 'Knowledge base', area: 'knowledge',
-    description: 'Finds published articles that answer a question about how things are done here: guides, policies, processes. Returns the fitting parts and the link of each article. Answer only from these parts, and link the article.',
-    parameters: input({ question: text('The question or the key words') }, ['question']),
+    description: 'Finds published articles that answer a question about how things are done here: guides, policies, processes. Returns the fitting parts and the link of each article. Answer only from these parts, and link each article you used. When nothing fits, say that no source was found.',
+    parameters: input({ question: text('The question or the key words'), related: text('Up to 8 other words an article could use for the same thing, for example "release rollout publish" for deploy') }, ['question']),
     run: async (wanted, { user }) => {
-      const found = await searchKnowledge(user, wanted.question);
+      const found = await searchKnowledge(user, wanted.question, { related: wanted.related });
       return found.length ? { articles: found.map(({ id, title, space, isOutdated, publishedAt, link, parts }) => ({ articleId: id, title, space, link, publishedAt, isOutdated, parts })) } : { articles: [], note: 'No article that this person may read fits. Say so instead of guessing.' };
     }
   },
@@ -144,10 +144,10 @@ export const MODULE_TOOLS = [
   },
   {
     name: 'find_articles', label: 'Articles', area: 'knowledge',
-    description: 'Lists articles: all, the outdated ones that should be checked again, or own drafts. Also names the spaces and whether this person may write there.',
-    parameters: input({ list: text('Which list. All when left out', ['all', 'outdated', 'drafts', 'favourites']), search: text('Words in the title or text') }),
+    description: 'Lists articles, the newest first: all, the outdated ones that should be checked again, or own drafts. Use category for "the latest policy" or "the onboarding procedure". Also names the spaces and whether this person may write there.',
+    parameters: input({ category: text('Only this kind. PROCESS are procedures, REFERENCE is technical documentation', CATEGORIES), list: text('Which list. All when left out', ['all', 'outdated', 'drafts', 'favourites']), search: text('Words in the title or text') }),
     run: async (wanted, { user }) => ({
-      ...limited((await listArticles(user, { box: wanted.list || 'all', search: wanted.search, limit: MAX_ROWS + 1 })).map(({ id, title, spaceName, category, owner, reviewDueOn, isOutdated }) => ({ articleId: id, title, space: spaceName, category, owner: nameOf(owner), reviewDueOn, isOutdated, link: articleLink(id) }))),
+      ...limited((await listArticles(user, { box: wanted.list || 'all', category: wanted.category, search: wanted.search, limit: MAX_ROWS + 1 })).map(({ id, title, spaceName, category, owner, publishedAt, reviewDueOn, isOutdated }) => ({ articleId: id, title, space: spaceName, category, owner: nameOf(owner), publishedAt, reviewDueOn, isOutdated, link: articleLink(id) }))),
       spaces: (await listSpaces(user)).map(({ name, canEdit }) => ({ name, mayWrite: canEdit }))
     })
   },

@@ -18,6 +18,7 @@ These modules share one base. The database decides who may read (row level secur
 | Joining, leaving and equipment | `/lifecycle` | `/lifecycle` | `lifecycleService.js`, `handoverService.js` | 050 |
 | Clients and deals | `/clients` | `/clients` | `clientService.js`, see [clients.md](clients.md) | 051 |
 | Portal for clients | `/portal` | `/portal` | `portalService.js`, see [clients.md](clients.md) | 051 |
+| Skills and learning | `/skills` | `/skills` | `skillService.js`, `learningService.js` | 053 |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 
@@ -56,3 +57,25 @@ A new event needs an entry in the catalogue, a trigger in a new migration and it
 ## Tests
 
 Each module has a file in `tests/` that runs the real services on an in-memory Postgres. `tests/workspace-security.test.js` calls every address as a visitor, a deactivated person and with nonsense, and checks that no browser can write to a module table.
+
+## Knowledge base: quality and search (052)
+
+- **Summary.** The person who published an article has a summary written when they come back to it. It is kept with that version (`summary_version`), so a new version starts without one. An empty summary means that somebody removed it, and it is not written again by itself.
+- **How it is used.** `kb_searches` counts words per day without the person. Only the Founder and Admins read it. Questions to the Copilot are not counted. Readers are shown as a number.
+- **Search by meaning.** The Copilot sends other words for the same thing (`related`) along with the question, and Postgres searches for all of them. Row security decides first which articles exist for the person, so nothing else reaches the model. There are no embeddings: they would need the `vector` extension and a paid or quota-limited service for every article and question. With several hundred articles they are worth another look.
+
+## Skills and learning (053)
+
+| | Everybody | The person | Manager of the department, Founder, Admins |
+| --- | --- | --- | --- |
+| Skill, level, whether it is confirmed | yes | yes | yes |
+| Evidence, note of the manager, certificates with files | no | yes | yes |
+| Rate a skill | | own skills | confirm the skills of others, never their own |
+| What a department or project needs and is missing | its team and the leadership | | change it: whoever leads it, Founder, Admins |
+| Learning paths | read shared ones, write private ones | | share, give to people they lead |
+| Progress of a path | no | own | people they lead |
+
+- The level that counts is the confirmed one, otherwise the own rating.
+- `findGaps()` and `progressOf()` in `src/utils/skills.js` are the only place with the rules. They count what is written down and draw no conclusions about people. The page says so.
+- The AI writes a draft of a path and never an address, because it would invent some. It links an article only when the person can read it.
+- The background work reminds once: three days before a path is due and 30 days before a certificate ends.

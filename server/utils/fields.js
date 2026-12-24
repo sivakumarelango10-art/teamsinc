@@ -71,3 +71,11 @@ export function readList(value, name, { max = 50 } = {}) {
   if (value.length > max) throw httpError(400, `${name}: at most ${max}.`);
   return value;
 }
+
+/** An address on the web that people may click. Only https, so never "javascript:". */
+export function readLink(value, name) {
+  const text = readText(value, name, { max: 1000 });
+  if (!text) return null;
+  if (!URL.canParse(text) || new URL(text).protocol !== 'https:' || /\s/.test(text)) throw httpError(400, `${name} must start with https://.`);
+  return text;
+}

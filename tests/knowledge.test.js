@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { useTestDatabase } from './helpers/testDatabase.js';
 import { startTestApi } from './helpers/testApi.js';
 import { remindOfOldArticles, searchKnowledge } from '../server/services/knowledgeService.js';
-import { bestSections, compareTexts } from '../server/utils/textSimilarity.js';
+import { bestSections, compareTexts, findDuplicates } from '../server/utils/textSimilarity.js';
 import { transaction } from '../server/db.js';
 
 const DEPLOY = '# Deployment\n\nWe release from the main branch.\n\n## Before a release\nRun every test and ask the release manager.\n\n## Rollback\nOpen the hosting page and choose the previous version.';
@@ -12,6 +12,10 @@ describe('Comparing texts', () => {
   it('finds copies and different texts', () => {
     assert.equal(compareTexts({ title: 'How we deploy', body: DEPLOY }, { title: 'Release guide', body: `${DEPLOY}\nOne more line.` }).isDuplicate, true);
     assert.equal(compareTexts({ title: 'Holiday rules', body: 'Ask your manager two weeks before you leave.' }, { title: 'Deployment', body: DEPLOY }).isDuplicate, false);
+  });
+  it('finds every pair that looks the same', () => {
+    const texts = [{ id: 1, title: 'How we deploy', body: DEPLOY }, { id: 2, title: 'Holidays', body: 'Ask your manager.' }, { id: 3, title: 'Release guide', body: `${DEPLOY}\nMore.` }];
+    assert.deepEqual(findDuplicates(texts).map(({ articles }) => articles.map(({ id }) => id)), [[1, 3]]);
   });
   it('picks the part of an article that fits the question', () => {
     assert.equal(bestSections(DEPLOY, 'How do I do a rollback?', 1)[0].heading, 'Rollback');
@@ -142,6 +146,58 @@ describe('Knowledge base', () => {
     assert.equal(article.isOutdated, true);
     assert.equal((await send(member, 'POST', `/articles/${article.id}/confirm`)).status, 403);
     assert.equal((await send(admin, 'POST', `/articles/${article.id}/confirm`)).body.article.isOutdated, false);
+  });
+
+  it('finds an article that uses other words, never one the person may not read', async () => {
+    assert.deepEqual(await searchKnowledge(outsider, 'shipping software'), []);
+    assert.equal((await searchKnowledge(outsider, 'shipping software', { related: 'release deployment' }))[0].title, 'How we deploy');
+    const secret = (await create(founder, 'Board', { title: 'Release of the budget', body: 'Only for the board: release the budget in May.' })).body.article;
+    await publish(founder, secret.id);
+    assert.ok(!(await searchKnowledge(outsider, 'budget', { related: 'release' })).some(({ title }) => title.includes('budget')));
+  });
+
+  it('writes a summary once for each version, and only for people who may change the article', async () => {
+    const inner = globalThis.fetch;
+    const key = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'a-test-key-for-the-shared-ai';
+    let asked = 0;
+    globalThis.fetch = async (input, init) => {
+      if (!String(input).startsWith('https://generativelanguage.googleapis.com')) return inner(input, init);
+      if (!init?.body) return Response.json({ models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] });
+      asked += 1;
+      return Response.json({ candidates: [{ content: { role: 'model', parts: [{ text: `- Summary ${asked}` }] } }] });
+    };
+    try {
+      const { article } = (await create(admin, 'Company', { title: 'Backups', body: 'We copy the data every night.' })).body;
+      await publish(admin, article.id);
+      const write = (user, body) => send(user, 'POST', `/articles/${article.id}/summary`, body);
+      assert.equal((await write(outsider)).status, 403);
+      assert.equal((await write(admin)).body.article.summary, '- Summary 1');
+      assert.equal((await write(admin)).body.article.summary, '- Summary 1');
+      assert.equal(asked, 1, 'opening the page again does not ask the AI again');
+      assert.equal((await send(outsider, 'GET', `/articles/${article.id}`)).body.article.summary, '- Summary 1');
+      assert.equal((await write(admin, { again: true })).body.article.summary, '- Summary 2');
+      assert.equal((await send(outsider, 'DELETE', `/articles/${article.id}/summary`)).status, 403);
+      assert.equal((await send(admin, 'DELETE', `/articles/${article.id}/summary`)).body.article.summary, '');
+      assert.equal((await write(admin)).body.article.summary, '', 'a removed summary does not come back by itself');
+      await send(admin, 'PUT', `/articles/${article.id}/draft`, { title: 'Backups', body: 'We copy the data every hour.' });
+      assert.equal((await publish(admin, article.id)).article.summary, null, 'a new version has no old summary');
+    } finally {
+      globalThis.fetch = inner;
+      if (key === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = key;
+    }
+  });
+
+  it('shows what is searched and read without naming anybody', async () => {
+    for (const words of ['Rollback', 'rollback ', 'salary  bands', 'ab']) assert.equal((await send(member, 'POST', '/searches', { words })).status, 200);
+    const { insights } = (await send(admin, 'GET', '/insights')).body;
+    assert.deepEqual(insights.searches.frequent[0], { words: 'rollback', times: 2, withoutResult: 0 });
+    assert.deepEqual(insights.searches.withoutResult, [{ words: 'salary bands', times: 1, withoutResult: 1 }]);
+    assert.ok(insights.mostRead.every((article) => Number.isInteger(article.readers) && !JSON.stringify(article).includes(member.id)));
+    const forMember = (await send(member, 'GET', '/insights')).body.insights;
+    assert.equal(forMember.searches, null);
+    assert.ok(![...forMember.mostRead, ...forMember.unread].some(({ spaceName }) => spaceName === 'Board'));
+    assert.equal((await t.as(member, 'SELECT 1 FROM public.kb_searches')).rows.length, 0);
   });
 
   it('archives and deletes, and keeps a space that still has articles', async () => {

@@ -159,6 +159,8 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 049 | Connections with Gmail, Google Calendar and Meet, Google Drive, GitHub and MCP servers | [docs/integrations.md](docs/integrations.md) |
 | 050 | Joining and leaving with checklists, handover, equipment | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 051 | Clients, deals, follow-ups and the portal for clients | [docs/clients.md](docs/clients.md) |
+| 052 | Knowledge base: saved summaries and counted searches | [docs/workspace-modules.md](docs/workspace-modules.md) |
+| 053 | Skills, certificates, needs of teams and learning paths | [docs/workspace-modules.md](docs/workspace-modules.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 

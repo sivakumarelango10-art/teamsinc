@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { BookOpen, FolderPlus, Pencil, Plus, Settings2, Star, Trash2 } from 'lucide-react';
 import { knowledgeApi } from '../../api/knowledgeApi';
 import { ArticleEditor } from '../../components/knowledge/ArticleEditor';
+import { Insights } from '../../components/knowledge/Insights';
 import { ArticleReader } from '../../components/knowledge/ArticleReader';
 import { ACCESS_LABELS, CATEGORY_LABELS, folderTree } from '../../components/knowledge/knowledgeText';
 import { FolderDialog, SpaceDialog } from '../../components/knowledge/SpaceForms';
@@ -46,6 +47,12 @@ const Knowledge = () => {
   const [words, setWords] = useState(search);
   const [dialog, setDialog] = useState(null);
   useEffect(() => { const timer = setTimeout(() => setWords(search.trim()), 300); return () => clearTimeout(timer); }, [search]);
+  // Counted when the person stops typing for a while, so half words do not appear in the figures.
+  useEffect(() => {
+    if (words.length < 3) return undefined;
+    const timer = setTimeout(() => knowledgeApi.recordSearch(words).catch((err) => console.error('The search could not be counted:', err)), 2500);
+    return () => clearTimeout(timer);
+  }, [words]);
   const change = (values) => setParams((prev) => { const next = new URLSearchParams(prev); Object.entries(values).forEach(([key, value]) => (value ? next.set(key, value) : next.delete(key))); return next; });
 
   const spacesState = useLoaded(knowledgeApi.getSpaces, { tables: ['kb_spaces'], failure: 'The spaces could not be loaded.' });
@@ -81,6 +88,7 @@ const Knowledge = () => {
   return (
     <Page wide title="Knowledge base" description="How your team works, written down once. The Copilot answers from the articles you can read, with a link to each one."
       actions={<>
+        {writable.length > 0 && <button type="button" className={QUIET} onClick={() => setDialog({ type: 'insights' })}>How it is used</button>}
         {maySpace && <button type="button" className={QUIET} onClick={() => setDialog({ type: 'space' })}>New space</button>}
         {writable.length > 0 && <button type="button" className={PRIMARY} onClick={() => setDialog({ type: 'article' })}><Plus className="h-4 w-4" /> New article</button>}
       </>}>
@@ -137,6 +145,7 @@ const Knowledge = () => {
         </div>
       </Loaded>
 
+      {dialog?.type === 'insights' && <Insights onOpen={(id) => { setDialog(null); change({ article: id }); }} onClose={() => setDialog(null)} />}
       {dialog?.type === 'space' && <SpaceDialog space={dialog.space} onSaved={async (id) => { await refresh(); change({ space: id }); }} onClose={() => setDialog(null)} />}
       {dialog?.type === 'folder' && <FolderDialog space={space} folder={dialog.folder} onSaved={refresh} onClose={() => setDialog(null)} />}
       {dialog?.type === 'article' && <NewArticleDialog spaces={writable} start={{ spaceId: space?.canEdit ? spaceId : '', folderId: space?.canEdit ? folderId : '' }} onCreated={({ id }) => change({ article: id, write: '1' })} onClose={() => setDialog(null)} />}

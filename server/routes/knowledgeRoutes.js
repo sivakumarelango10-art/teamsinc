@@ -33,6 +33,10 @@ router.post('/articles/:id/comments', answer('article', ({ user, params, body })
 router.delete('/articles/:id/comments/:commentId', answer('article', ({ user, params }) => knowledge.deleteComment(user, params.id, params.commentId)));
 router.post('/articles/:id/files', answer('files', ({ user, params, body }) => knowledge.addArticleFiles(user, params.id, body.files), 201));
 router.delete('/articles/:id/files/:fileId', done(({ user, params }) => knowledge.removeArticleFile(user, params.id, params.fileId)));
+router.post('/articles/:id/summary', limitAi, answer('article', ({ user, params, body }) => knowledge.summarizeArticle(user, params.id, { again: body.again === true })));
+router.delete('/articles/:id/summary', answer('article', ({ user, params }) => knowledge.removeSummary(user, params.id)));
+router.post('/searches', done(({ user, body }) => knowledge.recordSearch(user, body)));
+router.get('/insights', answer('insights', ({ user }) => knowledge.getInsights(user)));
 router.post('/similar', answer('articles', ({ user, body }) => knowledge.findSimilar(user, body)));
 router.post('/assist', limitAi, answer(null, ({ user, body }) => knowledge.assist(user, body)));
 

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
-import { Archive, ArrowLeft, CheckCircle2, Pencil, Sparkles, Star, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Archive, ArrowLeft, CheckCircle2, Pencil, Star, Trash2 } from 'lucide-react';
 import { knowledgeApi } from '../../api/knowledgeApi';
 import { useAuth } from '../../hooks/useAuth';
+import { useLoaded } from '../../hooks/useLoaded';
 import { diffLines, shortenDiff } from '../../utils/textDiff';
-import { showError } from '../../utils/notices';
+import { describeError, showError } from '../../utils/notices';
 import ConfirmModal from '../common/ConfirmModal';
 import MarkdownRenderer from '../common/MarkdownRenderer';
 import { FIELD } from '../common/FormDialog';
@@ -48,11 +49,49 @@ const VersionsDialog = ({ article, canRestore, onRestored, onClose }) => {
   );
 };
 
+/** The summary that is kept with the published text. The person who published it has it written when they come back to the article. */
+const Summary = ({ article, reload }) => {
+  const { profile } = useAuth();
+  const [problem, setProblem] = useState('');
+  const mayWrite = article.canEdit && !article.isArchived;
+  const isMissing = mayWrite && article.summary === null && article.body.trim().length > 600 && article.publishedBy?.id === profile?.id;
+  const [isWriting, setIsWriting] = useState(isMissing);
+  useEffect(() => {
+    if (!isMissing) return undefined;
+    let isOpen = true;
+    setIsWriting(true);
+    knowledgeApi.summarize(article.id).then(reload).catch((err) => { if (isOpen) setProblem(describeError(err, 'The AI could not write a summary.')); }).finally(() => { if (isOpen) setIsWriting(false); });
+    return () => { isOpen = false; };
+  }, [isMissing, article.id, article.version, reload]);
+  const write = async () => { await knowledgeApi.summarize(article.id, true); setProblem(''); await reload(); };
+  const button = 'font-semibold text-sky-300 hover:underline disabled:opacity-50';
+
+  if (isWriting && !article.summary) return <p role="status" className="mb-6 text-xs text-neutral-400">The AI writes a summary of this version.</p>;
+  if (!article.summary) return mayWrite && article.body.trim() && <p className="mb-6 text-xs text-neutral-400">{problem && <span role="alert">{problem} </span>}<ActionButton className={button} failure="The AI could not write a summary." onAction={write}>Write a summary</ActionButton></p>;
+  return (
+    <section aria-label="Summary" className="mb-7 rounded-xl border border-neutral-800 bg-neutral-900/50 px-4 py-3.5 text-sm">
+      <MarkdownRenderer content={article.summary} />
+      <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-neutral-400">Summary by the AI, from the text below.
+        {mayWrite && <><ActionButton className={button} failure="The AI could not write a summary." onAction={write}>Write it again</ActionButton><ActionButton className={button} failure="The summary could not be removed." onAction={async () => { await knowledgeApi.removeSummary(article.id); await reload(); }}>Remove</ActionButton></>}
+      </p>
+    </section>
+  );
+};
+
+const RelatedArticles = ({ article, onOpen }) => {
+  const load = useCallback(() => knowledgeApi.findSimilar({ id: article.id, title: article.title, body: article.body }), [article.id, article.title, article.body]);
+  const { data } = useLoaded(load, { failure: 'Related articles could not be loaded.' });
+  if (!data?.length) return null;
+  return (
+    <div className="space-y-2"><Heading>Related articles</Heading>
+      <ul className="space-y-1.5">{data.map((item) => <li key={item.id}><button type="button" onClick={() => onOpen(item.id)} className="text-left font-semibold text-sky-300 hover:underline">{item.title}</button><span className="block text-neutral-400">{item.spaceName}{item.isDuplicate && ', very similar'}</span></li>)}</ul>
+    </div>
+  );
+};
+
 export const ArticleReader = ({ article, onEdit, onBack, onOpen, onRemoved, reload }) => {
   const { isFounder, isAdmin, profile } = useAuth();
   const [dialog, setDialog] = useState('');
-  const [summary, setSummary] = useState('');
-  const [similar, setSimilar] = useState(null);
   const [comment, setComment] = useState('');
   const { draft } = article;
   const canDelete = article.canEdit && (isFounder || isAdmin || article.owner?.id === profile?.id);
@@ -84,6 +123,7 @@ export const ArticleReader = ({ article, onEdit, onBack, onOpen, onRemoved, relo
         <article className={`${PANEL} min-w-0 p-5 sm:p-8`}>
           <h1 className="break-words text-2xl font-extrabold tracking-tight text-white sm:text-3xl">{shown.title}</h1>
           <p className="mb-6 mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-neutral-400"><Chip>{CATEGORY_LABELS[shown.category]}</Chip>{article.publishedAt ? <><Person person={article.publishedBy} fallback="Former member" /><Ago at={article.publishedAt} /></> : <Chip tone="info">Draft</Chip>}</p>
+          {shown === article && article.version > 0 && <Summary article={article} reload={reload} />}
           {shown.body.trim() ? <ArticleText body={shown.body} files={article.files} /> : <p className="text-sm text-neutral-400">There is no text yet.</p>}
         </article>
 
@@ -93,12 +133,7 @@ export const ArticleReader = ({ article, onEdit, onBack, onOpen, onRemoved, relo
             {article.version > 0 && <button type="button" className="font-semibold text-sky-300 hover:underline" onClick={() => setDialog('versions')}>Version {article.version}, all versions</button>}
             {shown.tags.length > 0 && <p className="flex flex-wrap gap-1.5">{shown.tags.map((tag) => <Chip key={tag}>{tag}</Chip>)}</p>}
           </div>
-          <div className="space-y-2">
-            <ActionButton className={`${QUIET} w-full`} disabled={!shown.body.trim()} failure="The AI could not write a summary." onAction={async () => setSummary((await knowledgeApi.assist({ task: 'summary', title: shown.title, body: shown.body })).text)}><Sparkles className="h-3.5 w-3.5" /> Summarise</ActionButton>
-            {summary && <div className={`${PANEL} p-3`}><MarkdownRenderer content={summary} /><p className="mt-2 text-[11px] text-neutral-400">Written by the AI from this text only.</p></div>}
-            <ActionButton className={`${QUIET} w-full`} failure="Related articles could not be loaded." onAction={async () => setSimilar(await knowledgeApi.findSimilar({ id: article.id, title: shown.title, body: shown.body }))}>Find related articles</ActionButton>
-            {similar && (similar.length ? <ul className="space-y-1.5">{similar.map((item) => <li key={item.id}><button type="button" onClick={() => onOpen(item.id)} className="text-left font-semibold text-sky-300 hover:underline">{item.title}</button><span className="block text-neutral-400">{item.isDuplicate ? 'Almost the same text' : item.spaceName}</span></li>)}</ul> : <p className="text-neutral-400">There is no article about the same subject.</p>)}
-          </div>
+          {shown.body.trim() && <RelatedArticles article={{ id: article.id, title: shown.title, body: shown.body }} onOpen={onOpen} />}
           {article.files.length > 0 && <div className="space-y-2"><Heading>Files</Heading><FileList files={article.files} /></div>}
           {article.canEdit && article.version > 0 && (
             <div className="flex flex-wrap gap-2">

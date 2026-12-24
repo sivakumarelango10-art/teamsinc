@@ -2,7 +2,7 @@
 import { query, readAs, transaction, writeAs } from '../db.js';
 import { readChoice, readDay, readId, readLimit, readList, readNumber, readText } from '../utils/fields.js';
 import { httpError } from '../utils/httpError.js';
-import { bestSections, compareTexts, wordsOf } from '../utils/textSimilarity.js';
+import { bestSections, compareTexts, findDuplicates, wordsOf } from '../utils/textSimilarity.js';
 import { addDays } from '../utils/workdays.js';
 import { readString, readStrings, writeJson, writeText } from './aiText.js';
 import { workspaceToday } from './leaveService.js';
@@ -153,7 +153,7 @@ export async function getArticle(user, id, { countView = false } = {}) {
   const articleId = readId(id, 'The article', { required: true });
   const found = await readAs(user, async (run) => {
     const [article] = await run(
-      `SELECT ${LISTED}, a.body, s.access, s.needs_approval AS "needsApproval", m.can_edit AS "canEdit", ${person('p')} AS "publishedBy", ${FILES_OF('article', 'a.id')} AS files
+      `SELECT ${LISTED}, a.body, CASE WHEN a.summary_version = a.version THEN a.summary END AS summary, s.access, s.needs_approval AS "needsApproval", m.can_edit AS "canEdit", ${person('p')} AS "publishedBy", ${FILES_OF('article', 'a.id')} AS files
        ${LISTED_FROM} LEFT JOIN public.get_my_spaces() m ON m.space_id = a.space_id LEFT JOIN public.profiles p ON p.id = a.published_by WHERE a.id = $1`, [articleId]);
     if (!article) return null;
     const [draft] = await run(
@@ -178,16 +178,19 @@ export async function getVersion(user, id, version) {
   return found;
 }
 
-/** Published articles that fit a question, with the parts that fit best. Used by the Copilot, so row security applies. */
-export async function searchKnowledge(user, question, { limit = 4, run: givenRun } = {}) {
-  const wanted = toSearch(question);
+/**
+ * Published articles that fit a question, with the parts that fit best. Used by the Copilot, so row security applies.
+ * `related` are other words for the same thing, so an article is found that says it differently.
+ */
+export async function searchKnowledge(user, question, { limit = 4, related = '', run: givenRun } = {}) {
+  const wanted = toSearch(`${question} ${related}`);
   if (!wanted) return [];
   const read = (run) => run(
     `SELECT a.id, a.title, a.category, a.body, a.version, a.published_at AS "publishedAt", s.name AS space, (a.review_due_on < CURRENT_DATE) IS TRUE AS "isOutdated", a.review_due_on::text AS "reviewDueOn",
        ts_rank(a.search, to_tsquery('english', $1)) AS rank
      FROM public.kb_articles a JOIN public.kb_spaces s ON s.id = a.space_id WHERE a.version > 0 AND NOT a.is_archived AND a.search @@ to_tsquery('english', $1) ORDER BY rank DESC LIMIT $2`, [wanted, limit]);
   const rows = await (givenRun ? read(givenRun) : readAs(user, read));
-  return rows.map(({ body, rank: _, ...article }) => ({ ...article, link: articleLink(article.id), parts: bestSections(body, question).map(({ heading, text }) => ({ heading, text: text.trim() })) }));
+  return rows.map(({ body, rank: _, ...article }) => ({ ...article, link: articleLink(article.id), parts: bestSections(body, `${question} ${related}`).map(({ heading, text }) => ({ heading, text: text.trim() })) }));
 }
 
 /** Articles about the same subject, and whether one is a duplicate. */
@@ -421,6 +424,59 @@ export async function assist(user, { task, articleId, title, body }) {
   if (!article.body.trim()) throw httpError(400, 'Write something first.');
   const material = `# ${article.title}\n\n${article.body.slice(0, 40_000)}`;
   return wanted.read ? writeJson(user, { ...wanted, material }) : writeText(user, { ...wanted, material });
+}
+
+/** Writes the summary of the published text and keeps it with the article. A summary of this version is not written twice. */
+export async function summarizeArticle(user, id, { again = false } = {}) {
+  const article = await getArticle(user, id);
+  if (!article.canEdit || !article.version) throw httpError(403, 'Only people who can change this article can have a summary written.');
+  if (article.summary !== null && !again) return article;
+  const { text } = await assist(user, { task: 'summary', title: article.title, body: article.body });
+  // Somebody may have published a newer text in the meantime; then this summary does not belong to it.
+  await query('UPDATE public.kb_articles SET summary = $2, summary_version = version WHERE id = $1 AND version = $3', [article.id, readString(text, 4000), article.version]);
+  return getArticle(user, id);
+}
+
+export async function removeSummary(user, id) {
+  const article = await getArticle(user, id);
+  if (!article.canEdit) throw httpError(403, 'Only people who can change this article can remove its summary.');
+  await query("UPDATE public.kb_articles SET summary = '', summary_version = version WHERE id = $1", [article.id]);
+  return getArticle(user, id);
+}
+
+// ---------------------------------------------------------------------------
+// How the knowledge base is used
+// ---------------------------------------------------------------------------
+/** Counts a finished search, without the person. Whether it found something is looked up here. */
+export async function recordSearch(user, input) {
+  const words = readText(input.words, 'The search', { max: 300 }).toLowerCase().replace(/\s+/g, ' ').slice(0, 100).trim();
+  if (words.length < 3) return;
+  const found = await listArticles(user, { search: words, limit: 1 });
+  await query(
+    `INSERT INTO public.kb_searches AS s (day, words, without_result) VALUES (CURRENT_DATE, $1, $2)
+     ON CONFLICT (day, words) DO UPDATE SET times = s.times + 1, without_result = s.without_result + EXCLUDED.without_result`, [words, found.length ? 0 : 1]);
+}
+
+const INSIGHT_DAYS = 90;
+/** Figures about the articles this person can read. Readers are counted, never named. Searches are for the Founder and Admins. */
+export async function getInsights(user) {
+  const { articles, searches } = await readAs(user, async (run) => ({
+    articles: await run(`SELECT a.id, a.title, a.body, s.name AS "spaceName", a.published_at AS "publishedAt", (a.review_due_on < CURRENT_DATE) IS TRUE AS "isOutdated", a.owner_id IS NULL AS "hasNoOwner"
+      FROM public.kb_articles a JOIN public.kb_spaces s ON s.id = a.space_id WHERE a.version > 0 AND NOT a.is_archived ORDER BY a.published_at DESC LIMIT 250`),
+    searches: isManager(user) ? await run(`SELECT words, sum(times)::int AS times, sum(without_result)::int AS "withoutResult" FROM public.kb_searches WHERE day > CURRENT_DATE - ${INSIGHT_DAYS} GROUP BY words ORDER BY 2 DESC, 1 LIMIT 500`) : null
+  }));
+  const { rows } = await query(`SELECT v.article_id AS id, count(*)::int AS readers FROM public.kb_views v JOIN public.kb_articles a ON a.id = v.article_id
+    WHERE v.article_id = ANY($1::uuid[]) AND v.profile_id IS DISTINCT FROM a.owner_id AND v.viewed_at > now() - interval '${INSIGHT_DAYS} days' GROUP BY 1`, [articles.map(({ id }) => id)]);
+  const readers = new Map(rows.map((row) => [row.id, row.readers]));
+  const listed = articles.map(({ body: _, ...article }) => ({ ...article, readers: readers.get(article.id) || 0 }));
+  const monthAgo = Date.now() - 30 * 86_400_000;
+  return {
+    days: INSIGHT_DAYS, total: listed.length, outdated: listed.filter(({ isOutdated }) => isOutdated).length, withoutOwner: listed.filter(({ hasNoOwner }) => hasNoOwner).slice(0, 10),
+    mostRead: listed.filter((article) => article.readers).sort((a, b) => b.readers - a.readers).slice(0, 10),
+    unread: listed.filter((article) => !article.readers && new Date(article.publishedAt) < monthAgo).slice(0, 10),
+    duplicates: findDuplicates(articles).slice(0, 10).map(({ similarity, articles: pair }) => ({ similarity, articles: pair.map(({ id, title, spaceName }) => ({ id, title, spaceName })) })),
+    searches: searches && { frequent: searches.slice(0, 10), withoutResult: searches.filter(({ withoutResult }) => withoutResult).sort((a, b) => b.withoutResult - a.withoutResult).slice(0, 10) }
+  };
 }
 
 /** Asks the owner once when an article should be checked again. Runs in the background. */

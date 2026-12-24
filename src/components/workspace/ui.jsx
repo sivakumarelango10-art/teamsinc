@@ -1,4 +1,4 @@
-import React, { useId, useState } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, FileText, Loader2, Paperclip, RefreshCw, Search, Trash2, X } from 'lucide-react';
 import { format, formatDistanceToNow } from 'date-fns';
@@ -48,8 +48,15 @@ export const Page = ({ title, description, actions, wide = false, children }) =>
 );
 
 /** tabs: [value, label, count?]. The open one is in the address, so it can be shared and undone with Back. */
-export const Tabs = ({ tabs, value, onChange, label }) => (
-  <div role="tablist" aria-label={label} className="flex gap-1 overflow-x-auto border-b border-neutral-800 pb-px">
+export const Tabs = ({ tabs, value, onChange, label }) => {
+  const ref = useRef(null);
+  // On a phone the open tab can be outside of the visible part of the row.
+  useEffect(() => {
+    const open = ref.current?.querySelector('[aria-selected="true"]');
+    if (open && ref.current.scrollWidth > ref.current.clientWidth) ref.current.scrollLeft = open.offsetLeft - (ref.current.clientWidth - open.offsetWidth) / 2;
+  }, [value]);
+  return (
+  <div ref={ref} role="tablist" aria-label={label} className="relative flex gap-1 overflow-x-auto border-b border-neutral-800 pb-px">
     {tabs.map(([key, name, count]) => (
       <button key={key} type="button" role="tab" aria-selected={value === key} onClick={() => onChange(key)} className={`-mb-px flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-xs font-semibold transition ${value === key ? 'border-white text-white' : 'border-transparent text-neutral-400 hover:text-white'}`}>
         {name}
@@ -57,7 +64,8 @@ export const Tabs = ({ tabs, value, onChange, label }) => (
       </button>
     ))}
   </div>
-);
+  );
+};
 
 export const SearchField = ({ value, onChange, label }) => (
   <div className="relative min-w-0 flex-1 basis-56">

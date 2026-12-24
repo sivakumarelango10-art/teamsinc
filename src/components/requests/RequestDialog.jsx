@@ -19,6 +19,7 @@ const HISTORY = {
 };
 const SUBJECT_PAGES = {
   LEAVE: () => ['/leave?view=calendar', 'See who is away'], TIMESHEET: (id) => [`/time?sheet=${id}`, 'Open the timesheet'],
+  EXPENSE: (id) => [`/expenses?expense=${id}`, 'Open the expense with its receipts'],
   DOCUMENT: (id) => [`/knowledge?article=${id}`, 'Open the article'], WORKFLOW: (id) => [`/automation?run=${id}`, 'Open the automation']
 };
 

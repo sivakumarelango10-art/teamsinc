@@ -19,6 +19,8 @@ These modules share one base. The database decides who may read (row level secur
 | Clients and deals | `/clients` | `/clients` | `clientService.js`, see [clients.md](clients.md) | 051 |
 | Portal for clients | `/portal` | `/portal` | `portalService.js`, see [clients.md](clients.md) | 051 |
 | Skills and learning | `/skills` | `/skills` | `skillService.js`, `learningService.js` | 053 |
+| Expenses | `/expenses` | `/expenses` | `expenseService.js` | 054 |
+| Leadership overview | `/insights` | `/insights` | `insightService.js` | none, it stores nothing |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 
@@ -79,3 +81,27 @@ Each module has a file in `tests/` that runs the real services on an in-memory P
 - `findGaps()` and `progressOf()` in `src/utils/skills.js` are the only place with the rules. They count what is written down and draw no conclusions about people. The page says so.
 - The AI writes a draft of a path and never an address, because it would invent some. It links an article only when the person can read it.
 - The background work reminds once: three days before a path is due and 30 days before a certificate ends.
+
+## Expenses (054)
+
+| | The person | Manager of the department, owner of the project | Founder, Admins |
+| --- | --- | --- | --- |
+| Draft with its receipts | yes | no | no |
+| Expense that was sent | own | of the department or project | all |
+| Decide | never their own | when the steps of the category say so | when the steps say so |
+| Mark as paid back | never their own | no | yes |
+| Categories, limits, steps, budgets | | | yes |
+
+- **No policy is prefilled.** The five categories have no limit and ask for no receipt until the Founder or an Admin says so. A limit counts only in its own currency. Above it, the Founder decides as well, or the expense cannot be sent.
+- **TeamSinc moves no money.** "Paid back" is a note about a payment made elsewhere, with its day and reference, and can be taken back with a reason.
+- An expense that was sent is not changed any more. When somebody asks for changes, the person corrects it and sends it again. Only a draft can be deleted.
+- Approval is an ordinary request of the kind `EXPENSE` (`onDecision('EXPENSE', …)`). Automations hear `EXPENSE_SUBMITTED`, `EXPENSE_APPROVED`, `EXPENSE_REJECTED` and `EXPENSE_REIMBURSED`.
+- Sums are always per currency. Budgets warn and stop nobody. The same amount on the same day is shown as a possible double receipt.
+
+## Leadership overview
+
+For the Founder, Admins and Founding Advisors. `getInsights()` reads the tables of the other modules with the rights of the person each time the page opens. A part the role may not read is `null`, not zero, and the page says so: advisors get no approvals, automations or expenses.
+
+- `server/utils/briefing.js` holds the rules: `findConcerns()` decides what needs attention, `factsOf()` turns the figures into numbered facts, and `checkBriefing()` keeps only sentences of the AI that name known facts and use no other number than these facts do. The page shows the source of every sentence and says how many were left out.
+- That check cannot see a wrong word, such as "early" for "late". This is why each sentence has its source next to it.
+- Nothing ranks people. The page names people only for leave everybody can see and for more planned work than time. Saved time is not shown, because nothing measures it.

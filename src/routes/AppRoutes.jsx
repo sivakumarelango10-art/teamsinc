@@ -51,6 +51,8 @@ const Requests = lazyWithRetry(() => import('../pages/requests/Requests'), 'Requ
 const Leave = lazyWithRetry(() => import('../pages/leave/Leave'), 'Leave');
 const Lifecycle = lazyWithRetry(() => import('../pages/lifecycle/Lifecycle'), 'Lifecycle');
 const Time = lazyWithRetry(() => import('../pages/time/Time'), 'Time');
+const Expenses = lazyWithRetry(() => import('../pages/expenses/Expenses'), 'Expenses');
+const Insights = lazyWithRetry(() => import('../pages/insights/Insights'), 'Insights');
 const Skills = lazyWithRetry(() => import('../pages/skills/Skills'), 'Skills');
 const Clients = lazyWithRetry(() => import('../pages/clients/Clients'), 'Clients');
 const Portal = lazyWithRetry(() => import('../pages/portal/Portal'), 'Portal');
@@ -70,6 +72,8 @@ const SHARED_PAGES = [
   ['/lifecycle', 'Joining and leaving', Lifecycle],
   ['/capacity', 'Capacity', Capacity],
   ['/clients', 'Clients', Clients],
+  ['/expenses', 'Expenses', Expenses],
+  ['/insights', 'Leadership overview', Insights],
   ['/skills', 'Skills and learning', Skills],
   ['/knowledge', 'Knowledge base', Knowledge],
   ['/goals', 'Goals', Goals],

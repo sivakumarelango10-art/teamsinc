@@ -2,6 +2,8 @@
  * What an automation knows about the record that started it, read with the rights of its owner:
  * facts for the conditions, words for the texts, people that can be reached, and the records an action can change.
  */
+import { showMoney } from '../../src/utils/clients.js';
+import { expenseReference } from '../../src/utils/expenses.js';
 import { getProjectHealth, summarizeTasks } from '../../src/utils/projectMetrics.js';
 import { readPath } from '../../src/utils/workflowRules.js';
 import { readAs } from '../db.js';
@@ -118,6 +120,15 @@ const LOADERS = {
     const row = await one(run, `SELECT s.*, s.week_start::text AS week, ${NAME_OF('s.profile_id')} AS person, ${DEPARTMENTS_OF('s.profile_id')} AS departments, ${MANAGERS_OF('s.profile_id')} AS managers FROM public.timesheets s WHERE s.id = $1`, [id]);
     const hours = row && Math.round(row.seconds / 360) / 10;
     return row && { facts: { hours, person: row.profile_id, department: row.departments }, words: { name: `Timesheet of ${row.person}`, person: row.person, week: dayInWords(row.week), hours }, path: '/time', people: { person: [row.profile_id], manager: row.managers }, record: {} };
+  },
+  async EXPENSE(run, id) {
+    const row = await one(run, `SELECT e.*, e.amount::float8 AS amount, e.spent_on::text AS day, c.name AS category, ${NAME_OF('e.profile_id')} AS person, ${MANAGERS_OF('e.profile_id')} AS managers, x.name AS project, x.owner_id AS project_owner, d.manager_id
+      FROM public.expenses e JOIN public.expense_categories c ON c.id = e.category_id LEFT JOIN public.projects x ON x.id = e.project_id LEFT JOIN public.departments d ON d.id = e.department_id WHERE e.id = $1`, [id]);
+    return row && {
+      facts: { title: row.title, category: row.category, amount: row.amount, currency: row.currency, paidBy: row.paid_by, person: row.profile_id, department: row.department_id, project: row.project_id },
+      words: { name: row.title, reference: expenseReference(row.number), person: row.person, amount: showMoney(row.amount, row.currency), category: row.category, project: row.project, spentOn: dayInWords(row.day) }, path: `/expenses?expense=${id}`,
+      people: { person: [row.profile_id], manager: row.manager_id ? [row.manager_id] : row.managers, projectOwner: [row.project_owner] }, record: { projectId: row.project_id, departmentId: row.department_id }
+    };
   },
   async SCHEDULE(_run, _id, _data, today) {
     return { facts: {}, words: { date: dayInWords(today), name: dayInWords(today) }, path: '', people: {}, record: {} };

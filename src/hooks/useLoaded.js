@@ -4,9 +4,9 @@ import { useRealtime } from './useRealtime';
 
 /**
  * Loads data for a page and again when one of `tables` changes. `load` has to be stable (useCallback): a new one
- * loads again. A slower answer to an older question is dropped.
+ * loads again, and so does a new `version`. A slower answer to an older question is dropped.
  */
-export function useLoaded(load, { tables = [], failure = 'This could not be loaded.' } = {}) {
+export function useLoaded(load, { tables = [], version, failure = 'This could not be loaded.' } = {}) {
   const [state, setState] = useState({ data: null, error: '', loading: true });
   const latest = useRef(0);
 
@@ -26,7 +26,7 @@ export function useLoaded(load, { tables = [], failure = 'This could not be load
     setState((prev) => ({ ...prev, loading: true }));
     reload();
     return () => { latest.current += 1; };
-  }, [reload]);
+  }, [reload, version]);
   useRealtime(tables, reload, { enabled: tables.length > 0, debounceMs: 400 });
 
   return { ...state, reload };

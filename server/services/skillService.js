@@ -208,6 +208,18 @@ async function openTeam(client, user, type, id) {
   return { ...team, ...found, type, canChange };
 }
 
+/** What every department and running project needs next to what it has, the largest difference first. For the leadership. */
+export const listSkillGaps = (user) => readAs(user, async (run) => {
+  if (!isLeader(user)) throw httpError(403, 'Only the leadership can see the needs of every team.');
+  const teams = await run(
+    `SELECT n.id, n.skill_id AS "skillId", s.name, n.level::int AS level, n.people::int AS people, COALESCE(d.name, x.name) AS team, CASE WHEN d.id IS NULL THEN 'project:' || x.id ELSE 'department:' || d.id END AS "teamKey",
+       ARRAY(SELECT p.id FROM public.profiles p WHERE p.is_active AND (p.id IN (d.manager_id, x.owner_id) OR EXISTS (SELECT 1 FROM public.department_members m WHERE m.department_id = d.id AND m.user_id = p.id) OR EXISTS (SELECT 1 FROM public.project_members m WHERE m.project_id = x.id AND m.user_id = p.id))) AS "memberIds"
+     FROM public.skill_needs n JOIN public.skills s ON s.id = n.skill_id LEFT JOIN public.departments d ON d.id = n.department_id LEFT JOIN public.projects x ON x.id = n.project_id
+     WHERE x.id IS NULL OR x.status NOT IN ('COMPLETED', 'CANCELLED') ORDER BY team, lower(s.name)`);
+  const levels = await run(LEVEL_ROWS);
+  return teams.flatMap(({ memberIds, teamKey, ...need }) => findGaps([need], levels, memberIds).map((gap) => ({ ...gap, link: `/skills?tab=teams&team=${teamKey}` }))).sort((a, b) => b.missing - a.missing);
+});
+
 /** What the team needs, what it has, and how to close the difference. Only recorded skills count. */
 export async function getTeamSkills(user, type, id) {
   const team = await openTeam({ query }, user, type, id);

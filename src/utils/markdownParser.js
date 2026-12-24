@@ -197,7 +197,7 @@ export const parseMarkdownBlocks = (content) => {
 };
 
 /** Pages of the app that show one record, e.g. /profile/… or /knowledge?article=…. Pages that manage something are not linked. */
-export const isAppPath = (href) => /^\/(?:profile|projects|requests|leave|time|capacity|knowledge|goals|incidents|recognition|meetings|automation|tasks|clients|lifecycle|skills)(?:[/?][\w/?=&%.-]*)?$/.test(href);
+export const isAppPath = (href) => /^\/(?:profile|projects|requests|leave|time|capacity|knowledge|goals|incidents|recognition|meetings|automation|tasks|clients|lifecycle|skills|expenses|insights)(?:[/?][\w/?=&%.-]*)?$/.test(href);
 /** Links people type may only open web pages, mail or a record of the app; never run a script. */
 const isSafeHref = (href) => /^(https?:\/\/|mailto:)/i.test(href.trim()) || isAppPath(href.trim());
 

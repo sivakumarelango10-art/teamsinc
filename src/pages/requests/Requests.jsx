@@ -63,7 +63,7 @@ const Requests = () => {
 
   return (
     <Page
-      title="Requests" description="Ask for what you need, and decide what waits for you. Leave, timesheets, documents and automations are approved here too."
+      title="Requests" description="Ask for what you need, and decide what waits for you. Leave, expenses, timesheets, documents and automations are approved here too."
       actions={<button type="button" className={PRIMARY} onClick={() => setDialog({ type: 'new' })}><Plus className="h-4 w-4" /> New request</button>}
     >
       <Tabs label="Lists of requests" value={box} onChange={(value) => go({ box: value })} tabs={[

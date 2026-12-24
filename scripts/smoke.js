@@ -5,8 +5,8 @@
 const site = (process.argv[2] || 'https://team.sincommunity.in').replace(/\/$/, '');
 const get = (path, options) => fetch(site + path, { redirect: 'manual', signal: AbortSignal.timeout(20_000), ...options });
 const expect = (condition, message) => { if (!condition) throw new Error(message); };
-const PAGES = ['/login', '/requests', '/leave', '/time', '/capacity', '/knowledge', '/goals', '/incidents', '/recognition', '/automation', '/integrations', '/lifecycle', '/clients', '/portal', '/skills', '/settings', '/meetings/00000000-0000-4000-8000-000000000000', '/tasks/00000000-0000-4000-8000-000000000000'];
-const PRIVATE = ['workspace/settings', 'requests', 'leave', 'time/week', 'capacity', 'knowledge', 'goals', 'incidents', 'recognition', 'automations', 'integrations', 'lifecycle', 'clients', 'portal', 'skills', 'skills/learning', 'search?q=test', 'meetings', 'attendance/sessions'];
+const PAGES = ['/login', '/requests', '/leave', '/time', '/capacity', '/knowledge', '/goals', '/incidents', '/recognition', '/automation', '/integrations', '/lifecycle', '/clients', '/portal', '/skills', '/expenses', '/insights', '/settings', '/meetings/00000000-0000-4000-8000-000000000000', '/tasks/00000000-0000-4000-8000-000000000000'];
+const PRIVATE = ['workspace/settings', 'requests', 'leave', 'time/week', 'capacity', 'knowledge', 'goals', 'incidents', 'recognition', 'automations', 'integrations', 'lifecycle', 'clients', 'portal', 'skills', 'skills/learning', 'expenses', 'insights', 'expenses/settings', 'search?q=test', 'meetings', 'attendance/sessions'];
 
 const checks = {
   'API and database answer': async () => { const res = await get('/api/health'); const body = await res.json(); expect(res.status === 200 && body.database === 'ok', `${res.status} ${JSON.stringify(body)}`); },

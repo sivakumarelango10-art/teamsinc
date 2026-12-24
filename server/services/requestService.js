@@ -14,8 +14,10 @@ const MAX_LISTED = 200;
 const DAY_MS = 86_400_000;
 
 const handlers = {};
+// Kinds that also want to know when a step was approved and the next one waits (outcome STEP_APPROVED).
+const kindsWithSteps = new Set();
 /** `handler(client, { request, outcome, user, note })` runs in the transaction of the decision. outcome: APPROVED, REJECTED, CHANGES_REQUESTED, RESUBMITTED or CANCELLED. */
-export const onDecision = (kind, handler) => { handlers[kind] = handler; };
+export const onDecision = (kind, handler, { hearsSteps = false } = {}) => { handlers[kind] = handler; if (hearsSteps) kindsWithSteps.add(kind); };
 
 export const referenceOf = (number) => `REQ-${String(number).padStart(4, '0')}`;
 export const requestLink = (id) => `/requests?request=${id}`;
@@ -264,6 +266,7 @@ export async function decideRequest(client, user, id, { stageId, decision, note 
   if (next) {
     await client.query("UPDATE public.request_stages SET status = 'CURRENT' WHERE id = $1", [next.id]);
     await client.query('UPDATE public.requests SET updated_at = now() WHERE id = $1', [id]);
+    if (kindsWithSteps.has(request.kind)) await runHandler(client, request, 'STEP_APPROVED', user, text);
     await announceStage(client, request, next);
     return 'PENDING';
   }

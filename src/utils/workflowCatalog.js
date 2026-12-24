@@ -28,6 +28,7 @@ export const FIELDS = {
   LEAVE: { category: ['Kind of leave', 'text'], days: ['Working days', 'number'], daysUntil: ['Days until it starts', 'number'], person: ['Person', 'person'], department: ['Department', 'department'], overlapsDeadline: ['A project of the person is due during the leave', 'flag'], overlapsImportantDeadline: ['A project with high priority is due during the leave', 'flag'] },
   TIMESHEET: { hours: ['Hours', 'number'], person: ['Person', 'person'], department: ['Department', 'department'] },
   GOAL: { title: ['Title', 'text'], progress: ['Progress in percent', 'number'], health: ['Health', 'choice', [['ON_TRACK', 'On track'], ['AT_RISK', 'At risk'], ['OFF_TRACK', 'Off track'], ['DONE', 'Reached']]], owner: ['Owner', 'person'], department: ['Department', 'department'], project: ['Project', 'project'] },
+  EXPENSE: { title: ['Title', 'text'], category: ['Category', 'text'], amount: ['Amount', 'number'], currency: ['Currency, e.g. INR', 'text'], paidBy: ['Paid with', 'choice', [['PERSON', 'Own money'], ['COMPANY', 'Money of the company']]], person: ['Person', 'person'], department: ['Department', 'department'], project: ['Project', 'project'] },
   SCHEDULE: {}, HOOK: {}
 };
 
@@ -47,6 +48,7 @@ export const PEOPLE_OF = {
   LEAVE: { person: 'the person', manager: 'the department manager' },
   TIMESHEET: { person: 'the person', manager: 'the department manager' },
   GOAL: { owner: 'the owner', manager: 'the department manager' },
+  EXPENSE: { person: 'who spent the money', manager: 'the department manager', projectOwner: 'the project owner' },
   SCHEDULE: {}, HOOK: {}
 };
 
@@ -58,7 +60,8 @@ export const WORDS_OF = {
   MEETING: ['name', 'start', 'organiser', 'attendance', 'present', 'openActions', 'link'],
   REQUEST: ['name', 'reference', 'category', 'person', 'priority', 'due', 'link'],
   BUG: ['name', 'severity', 'person', 'link'], INCIDENT: ['name', 'reference', 'severity', 'service', 'link'], ARTICLE: ['name', 'space', 'owner', 'link'],
-  LEAVE: ['name', 'person', 'category', 'from', 'to', 'days', 'link'], TIMESHEET: ['name', 'person', 'week', 'hours', 'link'], GOAL: ['name', 'owner', 'progress', 'link'], SCHEDULE: ['date'], HOOK: ['date']
+  LEAVE: ['name', 'person', 'category', 'from', 'to', 'days', 'link'], TIMESHEET: ['name', 'person', 'week', 'hours', 'link'], GOAL: ['name', 'owner', 'progress', 'link'],
+  EXPENSE: ['name', 'reference', 'person', 'amount', 'category', 'project', 'spentOn', 'link'], SCHEDULE: ['date'], HOOK: ['date']
 };
 
 /** key: [group, label, kind of record, settings]. Timed ones are found by the background work, all others by the database. */
@@ -72,6 +75,7 @@ export const TRIGGERS = {
   REQUEST_SUBMITTED: ['Approvals', 'A request is submitted', 'REQUEST'], REQUEST_APPROVED: ['Approvals', 'A request is approved', 'REQUEST'], REQUEST_REJECTED: ['Approvals', 'A request is rejected', 'REQUEST'], REQUEST_OVERDUE: ['Approvals', 'A decision is overdue', 'REQUEST'],
   BUG_CREATED: ['Other', 'A bug is reported', 'BUG'], INCIDENT_CREATED: ['Other', 'An incident is reported', 'INCIDENT'], ARTICLE_PUBLISHED: ['Other', 'An article is published', 'ARTICLE'], LEAVE_SUBMITTED: ['Other', 'Somebody asks for leave', 'LEAVE'],
   TIMESHEET_SUBMITTED: ['Other', 'A timesheet is submitted', 'TIMESHEET'], GOAL_PROGRESS: ['Other', 'The progress of a goal changes', 'GOAL'],
+  EXPENSE_SUBMITTED: ['Expenses', 'An expense is submitted', 'EXPENSE'], EXPENSE_APPROVED: ['Expenses', 'An expense is approved', 'EXPENSE'], EXPENSE_REJECTED: ['Expenses', 'An expense is rejected', 'EXPENSE'], EXPENSE_REIMBURSED: ['Expenses', 'An expense is paid back', 'EXPENSE'],
   PROJECT_AT_RISK: ['Projects', 'A project is at risk', 'PROJECT'],
   SCHEDULE: ['Time', 'At a fixed time', 'SCHEDULE', 'schedule'], WEBHOOK: ['Other services', 'Another service calls an address', 'HOOK'],
   GMAIL_RECEIVED: ['Other services', 'An email arrives in my Gmail', 'HOOK', { query: ['Only emails that fit this Gmail search', 'text', 'from:name@example.com subject:invoice'] }],
@@ -151,6 +155,8 @@ export const TEMPLATES = [
   template('leave-notice', 'Leave near a deadline', 'Tells the department manager when a leave overlaps the target date of a project.', 'LEAVE_SUBMITTED', [['notify_manager', { text: '{{person}} asks for {{category}} from {{from}} to {{to}}. A project of {{person}} is due in that time.' }]], { conditions: only(['overlapsDeadline', 'is', true]) }),
   template('project-health', 'Project in trouble', 'Tells the owner and the Founder when a project passes its target date.', 'PROJECT_OVERDUE', [['notify', { people: ['ref:owner', 'role:FOUNDER'], title: '{{name}} is overdue', text: '{{name}} was due on {{due}}. Progress {{progress}}%, {{overdueTasks}} overdue tasks.' }]]),
   template('pending-approval', 'Decision is late', 'Reminds the people who have to decide about a request.', 'REQUEST_OVERDUE', [['send_message', { people: ['ref:approvers'], text: 'Please decide about {{reference}} "{{name}}" of {{person}}: {{link}}' }]]),
+  template('large-expense', 'Large expense', 'Tells the Founder about an expense above an amount that you choose.', 'EXPENSE_SUBMITTED', [['notify', { people: ['role:FOUNDER'], title: 'Large expense: {{name}}', text: '{{person}} sent {{reference}} for {{amount}}. {{link}}' }]], { conditions: only(['amount', 'gt', 10000]) }),
+  template('expense-approved', 'Expense approved', 'Tells the department manager about money that was spent.', 'EXPENSE_APPROVED', [['notify_manager', { text: '{{reference}} "{{name}}" of {{person}} was approved: {{amount}} for {{category}}. {{link}}' }]]),
   template('my-overdue', 'My overdue tasks', 'Reminds you when one of your tasks is late.', 'TASK_OVERDUE', [['notify', { people: ['me'], title: 'Overdue: {{name}}', text: '"{{name}}" was due on {{deadline}}.' }]], { isPersonal: true, conditions: only(['person', 'is', 'me']) }),
   template('my-new-tasks', 'New task for me', 'Explains a new task in simple words when you get one.', 'TASK_ASSIGNED', [['ask_ai', { task: 'Explain this task in three short sentences and name a first step.', text: '{{name}}, priority {{priority}}, due {{deadline}}, project {{project}}', answers: [] }], ['notify', { people: ['me'], title: 'New task: {{name}}', text: '{{s1.text}}' }]], { isPersonal: true, conditions: only(['person', 'is', 'me']) }),
   template('my-week', 'My week', 'Sends you the figures of your tasks every Friday.', 'SCHEDULE', [['create_report', { title: 'My week until {{date}}', departmentId: '', projectId: '', days: 7, people: ['me'] }]], { isPersonal: true, triggerConfig: { every: 'WEEK', weekdays: [5], time: '16:00' } }),

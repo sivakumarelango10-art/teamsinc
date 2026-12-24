@@ -1,6 +1,6 @@
 import {
   Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, GraduationCap, Handshake, LayoutDashboard, MessageSquare, Plug,
-  PlusCircle, Settings, Target, Timer, User, UserPlus, Users, Video, Workflow
+  PlusCircle, Receipt, Telescope, Settings, Target, Timer, User, UserPlus, Users, Video, Workflow
 } from 'lucide-react';
 
 /** Pages that exist once for everybody. The server decides what each person sees there. */
@@ -16,10 +16,12 @@ const lifecycle = { to: '/lifecycle', label: 'Joining and leaving', icon: UserPl
 const skills = { to: '/skills', label: 'Skills and learning', icon: GraduationCap };
 const recognition = { to: '/recognition', label: 'Recognition and surveys', icon: Award };
 const knowledge = { to: '/knowledge', label: 'Knowledge base', icon: BookOpen };
+const expenses = { to: '/expenses', label: 'Expenses', icon: Receipt };
 const requests = { to: '/requests', label: 'Requests', icon: ClipboardCheck };
 const automation = { to: '/automation', label: 'Automations', icon: Workflow };
 const integrations = { to: '/integrations', label: 'Integrations & MCP', icon: Plug };
 const incidents = { to: '/incidents', label: 'Incidents', icon: Activity };
+const insights = { to: '/insights', label: 'Leadership overview', icon: Telescope };
 const you = [{ to: '/profile', label: 'My profile', icon: User }, { to: '/settings', label: 'Settings', icon: Settings }];
 
 const PARTS = {
@@ -52,11 +54,12 @@ const PARTS = {
 /** The menu of a role as [heading, links]. Hiding a link is only tidiness; every page checks the rights itself. */
 export function getNavigation(role) {
   const { home, work, people, operations } = PARTS[role] || PARTS.MEMBER;
+  const leads = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(role);
   return [
-    ['Work', [home, ...work, projects, clients, goals, time, capacity]],
+    ['Work', [home, ...(leads ? [insights] : []), ...work, projects, clients, goals, time, capacity]],
     ['Communication', [chats, meetings]],
     ['People', [...people, lifecycle, leave, skills, recognition]],
-    ['Knowledge and decisions', [knowledge, requests, automation, integrations]],
+    ['Knowledge and decisions', [knowledge, requests, expenses, automation, integrations]],
     ['Operations', [incidents, ...operations]],
     ['You', you]
   ];

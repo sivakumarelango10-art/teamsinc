@@ -92,7 +92,7 @@ describe('Every table and function', () => {
   });
 
   it('lets the browser write only where the pages have always written themselves', async () => {
-    const MODULES = "'^(request|leave|holiday|time_|timesheet|capacity|kb_|goal|key_result|meeting_(workspaces|notes|action|item)|incident|recognition|survey|workflow|workspace_|integration|mcp_|journey|asset|client)'";
+    const MODULES = "'^(request|leave|holiday|time_|timesheet|capacity|kb_|goal|key_result|meeting_(workspaces|notes|action|item)|incident|recognition|survey|workflow|workspace_|integration|mcp_|journey|asset|client|skill|person_skills|certificate|learning_|expense|project_budgets)'";
     assert.deepEqual(await names(`SELECT c.relname || ' ' || p AS name FROM pg_class c, unnest(ARRAY['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) p
       WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND c.relname ~ ${MODULES} AND has_table_privilege('authenticated', c.oid, p)
         AND (p = 'TRUNCATE' OR EXISTS (SELECT 1 FROM pg_policy y WHERE y.polrelid = c.oid AND y.polpermissive AND y.polcmd IN ('*', CASE p WHEN 'INSERT' THEN 'a' WHEN 'UPDATE' THEN 'w' ELSE 'd' END)))`), []);

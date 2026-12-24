@@ -2,9 +2,11 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, X } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { useNavigate } from 'react-router-dom';
 import { collaborationApi } from '../../api/collaborationApi';
 import { notificationsApi } from '../../api/notificationsApi';
 import { tasksApi } from '../../api/tasksApi';
+import { useAuth } from '../../hooks/useAuth';
 import { useDialog } from '../../hooks/useDialog';
 import { useRealtime } from '../../hooks/useRealtime';
 import { showError, showNotice } from '../../utils/notices';
@@ -26,11 +28,13 @@ const TransferDialog = ({ transfer, onClose }) => {
   );
 };
 
-/** The bell: tasks you were given and handovers that wait for you or were answered. */
+/** The bell: tasks, handovers, requests and everything else that concerns you. */
 export const NotificationsMenu = () => {
   const [notifications, setNotifications] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [opened, setOpened] = useState(null); // { task } or { transfer }
+  const { profile } = useAuth();
+  const navigate = useNavigate();
   const knownIds = useRef(null);
   const close = useCallback(() => setIsOpen(false), []);
   const panelRef = useDialog(isOpen, close);
@@ -47,7 +51,7 @@ export const NotificationsMenu = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
-  useRealtime('collaboration_notifications', load);
+  useRealtime(`collaboration_notifications?recipient_id=eq.${profile?.id}`, load, { enabled: Boolean(profile?.id) });
 
   const markAsRead = async (ids) => {
     if (!ids.length) return;
@@ -62,6 +66,12 @@ export const NotificationsMenu = () => {
   const open = async (notification) => {
     close();
     if (!notification.is_read) markAsRead([notification.id]);
+    // Only pages of this app: the address comes from the database.
+    const link = notification.metadata?.link;
+    if (typeof link === 'string' && /^\/(?!\/)/.test(link)) {
+      navigate(link);
+      return;
+    }
     try {
       setOpened(isTransfer(notification)
         ? { transfer: await collaborationApi.getTransfer(notification.reference_id) }
@@ -97,7 +107,7 @@ export const NotificationsMenu = () => {
                   </button>
                 </li>
               ))}
-              {!notifications.length && <li className="px-4 py-8 text-center text-sm text-neutral-400">When someone gives you a task, it shows up here.</li>}
+              {!notifications.length && <li className="px-4 py-8 text-center text-sm text-neutral-400">Tasks, requests and decisions that concern you show up here.</li>}
             </ul>
           </div>
         </div>,

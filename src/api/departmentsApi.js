@@ -3,9 +3,9 @@ import { deleteRow } from './deleteRow.js';
 
 const MEMBER = 'user:profiles!department_members_user_id_fkey(id, full_name, email, role, is_active, avatar_url)';
 
-const toDepartment = ({ name, description }) => {
+const toDepartment = ({ name, description, manager_id: managerId }) => {
   if (!name?.trim()) throw new Error('Department name is required.');
-  return { name: name.trim(), description: description || '' };
+  return { name: name.trim(), description: description || '', ...(managerId !== undefined && { manager_id: managerId || null }) };
 };
 
 const throwNameTaken = (error, name) => {

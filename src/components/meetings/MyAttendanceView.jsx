@@ -1,12 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { attendanceApi } from '../../api/attendanceApi';
+import { useAuth } from '../../hooks/useAuth';
 import { useRealtime } from '../../hooks/useRealtime';
 import { describeError } from '../../utils/notices';
 import LoadingSpinner from '../common/LoadingSpinner';
 import { AttendanceCounts, AttendanceStatus, describeMethod } from './AttendanceStatus';
 
 const MyAttendanceView = () => {
+  const { profile } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
 
@@ -19,7 +21,7 @@ const MyAttendanceView = () => {
     }
   }, []);
   useEffect(() => { load(); }, [load]);
-  useRealtime('meeting_attendance', load);
+  useRealtime(`meeting_attendance?user_id=eq.${profile.id}`, load);
 
   if (!data) return error ? <p role="alert" className="py-10 text-center text-sm text-red-300">{error}</p> : <LoadingSpinner text="Loading your attendance..." />;
   const { counts, history } = data;

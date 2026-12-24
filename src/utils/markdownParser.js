@@ -196,8 +196,10 @@ export const parseMarkdownBlocks = (content) => {
   return blocks;
 };
 
-/** Links people type may only open web pages, mail or a profile; never run a script. */
-const isSafeHref = (href) => /^(https?:\/\/|mailto:|\/profile\/)/i.test(href.trim());
+/** Pages of the app that show one record, e.g. /profile/… or /knowledge?article=…. Pages that manage something are not linked. */
+export const isAppPath = (href) => /^\/(?:profile|projects|requests|leave|time|capacity|knowledge|goals|incidents|recognition|meetings|automation|tasks)(?:[/?][\w/?=&%.-]*)?$/.test(href);
+/** Links people type may only open web pages, mail or a record of the app; never run a script. */
+const isSafeHref = (href) => /^(https?:\/\/|mailto:)/i.test(href.trim()) || isAppPath(href.trim());
 
 /** The site a link opens, unless its whole text is that address already. A text can promise anything. */
 const hiddenHost = (text, href) => {
@@ -213,12 +215,13 @@ const hiddenHost = (text, href) => {
  * - bold_italic
  * - code
  * - link
+ * - image (only files of the workspace, written as ![text](file:id): a picture from another site could watch who reads)
  * - strikethrough
  */
 export const tokenizeInline = (text) => {
   if (!text || typeof text !== 'string') return [];
 
-  const tokenRegex = /(`[^`]+`|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<]+|\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~)/g;
+  const tokenRegex = /(`[^`]+`|!\[[^\]]*\]\(file:[0-9a-f-]{36}\)|\[[^\]]+\]\([^)]+\)|https?:\/\/[^\s<]+|\*\*\*[^*]+\*\*\*|___[^_]+___|\*\*[^*]+\*\*|__[^_]+__|\*[^*]+\*|_[^_]+_|~~[^~]+~~)/g;
 
   const rawParts = text.split(tokenRegex);
   const tokens = [];
@@ -228,6 +231,9 @@ export const tokenizeInline = (text) => {
 
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       tokens.push({ type: 'code', text: part.slice(1, -1) });
+    } else if (/^!\[[^\]]*\]\(file:/.test(part)) {
+      const [, alt, id] = part.match(/^!\[([^\]]*)\]\(file:([0-9a-f-]{36})\)$/);
+      tokens.push({ type: 'image', text: alt, fileId: id });
     } else if (part.startsWith('[') && part.includes('](') && part.endsWith(')')) {
       const match = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
       if (match && isSafeHref(match[2])) {

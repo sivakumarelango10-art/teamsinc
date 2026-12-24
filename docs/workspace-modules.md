@@ -1,0 +1,43 @@
+# Workspace modules
+
+Ten modules share one base. The database decides who may read (row level security with the "Active accounts only" policy); browsers cannot write to these tables. The server decides who may write, in a transaction, and records it in `workspace_audit`.
+
+| Module | Page | API (`/api/v1`) | Service | Migration |
+| --- | --- | --- | --- | --- |
+| Requests and approvals | `/requests` | `/requests` | `requestService.js` | 038 |
+| Leave and availability | `/leave` | `/leave` | `leaveService.js` | 039 |
+| Time and timesheets | `/time` | `/time` | `timeService.js` | 040 |
+| Capacity | `/capacity` | `/capacity` | `capacityService.js` | 040 |
+| Knowledge base | `/knowledge` | `/knowledge` | `knowledgeService.js` | 041 |
+| Goals (OKR) | `/goals` | `/goals` | `goalService.js` | 042 |
+| Meeting notes and AI | `/meetings/:id` | `/meeting-rooms` | `meetingRoomService.js` | 043 |
+| Incidents | `/incidents` | `/incidents` | `incidentService.js` | 043 |
+| Recognition, suggestions, surveys | `/recognition` | `/recognition` | `recognitionService.js`, `surveyService.js` | 044 |
+| Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045 |
+
+Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
+
+## Who may do what
+
+The manager of a department is `departments.manager_id`, not a workspace role.
+
+- **Requests:** Everybody asks. The people named in the steps of a category decide, the Founder can decide all. Nobody decides their own request unless the Founder allowed it for that category. A step without a possible person goes to the Admins. Leave, timesheets, articles and other modules create their requests here and register what follows with `onDecision()`, so there is one inbox and one history.
+- **Leave:** Everybody sees who is away. The kind and the reason are for the person, their manager and those who decide. Kinds, allowances and holidays are set by the Founder and Admins; none is prefilled as a legal entitlement.
+- **Time:** Only what a person starts or writes is recorded. A week that was sent is locked by the database; a correction after approval needs a new decision, and changes keep the old values.
+- **Capacity:** Working hours less leave and holidays, against open tasks with an estimate and reserved project time. A task without an estimate is counted as such, not guessed. Leaders see everybody, managers their department, everybody else themselves.
+- **Knowledge:** A space is open to all or restricted to its members. Drafts are in a table of their own, so readers can never reach one. A space can ask for approval before publishing. Two people who change the same article are told, not overwritten.
+- **Goals:** For the workspace, a department or private. Progress is calculated from tasks, projects or recorded figures. A goal is completed only when the records support it.
+- **Meetings:** Who may see a meeting works on its notes; simultaneous changes are joined. AI only proposes; the organiser decides what is saved.
+- **Incidents:** Everybody reports. Security incidents are seen only by the leadership, the reporter and the person in charge. A guess of an AI stays marked as a guess until a person confirms it.
+- **Recognition:** No rankings. Anonymous suggestions and answers are stored without a person and a time. Results appear after the end, and only with enough answers.
+- **Automations:** Founder and Admins. An automation runs with the rights of its owner, checked again at each run, and pauses when the owner loses them. Limits per hour and a chain check stop loops. An action and the note that it is done are saved together, so a repeated run never does it twice.
+
+## Automations in more detail
+
+`src/utils/workflowCatalog.js` lists the events, conditions and actions for the page, the server and the Copilot. A database trigger writes an event only when an active automation waits for it. The engine turns events into runs, and runs into steps. Background work is described in [operations.md](operations.md#background-work).
+
+A new event needs an entry in the catalogue, a trigger in a new migration and its facts in `workflowFacts.js`. A new action needs an entry in the catalogue and a function in `workflowActions.js`; use an existing service, so that the same checks apply.
+
+## Tests
+
+Each module has a file in `tests/` that runs the real services on an in-memory Postgres. `tests/workspace-security.test.js` calls every address as a visitor, a deactivated person and with nonsense, and checks that no browser can write to a module table.

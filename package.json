@@ -12,7 +12,9 @@
     "test": "node --test --test-concurrency=4 --test-timeout=60000 tests/*.test.js",
     "eval:ai": "node --test tests/evaluations/copilot.eval.mjs",
     "test:security": "node --test tests/security-middleware.test.js",
-    "verify": "npm run lint && npm test && npm run build",
+    "verify": "npm run lint && npm run check:migrations && npm test && npm run build",
+    "check:migrations": "node scripts/checkMigrations.js",
+    "smoke": "node scripts/smoke.js",
     "security:audit": "npm audit --omit=dev --audit-level=high"
   },
   "dependencies": {

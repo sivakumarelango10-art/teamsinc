@@ -1,0 +1,61 @@
+import {
+  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, LayoutDashboard, MessageSquare,
+  PlusCircle, Settings, Target, Timer, User, Users, Video, Workflow
+} from 'lucide-react';
+
+/** Pages that exist once for everybody. The server decides what each person sees there. */
+const goals = { to: '/goals', label: 'Goals', icon: Target };
+const time = { to: '/time', label: 'Time', icon: Timer };
+const capacity = { to: '/capacity', label: 'Capacity', icon: Gauge };
+const projects = { to: '/projects', label: 'Projects', icon: FolderKanban };
+const chats = { to: '/chat', label: 'Chats', icon: MessageSquare };
+const meetings = { to: '/meetings', label: 'Meetings', icon: Video };
+const leave = { to: '/leave', label: 'Leave and availability', icon: CalendarOff };
+const recognition = { to: '/recognition', label: 'Recognition and surveys', icon: Award };
+const knowledge = { to: '/knowledge', label: 'Knowledge base', icon: BookOpen };
+const requests = { to: '/requests', label: 'Requests', icon: ClipboardCheck };
+const automation = { to: '/automation', label: 'Automations', icon: Workflow };
+const incidents = { to: '/incidents', label: 'Incidents', icon: Activity };
+const you = [{ to: '/profile', label: 'My profile', icon: User }, { to: '/settings', label: 'Settings', icon: Settings }];
+
+const PARTS = {
+  FOUNDER: {
+    home: { to: '/founder/dashboard', label: 'Founder dashboard', icon: LayoutDashboard },
+    work: [{ to: '/admin/tasks', label: 'All tasks', icon: CheckSquare, end: true }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
+    people: [{ to: '/founder/users', label: 'User management', icon: Users }, { to: '/founder/departments', label: 'Departments', icon: Building2 }],
+    operations: [{ to: '/founder/bugs', label: 'Bug reports', icon: Bug }, { to: '/founder/reports', label: 'Reports', icon: BarChart3 }],
+    automates: true
+  },
+  ADMIN: {
+    home: { to: '/admin/dashboard', label: 'Admin dashboard', icon: LayoutDashboard },
+    work: [{ to: '/admin/tasks', label: 'Task management', icon: CheckSquare, end: true }, { to: '/admin/tasks/new', label: 'Assign new task', icon: PlusCircle }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
+    people: [{ to: '/admin/users', label: 'User management', icon: Users }],
+    operations: [{ to: '/admin/bugs', label: 'Bug reports', icon: Bug }],
+    automates: true
+  },
+  FOUNDING_ADVISOR: {
+    home: { to: '/founding-advisor/dashboard', label: 'Overview', icon: LayoutDashboard },
+    work: [{ to: '/founding-advisor/tasks', label: 'Tasks', icon: CheckSquare }],
+    people: [{ to: '/founding-advisor/users', label: 'People', icon: Users }],
+    operations: []
+  },
+  MEMBER: {
+    home: { to: '/member/dashboard', label: 'My dashboard', icon: LayoutDashboard },
+    work: [{ to: '/member/tasks', label: 'My tasks', icon: CheckSquare }, { to: '/member/daily-plan', label: 'My daily plan', icon: Calendar }],
+    people: [{ to: '/member/users', label: 'People', icon: Users }],
+    operations: [{ to: '/member/bugs', label: 'My reported bugs', icon: Bug }]
+  }
+};
+
+/** The menu of a role as [heading, links]. Hiding a link is only tidiness; every page checks the rights itself. */
+export function getNavigation(role) {
+  const { home, work, people, operations, automates } = PARTS[role] || PARTS.MEMBER;
+  return [
+    ['Work', [home, ...work, projects, goals, time, capacity]],
+    ['Communication', [chats, meetings]],
+    ['People', [...people, leave, recognition]],
+    ['Knowledge and decisions', [knowledge, requests, ...(automates ? [automation] : [])]],
+    ['Operations', [incidents, ...operations]],
+    ['You', you]
+  ];
+}

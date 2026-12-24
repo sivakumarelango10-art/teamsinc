@@ -13,7 +13,8 @@ import {
   ArrowRightLeft,
   Plus,
   History,
-  Tag
+  Tag,
+  Timer
 } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { TaskStatusBadge } from './TaskStatusBadge';
@@ -26,9 +27,10 @@ import CreateNoteModal from '../collaboration/CreateNoteModal';
 import CreateProgressReportModal from '../collaboration/CreateProgressReportModal';
 import TaskTransferModal from '../collaboration/TaskTransferModal';
 import { tasksApi } from '../../api/tasksApi';
+import { timeApi } from '../../api/timeApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useDialog } from '../../hooks/useDialog';
-import { showError } from '../../utils/notices';
+import { showError, showNotice } from '../../utils/notices';
 import { isOpenTask, isOverdueTask } from '../../utils/projectMetrics';
 import PersonLink from '../common/PersonLink';
 
@@ -73,6 +75,15 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
   const handleChanged = () => {
     load();
     onTaskUpdated?.();
+  };
+
+  const startTimer = async () => {
+    try {
+      await timeApi.startTimer({ taskId });
+      showNotice('The timer runs. Stop it on the Time page.');
+    } catch (error) {
+      showError(error, 'The timer could not be started.');
+    }
   };
 
   const isOverdue = isOverdueTask(task);
@@ -159,6 +170,16 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
 
             {/* Quick Collaboration Action Buttons */}
             <div className="flex items-center gap-2 shrink-0">
+              {task.assigned_to === profile.id && isOpenTask(task) && (
+                <button
+                  type="button"
+                  onClick={startTimer}
+                  className="px-2.5 py-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-200 border border-neutral-700 font-semibold text-xs transition cursor-pointer flex items-center gap-1.5"
+                >
+                  <Timer className="w-3.5 h-3.5" />
+                  <span>Start timer</span>
+                </button>
+              )}
               {canReport && (
                 <button
                   type="button"

@@ -15,7 +15,13 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Profiles:** Photo, bio, links, international phone number, education, skills, experience and resume, with the owner choosing who sees them. A resume can fill in the profile after review.
 - **Meetings and attendance:** Scheduling, invitations, and photo attendance with a dashboard, history and reports.
 - **Collaboration:** Polls, shared notes, checklists, notifications, and task-transfer workflows.
-- **AI Copilot:** Answers questions with live workspace data the person may see, sends messages and creates or changes tasks, projects, meetings and bug reports with their rights, searches the web with `/research`, and helps Founders and Admins find problems of the app.
+- **Goals, time and capacity:** Goals with key results, a timer and weekly timesheets, leave with a calendar, and who has room for more work.
+- **Requests and approvals:** One inbox for every decision, with several steps and a full history.
+- **Knowledge base:** Spaces, articles with versions and drafts, reviews and search.
+- **Automations:** Rules without code that react to events or run on a schedule, with a record of every run.
+- **Incidents, recognition and surveys:** Reports with a timeline and postmortem, thanks, suggestions and anonymous surveys.
+- **Search:** One search over everything the person may see (`/`).
+- **AI Copilot:** Answers questions with live workspace data the person may see, and does work in every module with their rights, searches the web with `/research`, and helps Founders and Admins find problems of the app.
 - **Personal AI keys:** Everyone can use their own Gemini, Groq and OpenRouter keys, with their own models, limits and usage. The model lists come from the providers.
 - **Realtime and calling:** Supabase Realtime, WebRTC calling, and browser push notifications.
 - **Progressive Web App:** Service worker and installable workspace shell.
@@ -109,6 +115,7 @@ The `.env.example` file is the canonical template.
 | `GEMINI_API_KEY_MEMBER` | Optional dedicated Gemini key for Member requests |
 | `GEMINI_API_KEY` | Optional global Gemini fallback |
 | `GROQ_API_KEY` | Groq key. Answers when Gemini fails or has no key, and can search the web |
+| `RESEND_API_KEY`, `MAIL_FROM` | Optional. E-mail for automations: see [docs/operations.md](docs/operations.md#background-work) |
 | `GITHUB_TOKEN` | Optional read-only token for the build status in the Copilot. Needed only if the repository is private |
 | `AI_KEYS_SECRET` | Encrypts personal AI keys, at least 32 characters. Keep it unchanged: see [docs/ai-keys.md](docs/ai-keys.md) |
 
@@ -144,6 +151,10 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 033 | Deactivated accounts and visitors read nothing; duplicate policies and indexes removed | |
 | 034 | Several AI keys for each person, AI usage, and recorded problems of the app | [docs/copilot.md](docs/copilot.md) |
 | 035 | Ends the sessions of people who lose access, keeps visitors from listing pictures, and saves the reference of an error | [docs/operations.md](docs/operations.md) |
+| 036 | Record of what the Copilot did | [docs/copilot.md](docs/copilot.md) |
+| 038 to 045 | Requests, leave, time and capacity, knowledge base, goals, meeting notes and incidents, recognition and surveys, automations | [docs/workspace-modules.md](docs/workspace-modules.md) |
+| 046 | Push messages for the notifications of the bell | [docs/operations.md](docs/operations.md#background-work) |
+| 047 | Faster rules for reading tasks | [docs/operations.md](docs/operations.md#load) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 
@@ -169,7 +180,9 @@ AI-generated actions should remain subject to explicit user confirmation and the
 | `npm run preview` | Preview the production build locally |
 | `npm run api` | Start the standalone Express API |
 | `npm run lint` | Check the code with ESLint |
-| `npm run verify` | Lint, all tests and the build, as CI does |
+| `npm run verify` | Migration check, lint, all tests and the build, as CI does |
+| `npm run check:migrations` | Names, order and unchanged old migrations |
+| `npm run smoke` | Looks at the live site from outside, without changing anything |
 | `npm run eval:ai` | Asks the real AI questions about made-up data: see [docs/operations.md](docs/operations.md) |
 | `npm test` | Run the complete Node test suite |
 | `npm run test:security` | Run API authentication and CORS regression tests |

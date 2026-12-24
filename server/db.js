@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import pg from 'pg';
 import tls from 'node:tls';
 import { getServerEnv } from './env.js';
@@ -97,7 +98,38 @@ export function setTestDatabasePool(customPool) {
   activePool = customPool || defaultPool;
 }
 
-export const query = (text, params) => activePool.query(text, params);
+const joined = new AsyncLocalStorage();
+/**
+ * Inside `run`, query(), readAs() and transaction() work in this transaction instead of opening one of their own. So the
+ * services of the app can be called as they are, and what they save stays or goes together with the rest.
+ */
+export const joinTransaction = (client, run) => joined.run({ client, last: Promise.resolve() }, run);
+
+/** One after the other, because rights and savepoints belong to the whole connection. */
+function inTurn(scope, run) {
+  const result = scope.last.then(run);
+  scope.last = result.catch(() => {}); // the caller hears about it
+  return result;
+}
+/** A transaction within the joined one: what fails is undone, also a change of rights, and the rest goes on. */
+const savepoint = (scope, run) => inTurn(scope, async () => {
+  const { client } = scope;
+  await client.query('SAVEPOINT joined');
+  try {
+    const result = await joinTransaction(client, () => run(client));
+    await client.query('RELEASE SAVEPOINT joined');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK TO SAVEPOINT joined');
+    await client.query('RELEASE SAVEPOINT joined');
+    throw error;
+  }
+});
+
+export const query = (text, params) => {
+  const scope = joined.getStore();
+  return scope ? inTurn(scope, () => scope.client.query(text, params)) : activePool.query(text, params);
+};
 
 /** From here on, row level security and the triggers see the signed-in person, as for a request of their browser. */
 async function becomePerson(client, { auth_user_id: sub, email }) {
@@ -108,6 +140,7 @@ const rowsWith = (client) => (sql, params) => client.query(sql, params).then(({ 
 
 /** Reads as a signed-in person: row level security decides what they see, and nothing can be changed. */
 export const readAs = (person, run) => transaction(async (client) => {
+  if (joined.getStore()) return writeAs(client, person, run); // this transaction also writes
   await client.query('SET TRANSACTION READ ONLY');
   await becomePerson(client, person);
   return run(rowsWith(client));
@@ -124,6 +157,8 @@ export async function writeAs(client, person, run) {
 
 /** Runs `run(client)` in one transaction: everything it writes is saved, or nothing is. */
 export async function transaction(run) {
+  const scope = joined.getStore();
+  if (scope) return savepoint(scope, run);
   const client = await activePool.connect();
   let broken; // a connection that cannot roll back must not be used again
   try {

@@ -30,6 +30,7 @@ const FEATURES = [
   ]],
   ['meetings', 'Meetings and calls', [
     'Plan a meeting, invite people and see who accepted. The calendar shows everything at a glance.',
+    'Every meeting has a page for its agenda, shared notes, decisions and action items. AI can propose a summary and tasks from the notes, and the organiser decides what is kept.',
     'Voice and video calls run in the browser, with screen sharing, chat and files next to the call.'
   ]],
   ['attendance', 'Photo attendance', [
@@ -38,6 +39,31 @@ const FEATURES = [
   ]],
   ['chat', 'Chat', [
     'One-to-one chats, channels, and private groups that have their own owner, admins and rules. Messages can carry files, voice messages, polls, shared notes and mentions.'
+  ]],
+  ['goals', 'Goals', [
+    'Goals for the organisation, a department or a person, each with key results. Progress comes from tasks, projects or figures that are checked in, and the page says what is at risk and why.'
+  ]],
+  ['time', 'Time and capacity', [
+    'A timer or an entry by hand records what you worked on, and a week goes to your manager as a timesheet. Nothing is watched in the background.',
+    'Capacity compares working hours, leave, estimated tasks and reserved project time, shows who has too much, and suggests who could take a task.'
+  ]],
+  ['leave', 'Leave and availability', [
+    'Ask for leave or a day at home and see what is left. The calendar shows everybody who is away, without the reason.'
+  ]],
+  ['requests', 'Requests and approvals', [
+    'One place for everything that needs a decision: equipment, a budget, leave, timesheets or an article. A request can need several steps, nobody decides their own, and every decision stays in its history.'
+  ]],
+  ['knowledge', 'Knowledge base', [
+    'Articles in spaces for the team, a department or a project, with drafts, versions, comments and reminders to check them again. The Copilot answers from the articles you may read and names its source.'
+  ]],
+  ['automations', 'Automations', [
+    'The Founder and Admins build rules without code: when something happens and the conditions fit, TeamSinc sends a message, creates a task, asks for an approval or writes a report. Every run shows what was done, and a failed one can be repeated.'
+  ]],
+  ['incidents', 'Incidents', [
+    'Report a problem of a service with its severity, follow it on a timeline, and keep the cause and the lessons afterwards.'
+  ]],
+  ['recognition', 'Recognition and surveys', [
+    'Thank a colleague, suggest an improvement and ask the team how it is doing. Nobody is ranked, and anonymous answers are stored without a name.'
   ]],
   ['bugs', 'Bug reports', [
     'Anybody can report a problem with a description, steps and a screenshot. AI can suggest the department that should look at it, and a report becomes a task with one form.'

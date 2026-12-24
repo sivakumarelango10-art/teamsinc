@@ -45,8 +45,8 @@ const Avatar = ({
   const hasValidImage = Boolean(src && !imgError);
 
   return (
-    <div className={`relative shrink-0 select-none ${className}`}>
-      <div
+    <span className={`relative block shrink-0 select-none ${className}`}>
+      <span
         className={`${containerSizeClass} ${rounded} bg-neutral-900 ${
           border ? 'border border-neutral-700' : ''
         } flex items-center justify-center font-bold text-white shadow-sm overflow-hidden`}
@@ -65,7 +65,7 @@ const Avatar = ({
             {initial}
           </span>
         )}
-      </div>
+      </span>
 
       {showStatus && status && (
         <span
@@ -75,7 +75,7 @@ const Avatar = ({
           title={status === 'online' ? 'Online now' : 'Offline'}
         />
       )}
-    </div>
+    </span>
   );
 };
 

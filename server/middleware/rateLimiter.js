@@ -39,4 +39,6 @@ export const limitIntegrations = limitRequests({ maxRequests: 60, callerOf: addr
 export const limitAi = limitRequests({ maxRequests: 20, callerOf: personOf, message: 'AI request limit reached. Please try again shortly.' });
 /** Lists of models come from the cache or cost no tokens, so they do not use up the questions to the AI. */
 export const limitModelLists = limitRequests({ maxRequests: 40, callerOf: personOf, message: 'Too many lists of models were requested. Please try again in a minute.' });
+/** The search asks while somebody writes. */
+export const limitSearches = limitRequests({ maxRequests: 90, callerOf: personOf, message: 'Too many searches. Please try again in a minute.' });
 export const limitReports = limitRequests({ maxRequests: 10, callerOf: personOf, message: 'Too many error reports.' });

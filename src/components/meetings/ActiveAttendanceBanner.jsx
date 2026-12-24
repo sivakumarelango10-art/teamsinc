@@ -8,7 +8,7 @@ import { AttendanceCaptureModal } from './AttendanceCaptureModal';
 
 /** Shown on every page while an attendance window waits for this person. */
 export const ActiveAttendanceBanner = () => {
-  const { role } = useAuth();
+  const { profile, role } = useAuth();
   const isExpected = role === 'ADMIN' || role === 'MEMBER';
   const [session, setSession] = useState(null);
   const [answering, setAnswering] = useState(null); // the session the dialog is open for; the banner may move on to another
@@ -22,7 +22,7 @@ export const ActiveAttendanceBanner = () => {
   }, []);
 
   useEffect(() => { if (isExpected) refresh(); }, [isExpected, refresh]);
-  useRealtime('meeting_attendance', refresh, { enabled: isExpected });
+  useRealtime(`meeting_attendance?user_id=eq.${profile?.id}`, refresh, { enabled: isExpected && Boolean(profile?.id) });
 
   const { seconds, label } = useCountdown(session?.secondsLeft ?? 0, session?.id, refresh);
   const isWaiting = session?.status === 'UNMARKED' && seconds > 0;

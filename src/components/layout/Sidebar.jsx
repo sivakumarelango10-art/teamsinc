@@ -1,89 +1,16 @@
 import React, { useState } from 'react';
 import { NavLink, Link } from 'react-router-dom';
-import {
-  LayoutDashboard,
-  FolderKanban,
-  Users,
-  Building2,
-  CheckSquare,
-  Calendar,
-  BarChart3,
-  PlusCircle,
-  LogOut,
-  MessageSquare,
-  Settings,
-  Bug,
-  User,
-  ChevronRight,
-  Video
-} from 'lucide-react';
+import { Bug, ChevronRight, LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import BrandLogo from '../common/BrandLogo';
 import ReportBugModal from '../bugs/ReportBugModal';
 import Avatar from '../common/Avatar';
+import { getNavigation } from './navigation';
 
 export const Sidebar = ({ isOpen, onClose }) => {
-  const { profile, role, isFounder, isAdmin, isFoundingAdvisor, logout } = useAuth();
+  const { profile, role, isFounder, isAdmin, logout } = useAuth();
   const [isReportBugModalOpen, setIsReportBugModalOpen] = useState(false);
 
-  const getNavLinks = () => {
-    if (isFounder) {
-      return [
-        { to: '/founder/dashboard', label: 'Founder Dashboard', icon: LayoutDashboard },
-        { to: '/meetings', label: 'Meeting Hub', icon: Video },
-        { to: '/chat', label: 'Chats', icon: MessageSquare },
-        { to: '/founder/bugs', label: 'Bug Reports', icon: Bug },
-        { to: '/founder/users', label: 'User Management', icon: Users },
-        { to: '/founder/departments', label: 'Departments', icon: Building2 },
-        { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/admin/tasks', label: 'All Tasks', icon: CheckSquare },
-        { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
-        { to: '/founder/reports', label: 'Reports & Analytics', icon: BarChart3 },
-        { to: '/profile', label: 'My Profile', icon: User },
-        { to: '/settings', label: 'Settings', icon: Settings }
-      ];
-    } else if (isAdmin) {
-      return [
-        { to: '/admin/dashboard', label: 'Admin Dashboard', icon: LayoutDashboard },
-        { to: '/meetings', label: 'Meetings', icon: Video },
-        { to: '/chat', label: 'Chats', icon: MessageSquare },
-        { to: '/admin/bugs', label: 'Bug Reports', icon: Bug },
-        { to: '/admin/users', label: 'User Management', icon: Users },
-        { to: '/admin/tasks', label: 'Task Management', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/admin/tasks/new', label: 'Assign New Task', icon: PlusCircle },
-        { to: '/admin/daily-planning', label: 'Daily Task Allocation', icon: Calendar },
-        { to: '/profile', label: 'My Profile', icon: User },
-        { to: '/settings', label: 'Settings', icon: Settings }
-      ];
-    } else if (isFoundingAdvisor) {
-      return [
-        { to: '/founding-advisor/dashboard', label: 'Overview', icon: LayoutDashboard },
-        { to: '/meetings', label: 'Meetings', icon: Video },
-        { to: '/chat', label: 'Chats', icon: MessageSquare },
-        { to: '/founding-advisor/users', label: 'User Management', icon: Users },
-        { to: '/founding-advisor/tasks', label: 'Tasks', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/profile', label: 'My Profile', icon: User },
-        { to: '/settings', label: 'Settings', icon: Settings }
-      ];
-    } else {
-      return [
-        { to: '/member/dashboard', label: 'My Dashboard', icon: LayoutDashboard },
-        { to: '/meetings', label: 'Meetings', icon: Video },
-        { to: '/chat', label: 'Chats', icon: MessageSquare },
-        { to: '/member/users', label: 'User Management', icon: Users },
-        { to: '/member/tasks', label: 'My Tasks', icon: CheckSquare },
-        { to: '/projects', label: 'Projects', icon: FolderKanban },
-        { to: '/member/daily-plan', label: 'My Daily Plan', icon: Calendar },
-        { to: '/member/bugs', label: 'My Reported Bugs', icon: Bug },
-        { to: '/profile', label: 'My Profile', icon: User },
-        { to: '/settings', label: 'Settings', icon: Settings }
-      ];
-    }
-  };
-
-  const navLinks = getNavLinks();
 
   return (
     <>
@@ -101,10 +28,10 @@ export const Sidebar = ({ isOpen, onClose }) => {
           isOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div>
-          <div className="h-16 px-6 flex items-center justify-between border-b border-neutral-800">
-            <BrandLogo size="default" />
-          </div>
+        <div className="flex h-16 shrink-0 items-center justify-between border-b border-neutral-800 px-6">
+          <BrandLogo size="default" />
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto">
 
           {/* User Profile Summary Card (Clickable to /profile) */}
           <Link
@@ -141,37 +68,29 @@ export const Sidebar = ({ isOpen, onClose }) => {
             </div>
           </Link>
 
-          {/* Navigation Items */}
-          <div className="px-3 space-y-1">
-            <div className="px-3 py-1.5 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
-              Navigation
-            </div>
-            {navLinks.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/admin/tasks'}
-                  onClick={onClose}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all duration-200 active:scale-[0.98] ${
-                      isActive
-                        ? 'bg-white text-black shadow-md font-bold'
-                        : 'text-neutral-400 hover:text-white hover:bg-neutral-900 hover:translate-x-1'
-                    }`
-                  }
-                >
-                  <Icon className="w-4 h-4 shrink-0 transition-transform duration-200 group-hover:scale-110" />
-                  <span>{item.label}</span>
-                </NavLink>
-              );
-            })}
-          </div>
+          <nav aria-label="Main" className="space-y-4 px-3 pb-4">
+            {getNavigation(role).map(([heading, links]) => (
+              <div key={heading}>
+                <p className="px-3 pb-1 text-[11px] font-semibold text-neutral-400">{heading}</p>
+                {links.map(({ to, label, icon: Icon, end }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={onClose}
+                    className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${isActive ? 'bg-white text-black' : 'text-neutral-300 hover:bg-neutral-900 hover:text-white'}`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{label}</span>
+                  </NavLink>
+                ))}
+              </div>
+            ))}
+          </nav>
         </div>
 
         {/* Bottom Section: Quick Report Bug Button (Members Only) & Sign Out */}
-        <div className="p-4 border-t border-neutral-800 space-y-2">
+        <div className="shrink-0 p-4 border-t border-neutral-800 space-y-2">
           {!isFounder && !isAdmin && (
             <button
               type="button"

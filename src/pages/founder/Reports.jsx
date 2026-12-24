@@ -21,6 +21,7 @@ import StatCard from '../../components/common/StatCard';
 import { showError } from '../../utils/notices';
 import { isOpenTask, summarizeTasks, TASK_STATUSES } from '../../utils/projectMetrics';
 import { useAuth } from '../../hooks/useAuth';
+import { GoalSummaryCard } from '../../components/reports/GoalSummaryCard';
 import { StorageCheckCard } from '../../components/reports/StorageCheckCard';
 
 const STATUS_COLORS = {
@@ -339,6 +340,8 @@ const Reports = () => {
           </table>
         </div>
       </div>
+
+      <GoalSummaryCard />
 
       {isFounder && <StorageCheckCard />}
     </div>

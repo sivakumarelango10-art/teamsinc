@@ -45,6 +45,9 @@ async function handlePushEvent(notifType, data) {
     return c.focused && isChatVisible && notifType === 'chat_message';
   });
 
+  // The open page shows new notifications itself
+  if (notifType === 'notification' && windowClients.some((c) => c.focused)) return;
+
   // Always show call notifications regardless of focus (user needs to act)
   if (hasVisibleChatWindow && notifType === 'chat_message') {
     return; // Active chat window — skip OS notification

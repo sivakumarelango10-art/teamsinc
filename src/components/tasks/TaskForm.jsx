@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { format } from 'date-fns';
 import { TASK_STATUSES } from '../../utils/projectMetrics';
 import { FIELD, Field, FormDialog } from '../common/FormDialog';
+import { AwayHint } from '../leave/AwayHint';
 
 const TaskDialog = ({ onClose, onSubmit, initialData, members, departments, currentUserId }) => {
   const [task, setTask] = useState(() => ({
@@ -11,7 +12,8 @@ const TaskDialog = ({ onClose, onSubmit, initialData, members, departments, curr
     department_id: initialData?.department_id || '',
     priority: initialData?.priority || 'MEDIUM',
     deadline: initialData?.deadline || format(new Date(), 'yyyy-MM-dd'),
-    status: initialData?.status || 'TODO'
+    status: initialData?.status || 'TODO',
+    estimated_hours: initialData?.estimated_hours ?? ''
   }));
   const change = (name) => (event) => setTask((prev) => ({ ...prev, [name]: event.target.value }));
   const isEditing = Boolean(initialData?.id);
@@ -27,7 +29,7 @@ const TaskDialog = ({ onClose, onSubmit, initialData, members, departments, curr
       submitLabel={isEditing ? 'Save changes' : 'Create task'}
       failure="The task could not be saved."
       canSubmit={Boolean(task.title.trim() && task.assigned_to && task.deadline)}
-      onSubmit={() => onSubmit({ ...task, assigned_by: initialData?.assigned_by || currentUserId })}
+      onSubmit={() => onSubmit({ ...task, estimated_hours: task.estimated_hours || null, assigned_by: initialData?.assigned_by || currentUserId })}
       onClose={onClose}
     >
       <Field label="Title"><input data-autofocus required maxLength={200} value={task.title} onChange={change('title')} className={FIELD} /></Field>
@@ -46,7 +48,7 @@ const TaskDialog = ({ onClose, onSubmit, initialData, members, departments, curr
           </select>
         </Field>
       </div>
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Field label="Priority">
           <select value={task.priority} onChange={change('priority')} className={FIELD}>
             <option value="LOW">Low</option>
@@ -61,7 +63,9 @@ const TaskDialog = ({ onClose, onSubmit, initialData, members, departments, curr
           </select>
         </Field>
         <Field label="Deadline"><input type="date" required value={task.deadline} onChange={change('deadline')} className={FIELD} /></Field>
+        <Field label="Estimated hours" optional><input type="number" min="0.5" max="2000" step="0.5" placeholder="Used for planning" value={task.estimated_hours} onChange={change('estimated_hours')} className={FIELD} /></Field>
       </div>
+      <AwayHint personId={task.assigned_to} day={task.deadline} />
     </FormDialog>
   );
 };

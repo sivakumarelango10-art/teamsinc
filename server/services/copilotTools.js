@@ -1,7 +1,10 @@
 import { query, readAs, sanitizeDbErrorMessage } from '../db.js';
 import { actionsFor, performAction } from './copilotEngine.js';
+import { openAreaTool } from './copilotAreas.js';
 import { BUG_STATUS, day, findRow, flag, input, isEmpty, MANAGERS, oneOf, PRIORITY, PROJECT_STATUS, SEVERITY, TASK_STATUS, text } from './copilotInput.js';
+import { MODULE_TOOLS } from './copilotModuleTools.js';
 import { DIAGNOSTIC_TOOLS } from './diagnosticTools.js';
+import { SEARCH_KINDS, searchWorkspace } from './searchService.js';
 
 const MAX_ROWS = 25;
 
@@ -44,6 +47,12 @@ const READ_TOOLS = [
       ];
       return { tasks, ...others[0], nextMeetings: meetings };
     })
+  },
+  {
+    name: 'search_workspace', label: 'Search',
+    description: 'Finds anything by words: tasks, projects, people, departments, meetings, articles, requests, incidents, goals and time records. Gives ids and links. Good when it is not clear what kind of thing is meant.',
+    parameters: input({ words: text('The words to look for'), kind: text('Only this kind', SEARCH_KINDS) }, ['words']),
+    run: async (wanted, { user }) => ({ found: (await searchWorkspace(user, { q: wanted.words, kind: wanted.kind })).map(({ kind, hasMore, items }) => ({ kind, hasMore, items })) })
   },
   {
     name: 'find_tasks', label: 'Tasks',
@@ -224,7 +233,7 @@ const READ_TOOLS = [
   }
 ];
 
-const TOOLS = [...READ_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
+const TOOLS = [...READ_TOOLS, ...MODULE_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
 
 export const toolsFor = (role) => [...TOOLS.filter(({ roles }) => !roles || roles.includes(role)), ...actionsFor(role).map((action) => ({ ...action, isAction: true }))];
 
@@ -234,7 +243,7 @@ export const toolsFor = (role) => [...TOOLS.filter(({ roles }) => !roles || role
  */
 export async function runTool(name, wanted, context) {
   const { user, timeZone } = context;
-  const tool = toolsFor(user.role).find((candidate) => candidate.name === name);
+  const tool = [...toolsFor(user.role), openAreaTool(context.state.areas)].find((candidate) => candidate.name === name);
   const step = { tool: name, label: tool?.label || name, isOk: false };
   if (!tool) return { output: { error: 'This tool does not exist or is not allowed for this role.' }, step };
   if (!wanted || typeof wanted !== 'object') return { output: { error: 'The input could not be read as JSON.' }, step };
@@ -246,7 +255,7 @@ export async function runTool(name, wanted, context) {
     const output = await tool.run(wanted, { user, timeZone, read: (run) => readAs(user, run) });
     return { output, step: { ...step, isOk: true }, readsTexts: !tool.isNames };
   } catch (err) {
-    if (err.isForModel) return { output: { error: err.message }, step };
+    if (err.isForModel || err.statusCode < 500) return { output: { error: err.message }, step };
     console.error(`[Copilot] ${name} failed:`, sanitizeDbErrorMessage(err));
     return { output: { error: 'This lookup failed on the server, so nothing is known about it.' }, step };
   }

@@ -11,13 +11,22 @@ import { showError } from '../../utils/notices';
 import Avatar from '../../components/common/Avatar';
 import PersonLink from '../../components/common/PersonLink';
 
-const DepartmentForm = ({ department, onSave, onClose }) => {
-  const [values, setValues] = useState({ name: department?.name || '', description: department?.description || '' });
+const DepartmentForm = ({ department, members, onSave, onClose }) => {
+  const [values, setValues] = useState({ name: department?.name || '', description: department?.description || '', manager_id: department?.manager_id || '' });
 
   return (
     <FormDialog title={department ? 'Edit department' : 'Create a department'} submitLabel={department ? 'Save changes' : 'Create department'} failure="The department could not be saved." canSubmit={Boolean(values.name.trim())} onSubmit={() => onSave(values)} onClose={onClose}>
       <Field label="Name"><input data-autofocus required maxLength={120} value={values.name} onChange={(e) => setValues({ ...values, name: e.target.value })} className={FIELD} /></Field>
       <Field label="Description" optional><textarea rows={3} placeholder="What this department is responsible for" value={values.description} onChange={(e) => setValues({ ...values, description: e.target.value })} className={FIELD} /></Field>
+      {department && (
+        <Field label="Manager" optional>
+          <select value={values.manager_id} onChange={(e) => setValues({ ...values, manager_id: e.target.value })} className={FIELD}>
+            <option value="">Nobody</option>
+            {members.map(({ id, full_name: name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          <span className="block font-normal leading-relaxed text-neutral-400">Approves leave, timesheets and requests of this department, and sees its availability and hours.</span>
+        </Field>
+      )}
     </FormDialog>
   );
 };
@@ -200,6 +209,7 @@ const Departments = () => {
                   <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed mb-4 min-h-[32px]">
                     {dept.description || 'No description provided.'}
                   </p>
+                  {dept.manager_id && <p className="mt-2 text-xs text-neutral-300">Manager: {memberships[dept.id]?.find(({ id }) => id === dept.manager_id)?.full_name || 'not in this department'}</p>}
                 </div>
 
                 {/* Assigned Members Section */}
@@ -271,7 +281,7 @@ const Departments = () => {
         </div>
       )}
 
-      {isModalOpen && <DepartmentForm department={editingDept} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
+      {isModalOpen && <DepartmentForm department={editingDept} members={(memberships[editingDept?.id] || []).filter((person) => person.is_active)} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
 
       {/* Department Members Management Modal */}
       {managingDeptMembers && (

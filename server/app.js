@@ -1,12 +1,25 @@
 import express from 'express';
 import { query, sanitizeDbErrorMessage } from './db.js';
 import ticketsRoutes from './routes/ticketsRoutes.js';
+import meetingRoomRoutes from './routes/meetingRoomRoutes.js';
 import meetingsRoutes from './routes/meetingsRoutes.js';
 import collaborationRoutes from './routes/collaborationRoutes.js';
 import attendanceRoutes from './routes/attendanceRoutes.js';
 import aiRoutes from './routes/aiRoutes.js';
 import callsRoutes from './routes/callsRoutes.js';
 import systemRoutes from './routes/systemRoutes.js';
+import recognitionRoutes from './routes/recognitionRoutes.js';
+import requestRoutes from './routes/requestRoutes.js';
+import searchRoutes from './routes/searchRoutes.js';
+import timeRoutes from './routes/timeRoutes.js';
+import capacityRoutes from './routes/capacityRoutes.js';
+import goalRoutes from './routes/goalRoutes.js';
+import incidentRoutes from './routes/incidentRoutes.js';
+import knowledgeRoutes from './routes/knowledgeRoutes.js';
+import leaveRoutes from './routes/leaveRoutes.js';
+import workflowRoutes from './routes/workflowRoutes.js';
+import workspaceRoutes from './routes/workspaceRoutes.js';
+import jobRoutes from './routes/jobRoutes.js';
 import { addRequestReference } from './middleware/requestReference.js';
 import { recordIssue, watchSlowRequests } from './services/issueService.js';
 
@@ -84,6 +97,19 @@ app.use('/api/v1/attendance', attendanceRoutes);
 app.use('/api/v1/ai', aiRoutes);
 app.use('/api/v1/calls', callsRoutes);
 app.use('/api/v1/system', systemRoutes);
+app.use('/api/v1/recognition', recognitionRoutes);
+app.use('/api/v1/requests', requestRoutes);
+app.use('/api/v1/search', searchRoutes);
+app.use('/api/v1/time', timeRoutes);
+app.use('/api/v1/capacity', capacityRoutes);
+app.use('/api/v1/goals', goalRoutes);
+app.use('/api/v1/incidents', incidentRoutes);
+app.use('/api/v1/meeting-rooms', meetingRoomRoutes);
+app.use('/api/v1/knowledge', knowledgeRoutes);
+app.use('/api/v1/leave', leaveRoutes);
+app.use('/api/v1/automations', workflowRoutes);
+app.use('/api/v1/workspace', workspaceRoutes);
+app.use('/api/v1/jobs', jobRoutes);
 
 // 404 Handler for API
 app.use('/api', (req, res) => {
@@ -95,7 +121,7 @@ app.use('/api', (req, res) => {
 
 // Global Error Handler
 // Values Postgres cannot read as an id, date, number or time zone come from the request.
-const INVALID_INPUT_CODES = new Set(['22P02', '22007', '22008', '22003', '22023']);
+const INVALID_INPUT_CODES = new Set(['22P02', '22007', '22008', '22003', '22023', '22021', '22P05']);
 
 app.use(async (err, req, res, _next) => {
   const isInvalidInput = INVALID_INPUT_CODES.has(err.code);

@@ -4,11 +4,17 @@ The Copilot opens with the button in the top bar, `Ctrl+K` or `Alt+A`. It answer
 
 ## Live data
 
-The AI has no database access. It can ask the server to run one of the tools in `server/services/copilotTools.js`: tasks, projects, people, departments, meetings, tickets and bug reports. Each tool reads as the signed-in person (`readAs()` in `server/db.js`: read-only, with row level security), so the Copilot never sees more than the person does. Under every answer the page lists the lookups that really ran, and those that failed.
+The AI has no database access. It can ask the server to run one of the tools in `server/services/copilotTools.js`: tasks, projects, people, departments, meetings, tickets and bug reports, and `search_workspace`, which looks through every module at once. The lookups of the newer modules are in `copilotModuleTools.js`. Each tool reads as the signed-in person (`readAs()` in `server/db.js`: read-only, with row level security), so the Copilot never sees more than the person does. Under every answer the page lists the lookups that really ran, and those that failed.
+
+An AI chooses worse the more tools it gets. The tools of a module (leave, time, capacity, knowledge, goals, meetings, requests, incidents, recognition, automations) are therefore offered only when the words of the person point to it, and the AI can open any other area itself with `open_area` (`copilotAreas.js`). This decides what is offered, never what is allowed.
+
+Answers from the knowledge base name the article they come from. Restricted articles and unpublished drafts of others are never found, because the search runs with the rights of the person.
 
 ## Changes
 
 The Copilot does what the person asks for. The actions are in `server/services/copilotActionTools.js`: send a message to a person or a group, create and change tasks and their status, create and change projects and their teams, plan, change and cancel meetings, answer an invitation, create, change and assign bug reports, and mark a recorded problem as solved.
+
+`copilotModuleActions.js` adds the newer modules: ask for leave and take it back, start and change the timer, log time, send a timesheet, create, decide and cancel requests, create goals and key results and check them in, draft an article, add decisions and action items to a meeting, report and update incidents, thank somebody, and draft or switch an automation. They call the same services as the pages. An article and an automation are only drafted; a person publishes the article, and switching an automation on needs a confirmation, as does every decision about a request.
 
 `server/services/copilotEngine.js` runs each action:
 
@@ -50,6 +56,6 @@ Recorded messages have ids, addresses, keys and tokens removed (`cleanText()`). 
 
 A lookup goes into `copilotTools.js` or `diagnosticTools.js` with a description and a schema, reads with `readAs()`, and returns only what an answer needs. Its result counts as text of other people, which makes the engine more careful; only a tool that returns nothing but names gets `isNames`.
 
-An action goes into `copilotActionTools.js` with `roles`, a schema, `plan()` and `run()`. Set `confirm` in the plan for anything that reaches several people, takes something away or changes access. Test it in `tests/copilot-engine.test.js` as a person who must not do it, twice with the same question, and with a target that does not exist.
+An action goes into `copilotActionTools.js`, or `copilotModuleActions.js` with its `area`, with `roles`, a schema, `plan()` and `run()`. Set `confirm` in the plan for anything that reaches several people, takes something away or changes access. Test it in `tests/copilot-engine.test.js` as a person who must not do it, twice with the same question, and with a target that does not exist.
 
 `npm run eval:ai` asks a real model on made-up data and measures the tools it picks and whether it claims something that did not happen. It needs a key and is not part of CI.

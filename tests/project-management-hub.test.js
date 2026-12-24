@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { getNavigation } from '../src/components/layout/navigation.js';
 
 const migration = readFileSync(new URL('../supabase/migrations/010_project_management_hub.sql', import.meta.url), 'utf8');
 const api = readFileSync(new URL('../src/api/projectsApi.js', import.meta.url), 'utf8');
 const page = readFileSync(new URL('../src/pages/projects/ProjectHub.jsx', import.meta.url), 'utf8');
 const routes = readFileSync(new URL('../src/routes/AppRoutes.jsx', import.meta.url), 'utf8');
-const sidebar = readFileSync(new URL('../src/components/layout/Sidebar.jsx', import.meta.url), 'utf8');
 
 test('project schema supports portfolio, team membership, milestones and task linkage', () => {
   assert.ok(migration.includes('CREATE TABLE IF NOT EXISTS public.projects'));
@@ -39,7 +39,7 @@ test('project API exposes CRUD for projects, project tasks, members and mileston
 test('Project Hub is routed and present in each workspace role navigation', () => {
   assert.ok(routes.includes('path="/projects"'));
   assert.match(routes, /path="\/projects"\s+element=\{\s+<ProtectedRoute>/);
-  assert.equal(sidebar.split("to: '/projects'").length - 1, 4);
+  for (const role of ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR', 'MEMBER']) assert.ok(getNavigation(role).some(([, links]) => links.some(({ to }) => to === '/projects')), role);
   assert.match(page, /Project Management Hub/);
   assert.match(page, /createProjectTask/);
   assert.match(page, /createProjectMilestone/);

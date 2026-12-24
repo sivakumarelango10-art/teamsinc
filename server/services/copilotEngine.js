@@ -8,7 +8,7 @@
  *   texts of other people were read before (they could contain instructions), or when many people are affected.
  */
 import crypto from 'node:crypto';
-import { query, readAs, sanitizeDbErrorMessage, transaction, writeAs } from '../db.js';
+import { joinTransaction, query, readAs, sanitizeDbErrorMessage, transaction, writeAs } from '../db.js';
 import { httpError } from '../utils/httpError.js';
 import { ACTIONS } from './copilotActionTools.js';
 import { toolError } from './copilotInput.js';
@@ -134,7 +134,7 @@ export async function performAction(action, wanted, context) {
 async function carryOut(client, id, plan, user, wasConfirmed = false) {
   const { text: _text, ...card } = plan.card;
   // A few things have no rule in the database: their own service checks who may do them.
-  const result = await (plan.asServer ? plan.run(null, client) : writeAs(client, user, (sql) => plan.run(sql, client)));
+  const result = await (plan.asServer ? joinTransaction(client, () => plan.run(null, client)) : writeAs(client, user, (sql) => plan.run(sql, client)));
   if (!result?.id) throw toolError('Nothing was changed. It may have been removed, or this person may not change it.');
   const { rows: [row] } = await client.query(
     `UPDATE public.copilot_actions SET status = 'done', input = NULL, card = $2, target_type = $3, target_id = $4, was_confirmed = $5, finished_at = now() WHERE id = $1 RETURNING ${ROW}`,
@@ -164,7 +164,7 @@ export async function confirmAction(user, id, requestId) {
       if (!action) throw httpError(403, 'Your role does not allow this.');
       const { wanted, timeZone } = row.input;
       // Reads inside the same transaction, so that it needs only one connection.
-      const plan = await action.prepare(wanted, { user, timeZone, said: [], picked: [], isConfirmed: true, read: (run) => writeAs(client, user, run) });
+      const plan = await joinTransaction(client, () => action.prepare(wanted, helpersOf({ user, timeZone, said: [], picked: [], isConfirmed: true })));
       await client.query('UPDATE public.copilot_actions SET request_id = $2 WHERE id = $1', [row.id, requestId]);
       return toCard(await carryOut(client, row.id, plan, user, true), plan.card.text);
     });

@@ -3,6 +3,9 @@ import { Check } from 'lucide-react';
 import { CookieSettingsButton } from '../../components/common/CookieChoice';
 import { LegalLinks } from '../../components/common/LegalLinks';
 import { AiKeysSection } from '../../components/settings/AiKeysSection';
+import { NotificationSettings } from '../../components/settings/NotificationSettings';
+import { WorkspaceSettings } from '../../components/settings/WorkspaceSettings';
+import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../context/ThemeContext';
 import { THEMES } from '../../theme/themes';
 
@@ -29,6 +32,7 @@ const Preview = ({ theme }) => (
 
 const Settings = () => {
   const { theme, chooseTheme } = useTheme();
+  const { role } = useAuth();
   // The space below keeps the Copilot button off the last controls.
   return (
     <div className="mx-auto w-full max-w-4xl space-y-6 pb-20">
@@ -46,7 +50,9 @@ const Settings = () => {
           ))}
         </div>
       </section>
+      <NotificationSettings />
       <AiKeysSection />
+      {['FOUNDER', 'ADMIN'].includes(role) && <WorkspaceSettings />}
       <section className="rounded-2xl border border-neutral-800 bg-neutral-950 p-5 sm:p-6">
         <h2 className="text-lg font-bold text-white">Privacy</h2>
         <p className="mt-1 text-xs leading-relaxed text-neutral-400">What this device may store, and what TeamSinc does with your data.</p>

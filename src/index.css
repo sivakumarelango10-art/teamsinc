@@ -434,3 +434,10 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Long texts of the knowledge base are read, not skimmed, so they are larger than in the chat. */
+.article-text .text-xs { font-size: 0.875rem; line-height: 1.7; }
+.article-text pre.text-xs, .article-text table.text-xs, .article-text table .text-xs { font-size: 0.8125rem; line-height: 1.55; }
+.article-text h1 { font-size: 1.375rem; margin-top: 1.5rem; }
+.article-text h2 { font-size: 1.125rem; margin-top: 1.375rem; }
+.article-text h3 { font-size: 1rem; margin-top: 1.125rem; }

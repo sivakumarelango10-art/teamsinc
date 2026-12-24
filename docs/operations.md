@@ -22,6 +22,23 @@ Every answer of the API has an `X-Request-Id`. A failure also carries it in its 
 
 Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the API answers 503 with `Retry-After`; `/api/health` keeps working. Remove the variable and deploy again to open the app.
 
+## Background work
+
+The database wakes the server every five minutes and right after an event that an automation waits for: `pg_cron` runs `private.wake_background_runner()`, which calls `POST /api/v1/jobs/run` with a secret that only the database holds (`private.background_runner`). `server/services/jobService.js` does the work: automations, reminders of approvals, goals, articles, timers and incidents, and new incidents from repeated problems. Several calls at once do nothing twice.
+
+- `SELECT last_run_at, last_result FROM private.background_runner` shows the last run. If `last_run_at` is old, look at `cron.job_run_details` and `net._http_response`.
+- If the address of the app changes, change `url` in that table. To replace the secret, change `secret`; nothing else holds it.
+- An automation that fails for a passing reason is tried again as often as its settings say, then its owner is told. Founder and Admins see each step under Automations, Runs, and can repeat a run there.
+- E-mails need `RESEND_API_KEY` and `MAIL_FROM` in Vercel. Without them the page says that e-mail is not set up.
+
+Notifications of the bell also arrive as push messages. The trigger `notifications_push` (046) calls the Edge Function `send-push` with the same secret as the trigger for messages. After changing the function: `supabase functions deploy send-push --project-ref <ref>`.
+
+## After a deployment
+
+The workflow **Smoke** runs after each production deployment, and by hand: `npm run smoke`. It opens every page, checks the health of API and database, that private data is refused without a session, and the security headers. It changes nothing.
+
+`npm run check:migrations` (also in CI) refuses a changed or renamed migration that is already on `main`, and a gap in the numbers.
+
 ## Addresses
 
 `vercel.json` lists the pages of the app. **A new top-level route has to be added there**, otherwise it answers 404 with `public/404.html`; `tests/public-pages.test.js` checks this.
@@ -54,6 +71,28 @@ CI scans all files and every commit since 23 December 2026 with Gitleaks and `.g
 `npm run eval:ai` asks the real AI six questions about made-up data: facts, missing data, preparing a change, text planted by others, rights and language. Run it after changing the instructions, tools or default model. It uses the Gemini key in `.env`.
 
 ## Load
+
+### All modules, 25 December 2026
+
+100 people signed in at the same time on one computer: real Supabase services in containers (sign-in, PostgREST, Realtime, Postgres 17), four API processes with five connections each, and a database held to 2 cores and 1 GB, about the size of production. Made-up data: 120 people, 2,000 tasks, 100 articles, goals, requests, recorded time and automations. Each person pauses 1 to 4 seconds between clicks; 80% read, 20% write; 45 seconds.
+
+| | p50 | p95 | p99 | Failed |
+| --- | --- | --- | --- | --- |
+| Reading (1,943) | 23 ms | 110 ms | 418 ms | 0 |
+| Writing (440) | 24 ms | 121 ms | 462 ms | 0 |
+| Search | 90 ms | 638 ms | 873 ms | 0 |
+| Automation finished after its event (78) | 275 ms | 1,323 ms | 1,565 ms | 0 |
+| Chat message on the screens of 25 people (1,425) | 292 ms | 951 ms | 1,740 ms | 0 |
+
+49 requests a second, no server errors, at most 56 of 60 connections open. 20 identical timers, 10 decisions, 8 leave requests and 10 background runs sent at once were each saved exactly once.
+
+It leaves out the internet and cold starts of Vercel. What it showed:
+
+- **Live updates are the limit.** Supabase checks each change once for every listener without a filter. When all 100 people listened to all notifications, messages arrived 30 seconds late. Pages about one person therefore listen with a filter (`table?column=eq.value` in `useRealtime`). The free plan also delivers at most 100 live messages a second: one chat message to 100 open screens uses all of it.
+- **Connections are close to the limit** of 60 when many server instances run. If "too many connections" appears, a larger database is the answer.
+- A rule that calls a function for every row is slow. Use `id IN (SELECT private.my_…())`, and PL/pgSQL for functions that every rule needs (047).
+
+### Tasks, chat and attendance, 23 December 2026
 
 Measured on 23 December 2026 on one computer, with made-up data (2,000 tasks, 20,000 messages): the real API in two processes with the connection limits of Vercel, the PostgREST version of Supabase and a Postgres with 60 connections. It leaves out the internet, Vercel's cold starts and Realtime.
 

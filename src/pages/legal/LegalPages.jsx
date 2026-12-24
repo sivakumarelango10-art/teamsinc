@@ -64,6 +64,10 @@ const Privacy = () => (
         ['Account', 'your name, e-mail address, role, departments, and when you were last active.'],
         ['Profile', 'what you choose to add, such as a picture, phone number, education, experience and resume. You decide who sees each part.'],
         ['Work', 'tasks, daily plans, projects, bug reports, meetings, notes and polls.'],
+        ['Leave, time and requests', 'your leave and its reason, working hours, the time you record yourself, timesheets, requests and their decisions. Colleagues see that you are away, not why. Nothing records what you do on your device.'],
+        ['Knowledge, goals and incidents', 'articles and their versions, comments, which articles you opened, goals, check-ins and reports of incidents.'],
+        ['Recognition and surveys', 'thanks, suggestions and answers. Anonymous suggestions and answers are stored without your name and without a time. We only keep that you took part in a survey, so that nobody answers twice.'],
+        ['Automations', 'rules, what started them and what they did.'],
         ['Messages', 'chats, voice messages and files, which the members of that chat can open.'],
         ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Only the Founder can open the photo after you have marked your attendance. No software compares faces.'],
         ['Notifications', 'the address your browser gives us for push messages, with the name of the browser, if you turn them on.'],
@@ -81,6 +85,7 @@ const Privacy = () => (
         ['Google', 'confirms who you are when you sign in, delivers the fonts of the page and helps calls to connect. It receives your IP address for this.'],
         ['Google Gemini, Groq and OpenRouter', 'answer AI requests. They receive your question and the workspace data needed for the answer, or your resume when you ask to read it.'],
         ['The maker of your browser', 'delivers push messages.'],
+        ['Resend', 'delivers e-mails that automations send, only if this workspace has set up e-mail. It receives the address and the text.'],
         ['People in a call', 'calls run directly between devices where possible, so the others can see your IP address.']
       ]} />
       <p>Some of these companies work outside your country.</p>

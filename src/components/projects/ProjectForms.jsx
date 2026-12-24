@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { DepartmentPicker, ProjectTeamFields } from './ProjectTeamFields';
 import { EMPTY_TEAM, teamToSave } from '../../utils/projectTeam';
+import { AwayHint } from '../leave/AwayHint';
 import { TASK_STATUSES, toDayString } from '../../utils/projectMetrics';
 import { inputClass, labelClass, MILESTONE_STATUSES, Options, primaryButton, PRIORITIES, PROJECT_STATUSES, quietButton } from './ui';
 
@@ -84,13 +85,14 @@ export function TaskForm({ initial, people, saving, onCancel, onSubmit }) {
     assigned_to: initial?.assigned_to || '',
     priority: initial?.priority || 'MEDIUM',
     deadline: initial?.deadline ? String(initial.deadline).slice(0, 10) : toDayString(new Date()),
-    status: initial?.status || 'TODO'
+    status: initial?.status || 'TODO',
+    estimated_hours: initial?.estimated_hours ?? ''
   }, (form) => {
     if (form.title.trim().length < 2) return 'Enter a task title with at least 2 characters.';
     if (!form.assigned_to || !form.deadline) return 'Choose an assignee and a due date.';
     return '';
-  }, (form) => onSubmit({ ...form, title: form.title.trim(), description: form.description.trim() }));
-  const { bind } = state;
+  }, (form) => onSubmit({ ...form, title: form.title.trim(), description: form.description.trim(), estimated_hours: form.estimated_hours || null }));
+  const { bind, form } = state;
 
   return (
     <FormShell state={state} saving={saving} onCancel={onCancel} submitLabel={initial ? 'Save changes' : 'Add task'}>
@@ -101,7 +103,9 @@ export function TaskForm({ initial, people, saving, onCancel, onSubmit }) {
         <Field label="Priority"><select className={inputClass} {...bind('priority')}><Options items={PRIORITIES} /></select></Field>
         <Field label="Due date *"><input className={inputClass} type="date" {...bind('deadline')} /></Field>
         <Field label="Status"><select className={inputClass} {...bind('status')}><Options items={TASK_STATUSES} /></select></Field>
+        <Field label="Estimated hours"><input className={inputClass} type="number" min="0.5" max="2000" step="0.5" placeholder="Optional, used for planning" {...bind('estimated_hours')} /></Field>
       </div>
+      <AwayHint personId={form.assigned_to} day={form.deadline} />
     </FormShell>
   );
 }

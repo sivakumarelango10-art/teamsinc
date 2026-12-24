@@ -118,8 +118,8 @@ describe('The Copilot', () => {
 
   it('gives an answer for every lookup it has', async () => {
     const { id: projectId } = (await query("SELECT id FROM public.projects WHERE name = 'Apollo'")).rows[0];
-    for (const { name } of toolsFor('MEMBER').filter(({ isAction }) => !isAction)) {
-      const { result, body } = await use(founder, name, { get_task: { taskId: tasks.mine.id }, get_project: { projectId } }[name]);
+    for (const { name } of toolsFor('MEMBER').filter(({ isAction, area }) => !isAction && !area)) { // the modules have their own tests
+      const { result, body } = await use(founder, name, { search_workspace: { words: 'report' }, get_task: { taskId: tasks.mine.id }, get_project: { projectId } }[name]);
       assert.ok(body.steps[0].isOk, `${name}: ${JSON.stringify(result)} ${printed.join(' ')}`);
     }
     // Another person, because everyone can ask only 20 times a minute.

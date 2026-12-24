@@ -9,6 +9,7 @@ import { ROLE_LABELS } from '../../utils/roles';
 import Avatar from '../common/Avatar';
 import ConfirmModal from '../common/ConfirmModal';
 import { FIELD } from '../common/FormDialog';
+import { Link } from 'react-router-dom';
 import PersonLink from '../common/PersonLink';
 import { LiveCountdown } from './LiveCountdown';
 import { MeetingAttendance } from './MeetingAttendance';
@@ -100,6 +101,7 @@ const MeetingDetailModal = ({ meeting: opened, initialTab = 'details', departmen
                     <button type="button" onClick={copyLink} className={QUIET}>{isCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />} {isCopied ? 'Copied' : 'Copy link'}</button>
                   </div>
                 )}
+                <Link to={`/meetings/${meeting.id}`} onClick={onClose} className={`${QUIET} inline-flex w-fit items-center`}>Agenda, notes and tasks</Link>
                 <TextSection label="Agenda" text={meeting.agenda} />
                 <TextSection label="Notes" text={meeting.description} />
 

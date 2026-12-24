@@ -1,10 +1,18 @@
-import React, { useState } from 'react';
+import React, { createContext, useContext, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Copy, Check, ExternalLink } from 'lucide-react';
 import {
+  isAppPath,
   parseMarkdownBlocks,
   tokenizeInline
 } from '../../utils/markdownParser';
+
+/** Shows a picture of the workspace: a component that gets { id, alt }. Without one, only its description is shown. */
+export const MarkdownImages = createContext(null);
+const MarkdownImage = ({ id, alt }) => {
+  const Picture = useContext(MarkdownImages);
+  return Picture ? <Picture id={id} alt={alt} /> : <span className="italic text-neutral-400">[Picture{alt ? `: ${alt}` : ''}]</span>;
+};
 
 /**
  * Render inline tokens safely into React nodes
@@ -43,7 +51,7 @@ const renderInlineTokens = (text, keyPrefix = 'inline') => {
           </code>
         );
       case 'link':
-        if (t.href.startsWith('/profile/')) {
+        if (isAppPath(t.href)) {
           return <Link key={key} to={t.href} className="font-semibold text-blue-400 hover:underline">{t.text}</Link>;
         }
         return (
@@ -59,6 +67,8 @@ const renderInlineTokens = (text, keyPrefix = 'inline') => {
             <ExternalLink className="w-2.5 h-2.5 opacity-70" />
           </a>
         );
+      case 'image':
+        return <MarkdownImage key={key} id={t.fileId} alt={t.text} />;
       case 'strikethrough':
         return (
           <del key={key} className="line-through text-neutral-500">

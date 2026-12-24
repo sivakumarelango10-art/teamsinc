@@ -21,5 +21,5 @@ export default defineConfig([
   },
   { files: ['public/start.js'], languageOptions: { globals: globals.browser } },
   { files: ['public/sw.js'], languageOptions: { globals: globals.serviceworker } },
-  { files: ['api/**', 'server/**', 'tests/**', 'build/**', '*.js'], languageOptions: { globals: globals.node } }
+  { files: ['api/**', 'server/**', 'tests/**', 'scripts/**', 'build/**', '*.js'], languageOptions: { globals: globals.node } }
 ]);

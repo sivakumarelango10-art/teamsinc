@@ -8,7 +8,7 @@ const TASK_SELECT = '*, assignee:profiles!tasks_assigned_to_fkey(id, full_name, 
 const MEMBER_SELECT = 'id, project_id, user_id, member_role, created_at, profile:profiles!project_members_user_id_fkey(id, full_name, email, role, avatar_url, is_active)';
 
 const PROJECT_FIELDS = ['name', 'description', 'status', 'priority', 'start_date', 'due_date'];
-const TASK_FIELDS = ['title', 'description', 'assigned_to', 'priority', 'status', 'deadline'];
+const TASK_FIELDS = ['title', 'description', 'assigned_to', 'priority', 'status', 'deadline', 'estimated_hours'];
 const MILESTONE_FIELDS = ['title', 'description', 'status', 'due_date', 'sort_order'];
 const NULL_WHEN_EMPTY = ['start_date', 'due_date'];
 

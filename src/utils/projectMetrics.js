@@ -228,7 +228,7 @@ export function planProjectCopy({ project, tasks, milestones, ownerId, now = new
       title: m.title, description: m.description || '', status: 'PENDING', due_date: move(m.due_date), sort_order: m.sort_order || 0, created_by: ownerId
     })),
     tasks: tasks.filter((t) => t.status !== 'CANCELLED').map((t) => ({
-      title: t.title, description: t.description || '', priority: t.priority, status: 'TODO',
+      title: t.title, description: t.description || '', priority: t.priority, status: 'TODO', estimated_hours: t.estimated_hours ?? null,
       deadline: move(String(t.deadline).slice(0, 10)),
       // Work of someone who has left goes to the person making the copy.
       assigned_to: t.assignee?.is_active === false ? ownerId : t.assigned_to, assigned_by: ownerId, department_id: t.department_id || null

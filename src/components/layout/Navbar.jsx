@@ -4,6 +4,7 @@ import { Menu, Calendar, MessageSquare } from 'lucide-react';
 import { format } from 'date-fns';
 import { useAuth } from '../../hooks/useAuth';
 import Avatar from '../common/Avatar';
+import { GlobalSearch } from './GlobalSearch';
 import { NotificationsMenu } from './NotificationsMenu';
 
 const LiveClock = React.memo(() => {
@@ -40,7 +41,7 @@ const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
         >
           <Menu className="w-5 h-5" />
         </button>
-        <h2 className="text-base md:text-lg font-bold text-white tracking-tight">
+        <h2 className="line-clamp-2 pr-2 text-sm font-bold leading-tight tracking-tight text-white sm:text-base md:text-lg">
           {title}
         </h2>
       </div>
@@ -48,6 +49,8 @@ const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
       <div className="flex items-center gap-3 md:gap-4">
         {/* Real-time Live Date & Clock indicator */}
         <LiveClock />
+
+        <GlobalSearch />
 
         {/* AI Copilot Trigger */}
         {onToggleCopilot && (

@@ -25,7 +25,7 @@ export const tasksApi = {
   },
 
   /** assigned_to and assigned_by are profile ids. */
-  async createTask({ title, description, status, priority, deadline, assigned_to, assigned_by, department_id }) {
+  async createTask({ title, description, status, priority, deadline, assigned_to, assigned_by, department_id, estimated_hours }) {
     const { data, error } = await supabase
       .from('tasks')
       .insert({
@@ -36,7 +36,8 @@ export const tasksApi = {
         deadline,
         assigned_to,
         assigned_by,
-        department_id: department_id || null
+        department_id: department_id || null,
+        estimated_hours: estimated_hours || null
       })
       .select(TASK_SELECT)
       .single();

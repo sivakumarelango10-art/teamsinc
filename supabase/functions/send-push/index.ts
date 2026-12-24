@@ -4,6 +4,7 @@
 // Triggered by Supabase Database Webhooks on:
 //   - public.messages INSERT → sends chat push notification
 //   - public.call_history INSERT/UPDATE → sends call push notification
+//   - public.collaboration_notifications INSERT → sends what the bell shows (trigger from migration 046)
 
 // Ambient Deno declaration for IDE TypeScript language servers
 declare const Deno: {
@@ -105,7 +106,7 @@ Deno.serve(async (req: Request) => {
   }
 
   // Whitelist permitted tables and events
-  const ALLOWED_TABLES = ['messages', 'call_history'];
+  const ALLOWED_TABLES = ['messages', 'call_history', 'collaboration_notifications'];
   const ALLOWED_EVENTS = ['INSERT', 'UPDATE'];
 
   if (!ALLOWED_TABLES.includes(table) || !ALLOWED_EVENTS.includes(eventType)) {
@@ -120,6 +121,8 @@ Deno.serve(async (req: Request) => {
   try {
     if (table === 'messages' && eventType === 'INSERT') {
       await handleChatMessage(record);
+    } else if (table === 'collaboration_notifications' && eventType === 'INSERT') {
+      await handleNotification(record);
     } else if (table === 'call_history') {
       if (eventType === 'INSERT' && record.status === 'ongoing') {
         await handleIncomingCall(record);
@@ -239,6 +242,34 @@ async function handleChatMessage(record: Record<string, unknown>) {
   });
 
   await sendPushToSubscriptions(targetSubscriptions, payload);
+}
+
+// ─── Notification of the bell ─────────────────────────────────────────────────
+// Goes only to the person it was written for. People who turned a kind off have no row at all.
+async function handleNotification(record: Record<string, unknown>) {
+  const recipientId = String(record.recipient_id || '');
+  if (!recipientId) return;
+  const { data: recipient } = await adminSupabase.from('profiles').select('id').eq('id', recipientId).eq('is_active', true).maybeSingle();
+  if (!recipient) return;
+  const { data: subscriptions, error } = await adminSupabase
+    .from('push_subscriptions')
+    .select('id, endpoint, p256dh, auth, user_id')
+    .eq('user_id', recipientId)
+    .neq('endpoint', '');
+  if (error || !subscriptions?.length) return;
+
+  // Only pages of the app. Older kinds have no link: they are about a task or a handover.
+  const link = (record.metadata as { link?: unknown } | null)?.link;
+  const isTransfer = String(record.type || '').startsWith('TASK_TRANSFER');
+  const url = typeof link === 'string' && /^\/(?!\/)/.test(link) ? link : record.reference_id && !isTransfer ? `/tasks/${record.reference_id}` : '/';
+  const body = String(record.message || '');
+  await sendPushToSubscriptions(subscriptions as PushSubscriptionRecord[], JSON.stringify({
+    type: 'notification',
+    title: String(record.title || 'TeamSinc'),
+    body: body.length > 160 ? `${body.slice(0, 157)}...` : body,
+    url,
+    tag: `notification-${record.id}`
+  }));
 }
 
 // ─── Incoming Call Push ───────────────────────────────────────────────────────

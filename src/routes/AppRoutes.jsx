@@ -26,6 +26,8 @@ const Departments = lazyWithRetry(() => import('../pages/founder/Departments'), 
 const Reports = lazyWithRetry(() => import('../pages/founder/Reports'), 'Reports');
 
 const AdminDashboard = lazyWithRetry(() => import('../pages/admin/AdminDashboard'), 'AdminDashboard');
+const Automation = lazyWithRetry(() => import('../pages/automation/Automation'), 'Automation');
+const TaskPage = lazyWithRetry(() => import('../pages/tasks/TaskPage'), 'TaskPage');
 const Tasks = lazyWithRetry(() => import('../pages/admin/Tasks'), 'Tasks');
 const DailyPlanning = lazyWithRetry(() => import('../pages/admin/DailyPlanning'), 'DailyPlanning');
 
@@ -43,7 +45,31 @@ const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile
 const Settings = lazyWithRetry(() => import('../pages/settings/Settings'), 'Settings');
 const PublicPage = lazyWithRetry(() => import('../pages/public/PublicPage'), 'PublicPage');
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
+const Requests = lazyWithRetry(() => import('../pages/requests/Requests'), 'Requests');
+const Leave = lazyWithRetry(() => import('../pages/leave/Leave'), 'Leave');
+const Time = lazyWithRetry(() => import('../pages/time/Time'), 'Time');
+const Capacity = lazyWithRetry(() => import('../pages/capacity/Capacity'), 'Capacity');
+const Knowledge = lazyWithRetry(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
+const Goals = lazyWithRetry(() => import('../pages/goals/Goals'), 'Goals');
+const MeetingRoom = lazyWithRetry(() => import('../pages/meetings/MeetingRoom'), 'MeetingRoom');
+const Incidents = lazyWithRetry(() => import('../pages/incidents/Incidents'), 'Incidents');
+const Recognition = lazyWithRetry(() => import('../pages/recognition/Recognition'), 'Recognition');
 const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
+
+/** Pages with one address for every role. What a person sees there is decided by the server. */
+const SHARED_PAGES = [
+  ['/requests', 'Requests', Requests],
+  ['/leave', 'Leave and availability', Leave],
+  ['/time', 'Time', Time],
+  ['/capacity', 'Capacity', Capacity],
+  ['/knowledge', 'Knowledge base', Knowledge],
+  ['/goals', 'Goals', Goals],
+  ['/meetings/:id', 'Meeting', MeetingRoom],
+  ['/incidents', 'Incidents', Incidents],
+  ['/recognition', 'Recognition and surveys', Recognition],
+  ['/automation', 'Automations', Automation],
+  ['/tasks/:id', 'Task', TaskPage]
+];
 
 const OPEN_TO_ALL = ['/terms', '/privacy', '/cookies'];
 
@@ -208,6 +234,10 @@ export const AppRoutes = () => {
             </ProtectedRoute>
           }
         />
+      ))}
+
+      {SHARED_PAGES.map(([path, title, Page]) => (
+        <Route key={path} path={path} element={<ProtectedRoute><DashboardLayout title={title}><Page /></DashboardLayout></ProtectedRoute>} />
       ))}
 
       {/* Personal settings (all roles) */}

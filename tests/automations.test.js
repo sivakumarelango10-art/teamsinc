@@ -37,12 +37,14 @@ describe('Automations', () => {
   };
   const told = async (user, type = 'WORKFLOW') => (await t.query('SELECT message FROM public.collaboration_notifications WHERE recipient_id = $1 AND type = $2 ORDER BY created_at', [user.id, type])).rows.map(({ message }) => message);
   const runs = async () => (await t.query('SELECT * FROM public.workflow_runs ORDER BY created_at, event_id')).rows;
+  const wakeAll = () => t.query("UPDATE public.workflow_runs SET try_at = now(), steps = (SELECT COALESCE(jsonb_object_agg(key, CASE WHEN value ? 'until' THEN value || '{\"until\": \"2020-01-01T00:00:00Z\"}' ELSE value END), '{}') FROM jsonb_each(steps)) WHERE status IN ('QUEUED', 'WAITING') AND try_at <> 'infinity'");
   const steps = async (id) => (await t.query('SELECT kind, status, title, detail FROM public.workflow_run_steps WHERE run_id = $1 ORDER BY id', [id])).rows;
 
-  it('belongs to the Founder and Admins', async () => {
-    for (const [method, path, body] of [['GET', ''], ['POST', '', { name: 'Mine' }], ['GET', '/runs'], ['GET', '/options'], ['POST', '/try', {}]]) assert.equal((await send(asha, method, path, body)).status, 403, path);
+  it('shows an automation for everybody only to those who manage it', async () => {
+    assert.equal((await send(asha, 'POST', '', { name: 'Mine', scope: 'WORKSPACE', trigger: 'TASK_CREATED', actions: [notify()] })).status, 403);
     const { id } = await switchOn({ trigger: 'TASK_CREATED' });
-    for (const [method, path, body] of [['GET', `/${id}`], ['PUT', `/${id}/status`, { status: 'PAUSED' }], ['DELETE', `/${id}`]]) assert.equal((await send(asha, method, path, body)).status, 403);
+    assert.deepEqual((await send(asha, 'GET')).body.workflows, []);
+    for (const [method, path, body] of [['GET', `/${id}`], ['PUT', `/${id}`, { name: 'Taken', trigger: 'TASK_CREATED', actions: [notify()] }], ['PUT', `/${id}/status`, { status: 'PAUSED' }], ['POST', `/${id}/copy`], ['POST', `/${id}/hook`], ['POST', `/${id}/versions/1/restore`], ['DELETE', `/${id}`]]) assert.equal((await send(asha, method, path, body)).status, 404, path);
     for (const table of ['workflows', 'workflow_runs', 'workflow_run_steps', 'workflow_events']) {
       assert.equal((await t.as(asha, `SELECT 1 FROM public.${table}`)).rows.length, 0, table);
       await assert.rejects(t.as(admin, `DELETE FROM public.${table}`), /permission denied/, 'only the server writes');
@@ -58,7 +60,7 @@ describe('Automations', () => {
     assert.deepEqual([await told(asha), await told(founder), await told(lead)], [['Fix login in Orbit'], ['Fix login in Orbit'], ['Asha has Fix login']]);
     const [first, second] = await runs();
     assert.deepEqual([first.status, second.status], ['SUCCEEDED', 'SKIPPED']);
-    assert.deepEqual((await steps(first.id)).map(({ kind, status }) => `${kind} ${status}`), ['TRIGGER DONE', 'CONDITIONS DONE', 'ACTION DONE', 'ACTION DONE', 'END DONE']);
+    assert.deepEqual((await steps(first.id)).map(({ kind, status }) => `${kind} ${status}`), ['TRIGGER DONE', 'BRANCH DONE', 'ACTION DONE', 'ACTION DONE', 'END DONE']);
     assert.match((await steps(second.id))[1].detail, /No: Priority is one of High or Urgent/);
     const shown = (await send(admin, 'GET', `/runs/${first.id}`)).body.run;
     assert.deepEqual([shown.subject, shown.steps.length], ['Fix login', 5]);
@@ -107,7 +109,14 @@ describe('Automations', () => {
   it('makes whoever changes an automation its owner, so nobody borrows the rights of the Founder', async () => {
     const workflow = await switchOn({ trigger: 'TASK_CREATED' }, founder);
     const { body } = await send(admin, 'PUT', `/${workflow.id}`, { ...workflow, name: 'Changed by Ada' });
-    assert.equal(body.workflow.owner.id, admin.id);
+    assert.deepEqual([body.workflow.owner.id, body.workflow.hasChanges], [founder.id, true], 'a draft changes nothing that runs');
+    await addTask();
+    await runAutomations();
+    assert.equal((await runs())[0].definition.name, 'Test automation');
+    const published = (await send(admin, 'PUT', `/${workflow.id}/status`, { status: 'ACTIVE' })).body.workflow;
+    assert.deepEqual([published.owner.id, published.version, published.hasChanges], [admin.id, 2, false]);
+    const old = (await send(founder, 'POST', `/${workflow.id}/versions/1/restore`)).body.workflow;
+    assert.deepEqual([old.name, old.hasChanges, old.versions.length, old.owner.id], ['Test automation', true, 2, admin.id]);
     assert.equal((await send(founder, 'PUT', `/${workflow.id}`, workflow)).status, 409, 'an old version does not overwrite a newer one');
   });
 
@@ -118,7 +127,7 @@ describe('Automations', () => {
     assert.deepEqual((await runs()).map(({ status }) => status), ['WAITING', 'WAITING']);
     assert.equal((await told(asha)).length, 0);
     const decide = async (user, entity, decision) => {
-      const { rows: [run] } = await t.query('SELECT request_id FROM public.workflow_runs WHERE entity_id = $1', [entity]);
+      const { rows: [run] } = await t.query('SELECT steps->\'approval\'->>\'requestId\' AS request_id FROM public.workflow_runs WHERE entity_id = $1', [entity]);
       return api.request(user, 'POST', `/api/v1/requests/${run.request_id}/decision`, { decision, note: 'ok' });
     };
     assert.equal((await decide(admin, approved, 'APPROVE')).status, 403);
@@ -164,7 +173,7 @@ describe('Automations', () => {
       assert.equal(run.status, 'QUEUED');
       assert.ok(run.try_at > new Date());
       status = 200;
-      await t.query('UPDATE public.workflow_runs SET try_at = now()');
+      await wakeAll();
       await runAutomations();
       [run] = await runs();
       assert.equal(run.status, 'SUCCEEDED');
@@ -187,8 +196,8 @@ describe('Automations', () => {
     await runAutomations({ budgetMs: 0 });
     await t.query("UPDATE public.workflow_events SET processed_at = NULL");
     await runAutomations();
-    await t.query("UPDATE public.workflow_runs SET status = 'RUNNING', next_action = 1, finished_at = NULL, locked_until = now() - interval '1 minute'");
-    await t.query("DELETE FROM public.workflow_run_steps WHERE kind = 'ACTION' AND position = 1");
+    await t.query("UPDATE public.workflow_runs SET status = 'RUNNING', steps = steps - 's2', finished_at = NULL, locked_until = now() - interval '1 minute'");
+    await t.query("DELETE FROM public.workflow_run_steps WHERE step = 's2'");
     await runAutomations();
     assert.equal((await told(asha)).length, 1);
     assert.equal((await told(admin)).length, 2);
@@ -243,7 +252,7 @@ describe('Automations', () => {
     const CAUSES = {
       TASK_CREATED: () => addTask(), TASK_ASSIGNED: change('UPDATE public.tasks SET assigned_to = $2 WHERE id = $1', task, ben.id), TASK_UNASSIGNED: change('UPDATE public.tasks SET assigned_to = $2 WHERE id = $1', task, asha.id), TASK_UPDATED: change("UPDATE public.tasks SET title = 'New title' WHERE id = $1", task),
       TASK_STATUS_CHANGED: change("UPDATE public.tasks SET status = 'IN_PROGRESS' WHERE id = $1", task), TASK_COMPLETED: change("UPDATE public.tasks SET status = 'COMPLETED' WHERE id = $1", task), TASK_OVERDUE: () => addTask({ deadline: addDays(today, -1) }),
-      PROJECT_CREATED: change("INSERT INTO public.projects (name, owner_id) VALUES ('Nova', $1)", founder.id), PROJECT_DUE_SOON: async () => {}, PROJECT_STATUS_CHANGED: change("UPDATE public.projects SET status = 'ON_HOLD' WHERE id = $1", other), PROJECT_OVERDUE: change('UPDATE public.projects SET due_date = $2 WHERE id = $1', other, addDays(today, -1)),
+      PROJECT_CREATED: change("INSERT INTO public.projects (name, owner_id) VALUES ('Nova', $1)", founder.id), PROJECT_DUE_SOON: async () => {}, PROJECT_AT_RISK: async () => { await runAutomations(); assert.equal((await runs()).length, 0, 'the first look only remembers'); await addTask({ project_id: other, deadline: addDays(today, -3), title: 'Late here' }); await addTask({ project_id: other, deadline: addDays(today, -3), title: 'Late too' }); }, PROJECT_STATUS_CHANGED: change("UPDATE public.projects SET status = 'ON_HOLD' WHERE id = $1", other), PROJECT_OVERDUE: change('UPDATE public.projects SET due_date = $2 WHERE id = $1', other, addDays(today, -1)),
       MILESTONE_COMPLETED: change("UPDATE public.project_milestones SET status = 'COMPLETED' WHERE id = $1", milestone), PROJECT_MEMBER_ADDED: change('INSERT INTO public.project_members (project_id, user_id) VALUES ($1, $2)', other, asha.id), PERSON_PROJECT: change('INSERT INTO public.project_members (project_id, user_id) VALUES ($1, $2)', other, ben.id),
       PERSON_JOINED: () => t.as(founder, 'UPDATE public.profiles SET is_active = true WHERE id = $1', [newcomer.id]), PERSON_INACTIVE: () => t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [newcomer.id]), PERSON_DEPARTMENT: change('INSERT INTO public.department_members (department_id, user_id) VALUES ($1, $2)', department, ben.id),
       MEETING_SCHEDULED: change("INSERT INTO public.meetings (title, start_time, end_time, created_by) VALUES ('Next', now() + interval '1 day', now() + interval '2 days', $1)", admin.id), MEETING_STARTED: async () => {}, MEETING_ENDED: async () => {}, MEETING_CANCELLED: change("UPDATE public.meetings SET status = 'CANCELLED' WHERE id = $1", meeting),
@@ -254,7 +263,7 @@ describe('Automations', () => {
       LEAVE_SUBMITTED: change("INSERT INTO public.leaves (profile_id, category_id, starts_on, ends_on, days, basis) SELECT $1, id, $2, $2, 1, '{}' FROM public.leave_categories LIMIT 1", asha.id, addDays(today, 20)),
       TIMESHEET_SUBMITTED: change("INSERT INTO public.timesheets (profile_id, week_start, seconds) VALUES ($1, date_trunc('week', now())::date, 3600)", asha.id), GOAL_PROGRESS: change("INSERT INTO public.key_result_updates (key_result_id, goal_id, before_text, after_text, goal_progress) VALUES ($1, $2, '0', '5', 50)", result, goal)
     };
-    assert.deepEqual(Object.keys(TRIGGERS).filter((key) => !CAUSES[key]), ['SCHEDULE'], 'every start is tested');
+    assert.deepEqual(Object.keys(TRIGGERS).filter((key) => !CAUSES[key]), ['SCHEDULE', 'WEBHOOK'], 'every start is tested');
     await t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [newcomer.id]);
     for (const trigger of Object.keys(CAUSES)) {
       if (['MEETING_STARTED', 'MEETING_ENDED'].includes(trigger)) await t.query("UPDATE public.meetings SET status = 'SCHEDULED' WHERE id = $1", [meeting]);
@@ -296,8 +305,8 @@ describe('Automations', () => {
 
   it('shows what would happen without doing it', async () => {
     await addTask();
-    const { result } = (await send(admin, 'POST', '/try', { name: 'Trial', trigger: 'TASK_COMPLETED', conditions: only('status', 'is', 'COMPLETED'), actions: [notify(['ref:person'], '{{name}} is done')] })).body;
-    assert.deepEqual([result.subject, result.passed, result.actions[0].text], ['Fix login', false, 'Fix login is done']);
+    const { result } = (await send(admin, 'POST', '/try', { name: 'Trial', trigger: 'TASK_COMPLETED', conditions: only('status', 'is', 'COMPLETED'), actions: [notify()], otherwise: [notify(['ref:person'], '{{name}} is not done')] })).body;
+    assert.deepEqual([result.subject, result.steps.map(({ way }) => way), result.steps[1].text], ['Fix login', ['else', 'then'], 'Fix login is not done']);
     assert.equal((await told(asha)).length, 0);
     const draft = (await send(admin, 'POST', '', { name: 'Not finished', trigger: 'TASK_CREATED', actions: [{ type: 'notify', config: {} }] })).body.workflow;
     assert.equal((await send(admin, 'PUT', `/${draft.id}/status`, { status: 'ACTIVE' })).status, 400, 'a draft with gaps cannot be switched on');

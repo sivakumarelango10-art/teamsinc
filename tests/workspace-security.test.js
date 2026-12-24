@@ -40,6 +40,8 @@ describe('Every address of the API', () => {
       const body = method === 'GET' ? undefined : {};
       const answers = [(await api.request(null, method, path, body)).status, (await api.request(former, method, path, body)).status];
       // The bug webhook takes a secret instead of a session and answers 401 or 503 without one.
+      // The address that starts an automation is the secret itself: a wrong one does not exist.
+      if (path.startsWith('/api/v1/hooks/')) { assert.deepEqual(answers, [404, 404]); continue; }
       if (answers.some((status) => ![401, 403, 503].includes(status))) open.push([method, path, ...answers]);
     }
     assert.deepEqual(open, []);

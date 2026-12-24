@@ -13,7 +13,7 @@ Ten modules share one base. The database decides who may read (row level securit
 | Meeting notes and AI | `/meetings/:id` | `/meeting-rooms` | `meetingRoomService.js` | 043 |
 | Incidents | `/incidents` | `/incidents` | `incidentService.js` | 043 |
 | Recognition, suggestions, surveys | `/recognition` | `/recognition` | `recognitionService.js`, `surveyService.js` | 044 |
-| Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045 |
+| Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045, 048 |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 
@@ -30,11 +30,20 @@ The manager of a department is `departments.manager_id`, not a workspace role.
 - **Meetings:** Who may see a meeting works on its notes; simultaneous changes are joined. AI only proposes; the organiser decides what is saved.
 - **Incidents:** Everybody reports. Security incidents are seen only by the leadership, the reporter and the person in charge. A guess of an AI stays marked as a guess until a person confirms it.
 - **Recognition:** No rankings. Anonymous suggestions and answers are stored without a person and a time. Results appear after the end, and only with enough answers.
-- **Automations:** Founder and Admins. An automation runs with the rights of its owner, checked again at each run, and pauses when the owner loses them. Limits per hour and a chain check stop loops. An action and the note that it is done are saved together, so a repeated run never does it twice.
+- **Automations:** Everybody for their own work, the manager of a department for the department, the Founder and Admins for the workspace. A personal automation is seen only by its owner. An automation runs with the rights of its owner, checked again at each run, and pauses when the owner loses them. Limits per hour and a chain check stop loops. An action and the note that it is done are saved together, so a repeated run never does it twice.
 
 ## Automations in more detail
 
 `src/utils/workflowCatalog.js` lists the events, conditions and actions for the page, the server and the Copilot. A database trigger writes an event only when an active automation waits for it. The engine turns events into runs, and runs into steps. Background work is described in [operations.md](operations.md#background-work).
+
+An automation is a graph of steps (`src/utils/workflowGraph.js`): actions, conditions with up to six ways, waits and approvals. The page edits a draft. What runs is the published version, with the rights of whoever published it. Each published version is kept and can be put back into the draft. A run holds the state of each step, so ways can wait at the same time and a restart continues where it stopped.
+
+- **Who may do what:** `checkInput()` refuses it when somebody publishes, and `workflowActions.js` checks again when it runs. Actions that work on others (tasks, projects, e-mail, calls to other services) are for the Founder and Admins. Personal automations notify only their owner, those of a department only its people.
+- **Limits:** 40 steps, 100 runs in an hour (30 for members), 20 active automations for a member, 3 runs of an automation at once, 3 automations that start each other, and none that starts itself. Starts over the hourly limit are skipped and the owner is told.
+- **Webhooks:** `POST /api/v1/hooks/<secret>` starts an automation. Only the hash of the secret is stored; the address is shown once and can be replaced. What is sent is data: it is deleted when the run ends and never decides who may do what. The secret is part of the address, so request logs of the host can contain it: replace the address if somebody saw such a log.
+- **Calls to other services** go through `server/utils/safeFetch.js`: HTTPS only, public addresses only (checked again after the name is resolved), no redirects, 10 seconds and 1 MB at most.
+- **Records:** they name the step, its result, its duration and the kind of error. They hold no contents of messages, no answers of other services and no keys.
+- **Written by the AI:** `workflowWriter.js` turns a wish into a draft. It is never saved or switched on by itself.
 
 A new event needs an entry in the catalogue, a trigger in a new migration and its facts in `workflowFacts.js`. A new action needs an entry in the catalogue and a function in `workflowActions.js`; use an existing service, so that the same checks apply.
 

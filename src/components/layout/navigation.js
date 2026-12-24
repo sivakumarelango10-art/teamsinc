@@ -23,15 +23,13 @@ const PARTS = {
     home: { to: '/founder/dashboard', label: 'Founder dashboard', icon: LayoutDashboard },
     work: [{ to: '/admin/tasks', label: 'All tasks', icon: CheckSquare, end: true }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
     people: [{ to: '/founder/users', label: 'User management', icon: Users }, { to: '/founder/departments', label: 'Departments', icon: Building2 }],
-    operations: [{ to: '/founder/bugs', label: 'Bug reports', icon: Bug }, { to: '/founder/reports', label: 'Reports', icon: BarChart3 }],
-    automates: true
+    operations: [{ to: '/founder/bugs', label: 'Bug reports', icon: Bug }, { to: '/founder/reports', label: 'Reports', icon: BarChart3 }]
   },
   ADMIN: {
     home: { to: '/admin/dashboard', label: 'Admin dashboard', icon: LayoutDashboard },
     work: [{ to: '/admin/tasks', label: 'Task management', icon: CheckSquare, end: true }, { to: '/admin/tasks/new', label: 'Assign new task', icon: PlusCircle }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
     people: [{ to: '/admin/users', label: 'User management', icon: Users }],
-    operations: [{ to: '/admin/bugs', label: 'Bug reports', icon: Bug }],
-    automates: true
+    operations: [{ to: '/admin/bugs', label: 'Bug reports', icon: Bug }]
   },
   FOUNDING_ADVISOR: {
     home: { to: '/founding-advisor/dashboard', label: 'Overview', icon: LayoutDashboard },
@@ -49,12 +47,12 @@ const PARTS = {
 
 /** The menu of a role as [heading, links]. Hiding a link is only tidiness; every page checks the rights itself. */
 export function getNavigation(role) {
-  const { home, work, people, operations, automates } = PARTS[role] || PARTS.MEMBER;
+  const { home, work, people, operations } = PARTS[role] || PARTS.MEMBER;
   return [
     ['Work', [home, ...work, projects, goals, time, capacity]],
     ['Communication', [chats, meetings]],
     ['People', [...people, leave, recognition]],
-    ['Knowledge and decisions', [knowledge, requests, ...(automates ? [automation] : [])]],
+    ['Knowledge and decisions', [knowledge, requests, automation]],
     ['Operations', [incidents, ...operations]],
     ['You', you]
   ];

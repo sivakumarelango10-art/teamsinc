@@ -3,12 +3,11 @@
  * incidents, recognition and automations. Every tool calls the service of the page, so a person finds the same here as there.
  * `area` says when the AI gets a tool, see copilotAreas.js.
  */
-import { ACTIONS, entityOf, EVERY, FIELDS, OPERATORS, PEOPLE_OF, TRIGGERS, WORDS_OF } from '../../src/utils/workflowCatalog.js';
-import { ROLE_REFS } from '../../src/utils/workflowRules.js';
+import { TRIGGERS } from '../../src/utils/workflowCatalog.js';
 import { addDays } from '../utils/workdays.js';
 import { getCapacity, suggestPeople } from './capacityService.js';
 import { departmentNamed, findTask, personNamed } from './copilotFinders.js';
-import { day, flag, input, isEmpty, MANAGERS, oneOf, text, toolError } from './copilotInput.js';
+import { day, flag, input, isEmpty, oneOf, text } from './copilotInput.js';
 import { getGoal, listGoals } from './goalService.js';
 import { getIncident, listIncidents, SEVERITIES } from './incidentService.js';
 import { articleLink, getArticle, listArticles, listSpaces, searchKnowledge } from './knowledgeService.js';
@@ -18,7 +17,8 @@ import { listKudos } from './recognitionService.js';
 import { getRequest, listCategories, listRequests } from './requestService.js';
 import { listSurveys } from './surveyService.js';
 import { getTimeReport, getTimer, getWeek } from './timeService.js';
-import { getOptions, getRun, listRuns, listWorkflows } from './workflowService.js';
+import { getRun, listRuns, listWorkflows } from './workflowService.js';
+import { listTriggers, partsFor } from './workflowWriter.js';
 
 const MAX_ROWS = 25;
 const MAX_TEXT = 6000;
@@ -260,46 +260,30 @@ export const MODULE_TOOLS = [
 
   // ─── Automations ──────────────────────────────────────────────────────────
   {
-    name: 'find_automations', label: 'Automations', area: 'automation', roles: MANAGERS,
+    name: 'find_automations', label: 'Automations', area: 'automation',
     description: 'Automations with what they do in words, whether they are on, and how often they ran and failed in 30 days.',
     parameters: input({ search: text('Part of the name') }),
     run: async (wanted, { user }) => limited((await listWorkflows(user, { search: wanted.search })).map(({ id, name, status, explanation, pausedReason, owner, runs }) => ({ automationId: id, name, status, does: explanation, pausedReason, owner: nameOf(owner), runsIn30Days: runs })))
   },
   {
-    name: 'find_automation_runs', label: 'Runs of automations', area: 'automation', roles: MANAGERS,
+    name: 'find_automation_runs', label: 'Runs of automations', area: 'automation',
     description: 'The latest runs of automations with their result. Use status FAILED to find what went wrong.',
     parameters: input({ automationId: text('Only this automation'), status: text('Only this result', ['QUEUED', 'RUNNING', 'WAITING', 'SUCCEEDED', 'SKIPPED', 'FAILED', 'CANCELLED']) }),
     run: async (wanted, { user }) => limited((await listRuns(user, { workflow: wanted.automationId, status: wanted.status, limit: MAX_ROWS + 1 })).map(({ id, status, subject, error, attempts, createdAt, workflow }) => ({ runId: id, automation: workflow.name, about: subject, status, error, attempts, at: createdAt })))
   },
   {
-    name: 'get_automation_run', label: 'Run of an automation', area: 'automation', roles: MANAGERS,
+    name: 'get_automation_run', label: 'Run of an automation', area: 'automation',
     description: 'Every step of one run with its result, to explain what happened and why it failed. Needs the id from find_automation_runs.',
     parameters: input({ runId: text('Id of the run') }, ['runId']),
     run: async (wanted, { user }) => {
       const run = await getRun(user, wanted.runId);
-      return { automation: run.workflow.name, about: run.subject, status: run.status, error: run.error, attempts: run.attempts, triesAgainAt: run.status === 'QUEUED' ? run.tryAt : null, steps: run.steps.map(({ kind, status, title, detail, at }) => ({ kind, status, title, detail, at })) };
+      return { automation: run.workflow.name, about: run.subject, status: run.status, error: run.error, attempts: run.attempts, triesAgainAt: run.status === 'QUEUED' ? run.tryAt : null, steps: run.steps.map(({ kind, status, title, detail, category, at }) => ({ kind, status, title, detail, category, at })) };
     }
   },
   {
-    name: 'get_automation_parts', label: 'Parts of an automation', area: 'automation', roles: MANAGERS, isNames: true,
+    name: 'get_automation_parts', label: 'Parts of an automation', area: 'automation', isNames: true,
     description: 'What an automation can be made of. Without a trigger it lists all triggers. With a trigger it returns the fields to check, the people it can reach, the words for texts and all actions with their settings. Always call it with the trigger before draft_automation.',
     parameters: input({ trigger: text('Key of a trigger', Object.keys(TRIGGERS)) }),
-    async run(wanted, { user }) {
-      if (isEmpty(wanted.trigger)) return { triggers: Object.entries(TRIGGERS).map(([key, [group, label]]) => ({ key, group, label })) };
-      const entity = entityOf(wanted.trigger);
-      if (!entity) throw toolError('There is no such trigger. Call this without a trigger to see all.');
-      const options = await getOptions(user);
-      const settings = TRIGGERS[wanted.trigger][3];
-      return {
-        trigger: wanted.trigger,
-        triggerConfig: settings === 'schedule' ? { every: EVERY.map(([key]) => key), weekday: '1 (Monday) to 7, for WEEK', day: '1 to 28, for MONTH', time: 'HH:MM' } : settings ? Object.fromEntries(Object.entries(settings).map(([key, [label, min, max, start]]) => [key, `${label}, ${min} to ${max}, usually ${start}`])) : {},
-        fields: Object.entries(FIELDS[entity]).map(([key, [label, type, choices]]) => ({ field: key, label, type, operators: Object.keys(OPERATORS[type]), ...(choices && { values: choices.map(([value]) => value) }) })),
-        people: { ...Object.fromEntries(Object.entries(PEOPLE_OF[entity]).map(([key, label]) => [`ref:${key}`, label])), ...ROLE_REFS, '<id from find_people>': 'one person', note: 'A role fits only where a list of people is asked for' },
-        words: WORDS_OF[entity].map((word) => `{{${word}}}`),
-        actions: Object.entries(ACTIONS).filter(([, action]) => (!action.entity || action.entity === entity) && (action.integration !== 'email' || options.canSendMail)).map(([type, { label, fields }]) => ({ type, label, config: Object.fromEntries(Object.entries(fields).map(([key, [name, kind, more]]) => [key, `${name}: ${kind}${more?.isRequired ? ', required' : ''}${more?.choices ? `, one of ${more.choices.map(([value]) => value).join(', ')}` : ''}`])) })),
-        departments: options.departments, projects: options.projects.slice(0, 60), groups: options.groups.slice(0, 40), goalResults: options.goalResults.slice(0, 40),
-        shape: '{"name","description","trigger","triggerConfig":{},"conditions":{"match":"ALL|ANY","groups":[{"match":"ALL|ANY","rules":[{"field","operator","value"}]}]},"actions":[{"type","config":{}}],"settings":{"needsApproval":false,"hourlyLimit":20,"maxRetries":2,"tells":"FAILURE"}}'
-      };
-    }
+    run: async (wanted, { user }) => (isEmpty(wanted.trigger) ? { triggers: listTriggers() } : partsFor(user, wanted.trigger))
   }
 ];

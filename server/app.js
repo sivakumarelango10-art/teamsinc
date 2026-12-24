@@ -13,6 +13,7 @@ import requestRoutes from './routes/requestRoutes.js';
 import searchRoutes from './routes/searchRoutes.js';
 import timeRoutes from './routes/timeRoutes.js';
 import capacityRoutes from './routes/capacityRoutes.js';
+import hookRoutes from './routes/hookRoutes.js';
 import goalRoutes from './routes/goalRoutes.js';
 import incidentRoutes from './routes/incidentRoutes.js';
 import knowledgeRoutes from './routes/knowledgeRoutes.js';
@@ -103,6 +104,7 @@ app.use('/api/v1/search', searchRoutes);
 app.use('/api/v1/time', timeRoutes);
 app.use('/api/v1/capacity', capacityRoutes);
 app.use('/api/v1/goals', goalRoutes);
+app.use('/api/v1/hooks', hookRoutes);
 app.use('/api/v1/incidents', incidentRoutes);
 app.use('/api/v1/meeting-rooms', meetingRoomRoutes);
 app.use('/api/v1/knowledge', knowledgeRoutes);
@@ -131,7 +133,7 @@ app.use(async (err, req, res, _next) => {
   const safeMessage = err.type === 'entity.parse.failed' ? 'The request is not valid JSON.' : sanitizeDbErrorMessage(err);
 
   // Safe logging: never log sensitive headers, connection strings, or passwords
-  console.error(JSON.stringify({ level: 'error', requestId: req.requestId, method: req.method, path: req.path, status: statusCode, message: safeMessage }));
+  console.error(JSON.stringify({ level: 'error', requestId: req.requestId, method: req.method, path: req.path.replace(/(\/hooks\/)[^/]+/, '$1[secret]'), status: statusCode, message: safeMessage }));
 
   // Awaited, because a server on Vercel can be paused as soon as the answer is sent.
   if (statusCode === 500) await recordIssue({ kind: 'api_error', source: `${req.method} ${req.originalUrl}`, message: safeMessage, requestId: req.requestId });

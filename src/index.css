@@ -441,3 +441,20 @@
 .article-text h1 { font-size: 1.375rem; margin-top: 1.5rem; }
 .article-text h2 { font-size: 1.125rem; margin-top: 1.375rem; }
 .article-text h3 { font-size: 1rem; margin-top: 1.125rem; }
+
+/* The canvas of the workflow studio follows the theme. */
+.studio-canvas .react-flow {
+  --xy-edge-stroke: rgb(var(--neutral-600));
+  --xy-edge-stroke-selected: rgb(var(--neutral-white));
+  --xy-connectionline-stroke: rgb(var(--neutral-300));
+  --xy-controls-button-background-color: rgb(var(--neutral-950));
+  --xy-controls-button-background-color-hover: rgb(var(--neutral-800));
+  --xy-controls-button-color: rgb(var(--neutral-200));
+  --xy-controls-button-color-hover: rgb(var(--neutral-white));
+  --xy-controls-button-border-color: rgb(var(--neutral-800));
+  --xy-minimap-background-color: rgb(var(--neutral-950));
+  --xy-attribution-background-color: transparent;
+}
+.studio-canvas .react-flow__edge.selected .react-flow__edge-path { stroke: rgb(var(--neutral-white)) !important; }
+.studio-canvas .react-flow__node:focus-visible { outline: 2px solid rgb(var(--neutral-white) / 0.8); outline-offset: 3px; border-radius: 1rem; }
+.studio-canvas .react-flow__attribution a { color: rgb(var(--neutral-500)); }

@@ -1,8 +1,8 @@
 import { after, before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { saveWorkflow } from '../server/services/workflowService.js';
 import { joinTransaction, query, readAs, transaction } from '../server/db.js';
 import { areasIn } from '../server/services/copilotAreas.js';
-import { toolsFor } from '../server/services/copilotTools.js';
 import { addDays, mondayOf, todayIn } from '../server/utils/workdays.js';
 import { startTestApi } from './helpers/testApi.js';
 import { useTestDatabase } from './helpers/testDatabase.js';
@@ -107,12 +107,13 @@ describe('Which tools the AI gets', () => {
     assert.ok(offered()[1].includes('find_goals') && !offered()[1].includes('request_leave'));
   });
 
-  it('keeps automations to the Founder and Admins, whatever the model asks for', async () => {
-    for (const name of ['find_automations', 'get_automation_run', 'draft_automation', 'switch_automation']) {
-      assert.ok(!toolsFor('MEMBER').some((tool) => tool.name === name) && !toolsFor('FOUNDING_ADVISOR').some((tool) => tool.name === name) && toolsFor('ADMIN').some((tool) => tool.name === name), name);
-    }
+  it('shows a member only their own automations, whatever the model asks for', async () => {
+    const save = (user, values) => saveWorkflow(user, null, { trigger: 'TASK_CREATED', actions: [{ type: 'notify', config: { people: ['me'], title: 'x', text: 'y' } }], ...values });
+    await save(admin, { name: 'Of the workspace', scope: 'WORKSPACE' });
+    await save(member, { name: 'Of the member', scope: 'PERSONAL' });
     const { told } = await ask(member, 'Show the automations', [['find_automations', {}]]);
-    assert.match(told[0].error, /not allowed for this role/);
+    assert.match(JSON.stringify(told[0]), /Of the member/);
+    assert.doesNotMatch(JSON.stringify(told[0]), /Of the workspace/);
   });
 });
 

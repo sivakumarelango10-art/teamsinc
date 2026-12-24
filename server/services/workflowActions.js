@@ -1,21 +1,32 @@
 /**
  * What an automation does. Every action runs with the rights of its owner: `prepare` reads and checks, `run(sql, client)` changes
  * data in one transaction together with the note that it is done. The checks and rules are the ones people and the Copilot use.
+ * What must happen outside, such as an email, happens in `before` and can hand on a text: { output }.
  */
-import { fillWords } from '../../src/utils/workflowRules.js';
+import { asText, fillWords, readPath } from '../../src/utils/workflowRules.js';
 import { getProjectHealth, summarizeTasks } from '../../src/utils/projectMetrics.js';
 import { readAs } from '../db.js';
 import { httpError } from '../utils/httpError.js';
+import { safeFetch } from '../utils/safeFetch.js';
 import { addDays } from '../utils/workdays.js';
+import { readString, writeJson, writeText } from './aiText.js';
 import { ACTIONS as COPILOT_ACTIONS } from './copilotActionTools.js';
 import { planAddition } from './goalService.js';
 import { insertIncident, incidentLink } from './incidentService.js';
 import { insertRequest, requestLink } from './requestService.js';
 import { sendMail } from './mailService.js';
 import { resolvePeople, resolvePerson } from './workflowFacts.js';
-import { notify, record } from './workspaceService.js';
+import { isManager, notify, record } from './workspaceService.js';
 
 const names = (people) => people.map(({ name }) => name).join(', ');
+/** Messages in the name of TeamSinc are a tool of those who lead. Everybody else reaches only themselves, or the department they manage. */
+async function mayTell({ client, user, workflow }, people) {
+  const others = people.filter(({ id }) => id !== user.id).map(({ id }) => id);
+  if (isManager(user) || !others.length) return people;
+  const { rows } = workflow.scope === 'DEPARTMENT' ? await client.query('SELECT user_id FROM public.department_members WHERE department_id = $1 AND user_id = ANY($2::uuid[])', [workflow.department_id, others]) : { rows: [] };
+  if (rows.length < others.length) throw httpError(403, workflow.scope === 'DEPARTMENT' ? 'An automation of a department sends notifications only to people of this department.' : 'A personal automation sends notifications only to its owner. Use a private message for somebody else.');
+  return people;
+}
 const need = (people) => { if (!people.length) throw httpError(409, 'Nobody with an active account fits the people of this action.'); return people; };
 /** An action of the Copilot with the same checks. The automation was confirmed when it was switched on, so nothing is asked again. */
 async function asCopilot(name, wanted, { user, timeZone }) {
@@ -32,8 +43,9 @@ const lines = (items) => items.map((item) => `- ${item}`).join('\n');
 
 /** `context`: { config, loaded, client, user, timeZone, today, run, fill }. `client` only reads here. */
 export const RUNNERS = {
-  async notify({ config, loaded, client, fill }) {
-    const people = need(await resolvePeople(client, config.people, loaded));
+  async notify(context) {
+    const { config, loaded, client, fill } = context;
+    const people = need(await mayTell(context, await resolvePeople(client, config.people, loaded)));
     return { detail: names(people), asServer: true, run: (_, db) => tell(db, { people, title: fill(config.title), message: fill(config.text), loaded }) };
   },
   async notify_manager({ config, loaded, client, fill }) {
@@ -46,10 +58,10 @@ export const RUNNERS = {
     return through('send_chat_message', { personIds: people.map(({ id }) => id), message: context.fill(context.config.text) }, context, names(people));
   },
   send_group_message: (context) => through('send_group_message', { groupId: context.config.groupId, message: context.fill(context.config.text) }, context, ''),
-  async send_email({ config, loaded, client, run, index, fill }) {
+  async send_email({ config, loaded, client, run, step, fill }) {
     const people = need(await resolvePeople(client, config.people, loaded));
     // Sent before the note is saved. If the server stops in between, the same key keeps the email from going out twice.
-    return { detail: names(people), before: () => sendMail({ to: people.map(({ email }) => email), subject: fill(config.title), text: fill(config.text), key: `workflow/${run.id}/${index}` }), asServer: true, run: async () => null };
+    return { detail: names(people), before: () => sendMail({ to: people.map(({ email }) => email), subject: fill(config.title), text: fill(config.text), key: `workflow/${run.id}/${step}` }), asServer: true, run: async () => null };
   },
   async create_task(context) {
     const { config, loaded, client, today, fill } = context;
@@ -107,7 +119,7 @@ export const RUNNERS = {
   },
   async create_report(context) {
     const { config, loaded, client, user, run, fill } = context;
-    const people = need(await resolvePeople(client, config.people, loaded));
+    const people = need(await mayTell(context, await resolvePeople(client, config.people, loaded)));
     const title = fill(config.title);
     const body = await writeReport(context);
     return {
@@ -120,7 +132,46 @@ export const RUNNERS = {
         return { link };
       }
     };
+  },
+  update_project: (context) => through('update_project', { projectId: projectOf(context), status: context.config.status }, context, ''),
+  async create_milestone(context) {
+    const { config, today, user, fill } = context;
+    const title = fill(config.title).slice(0, 140);
+    return { detail: title, run: async (sql) => { const [saved] = await sql('INSERT INTO public.project_milestones (project_id, title, due_date, created_by) VALUES ($1, $2, $3, $4) RETURNING id', [projectOf(context), title, addDays(today, config.days), user.id]); if (!saved) throw httpError(403, 'The owner of this automation may not change this project.'); return { link: `/projects?project=${projectOf(context)}` }; } };
+  },
+  async make_text({ config, fill }) {
+    return onlyText(CHANGES[config.change](fill(config.text)));
+  },
+  async ask_ai({ config, user, fill }) {
+    const [task, material] = [fill(config.task), fill(config.text).slice(0, 20_000)];
+    if (!config.answers?.length) return { detail: 'The AI wrote a text', asServer: true, run: async () => null, before: async () => ({ output: (await writeText(user, { task, material, maxTokens: 1200 })).text }) };
+    const choose = async () => {
+      const { choice } = await writeJson(user, { maxTokens: 200, material, task: `${task}\n\nChoose exactly one of these answers: ${JSON.stringify(config.answers)}. The form is {"choice": "the answer"}.`, read: (value) => ({ choice: config.answers.find((one) => one.toLowerCase() === readString(value?.choice, 200).toLowerCase()) }) });
+      if (!choice) throw httpError(502, 'The AI gave none of the allowed answers.');
+      return { output: choice, detail: `The AI chose "${choice}"` };
+    };
+    return { detail: '', asServer: true, run: async () => null, before: choose };
+  },
+  async http_request({ config, run, step, fill }) {
+    const text = config.method === 'POST' ? fill(config.text || '') : undefined;
+    const isJson = text !== undefined && isJsonText(text);
+    return {
+      detail: `${config.method} ${new URL(config.link).host}`, asServer: true, run: async () => null,
+      async before() {
+        const response = await safeFetch(config.link, { method: config.method, body: text, maxBytes: 256_000, headers: { Accept: 'application/json, text/plain', ...(text !== undefined && { 'Content-Type': isJson ? 'application/json' : 'text/plain; charset=utf-8', 'Idempotency-Key': `${run.id}-${step}` }) } });
+        const answer = await response.text();
+        if (!response.ok) throw httpError(response.status === 429 || response.status >= 500 ? 503 : 409, `${new URL(config.link).host} answered with status ${response.status}.`);
+        return { output: config.path ? asText(isJsonText(answer) ? readPath(JSON.parse(answer), config.path) : undefined) : answer };
+      }
+    };
   }
+};
+const projectOf = ({ config, loaded }) => { const id = config.projectId || loaded.record.projectId; if (!id) throw httpError(409, 'This record belongs to no project. Choose one in the action.'); return id; };
+const onlyText = (output) => ({ detail: '', asServer: true, run: async () => null, before: async () => ({ output }) });
+const isJsonText = (text) => { try { JSON.parse(text); return true; } catch { return false; } };
+const CHANGES = {
+  NONE: (text) => text, FIRST_LINE: (text) => text.split('\n').map((line) => line.trim()).find(Boolean) || '', SHORT: (text) => (text.length > 200 ? `${text.slice(0, 197)}...` : text),
+  UPPER: (text) => text.toUpperCase(), LOWER: (text) => text.toLowerCase(), NUMBER: (text) => text.match(/-?\d+(?:\.\d+)?/)?.[0] || ''
 };
 const tell = (db, { people, title, message, loaded }) => notify(db, { to: people.map(({ id }) => id), kind: 'automation', type: 'WORKFLOW', title, message, link: loaded.path, referenceId: loaded.record.taskId || null });
 
@@ -151,4 +202,4 @@ async function writeReport({ config: { departmentId, projectId, days }, user, to
   ].join('\n\n');
 }
 
-export const fillWith = (words) => (text) => fillWords(text, words);
+export const fillWith = (words) => (text) => fillWords(text ?? '', words);

@@ -30,6 +30,8 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (id.includes('node_modules')) {
+            // Only the workflow studio needs it. Its path also contains '/react/'.
+            if (id.includes('@xyflow')) return 'vendor-canvas';
             if (id.includes('recharts')) {
               return 'vendor-charts';
             }

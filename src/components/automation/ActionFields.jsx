@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { X } from 'lucide-react';
-import { ACTIONS, PEOPLE_OF, WORDS_OF } from '../../utils/workflowCatalog';
+import { ACTIONS, PEOPLE_OF } from '../../utils/workflowCatalog';
 import { describePerson, ROLE_REFS } from '../../utils/workflowRules';
 import { FIELD, Field } from '../common/FormDialog';
 
@@ -13,6 +13,7 @@ const RecordOptions = ({ list, value }) => <>
   {list.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
 </>;
 const PeopleOptions = ({ entity, people, withRoles }) => <>
+  <option value="me">Me</option>
   {Object.keys(PEOPLE_OF[entity] || {}).length > 0 && <optgroup label="From the record">{Object.entries(PEOPLE_OF[entity]).map(([key, label]) => <option key={key} value={`ref:${key}`}>{capital(label)}</option>)}</optgroup>}
   {withRoles && <optgroup label="Roles">{Object.entries(ROLE_REFS).map(([key, label]) => <option key={key} value={key}>{capital(label)}</option>)}</optgroup>}
   <optgroup label="People">{people.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}</optgroup>
@@ -32,7 +33,7 @@ const PeopleField = ({ label, optional, value, onChange, entity, options, names 
   </fieldset>
 );
 
-/** A text in which words of the record can be used. A click puts one where the cursor is. */
+/** A text in which words of the record and results of earlier steps can be used: [word, label]. A click puts one where the cursor is. */
 const TextWithWords = ({ label, optional, value, onChange, words, isLine }) => {
   const ref = useRef(null);
   const insert = (word) => {
@@ -45,19 +46,19 @@ const TextWithWords = ({ label, optional, value, onChange, words, isLine }) => {
   return (
     <div className="space-y-1.5">
       <Field label={label} optional={optional}><Input ref={ref} {...(isLine ? { type: 'text', maxLength: 200 } : { rows: 3, maxLength: 2000 })} value={value} onChange={(e) => onChange(e.target.value)} className={FIELD} /></Field>
-      {words.length > 0 && <div className="flex flex-wrap items-center gap-1 text-[11px] text-neutral-400" role="group" aria-label={`Words for "${label}"`}><span className="mr-1">Insert:</span>{words.map((word) => <button key={word} type="button" onClick={() => insert(word)} className="rounded-md border border-neutral-800 px-1.5 py-0.5 text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-900">{WORD_LABELS[word] || word}</button>)}</div>}
+      {words.length > 0 && <div className="flex flex-wrap items-center gap-1 text-[11px] text-neutral-400" role="group" aria-label={`Words for "${label}"`}><span className="mr-1">Insert:</span>{words.map(([word, name]) => <button key={word} type="button" onClick={() => insert(word)} className="rounded-md border border-neutral-800 px-1.5 py-0.5 text-neutral-200 transition hover:border-neutral-600 hover:bg-neutral-900">{WORD_LABELS[word] || name || word}</button>)}</div>}
     </div>
   );
 };
 
 export const startConfig = (type) => Object.fromEntries(Object.entries(ACTIONS[type].fields).map(([key, [, kind, { start } = {}]]) => [key, start ?? (['people', 'list'].includes(kind) ? [] : '')]));
 
-export const ActionFields = ({ type, config, onChange, entity, options, names }) => Object.entries(ACTIONS[type].fields).map(([key, [label, kind, { isRequired, min, max, choices } = {}]]) => {
+export const ActionFields = ({ type, config, onChange, entity, words, options, names }) => Object.entries(ACTIONS[type].fields).map(([key, [label, kind, { isRequired, min, max, choices } = {}]]) => {
   const value = config[key] ?? (['people', 'list'].includes(kind) ? [] : '');
   const set = (next) => onChange({ ...config, [key]: next });
   const shared = { label, optional: !isRequired };
   if (kind === 'people') return <PeopleField key={key} {...shared} value={value} onChange={set} entity={entity} options={options} names={names} />;
-  if (kind === 'line' || kind === 'words') return <TextWithWords key={key} {...shared} value={value} onChange={set} words={WORDS_OF[entity] || []} isLine={kind === 'line'} />;
+  if (kind === 'line' || kind === 'words') return <TextWithWords key={key} {...shared} value={value} onChange={set} words={words} isLine={kind === 'line'} />;
   const input = { value, onChange: (e) => set(e.target.value), className: FIELD };
   return (
     <Field key={key} {...shared}>
@@ -65,7 +66,7 @@ export const ActionFields = ({ type, config, onChange, entity, options, names })
         : kind === 'number' ? <input type="number" min={min} max={max} {...input} />
           : kind === 'time' ? <input type="time" {...input} />
             : kind === 'link' ? <input type="url" placeholder="https://" {...input} />
-              : <select {...input}><option value="">{isRequired ? 'Choose' : 'All'}</option>
+              : <select {...input}><option value="">{isRequired ? 'Choose' : 'Not chosen'}</option>
                 {kind === 'choice' ? choices.map(([one, name]) => <option key={one} value={one}>{name}</option>) : kind === 'person' ? <PeopleOptions entity={entity} people={options.people} /> : <RecordOptions list={options[LISTS[kind]]} value={value} />}
               </select>}
     </Field>

@@ -3,12 +3,13 @@
  * facts for the conditions, words for the texts, people that can be reached, and the records an action can change.
  */
 import { getProjectHealth, summarizeTasks } from '../../src/utils/projectMetrics.js';
+import { readPath } from '../../src/utils/workflowRules.js';
 import { readAs } from '../db.js';
 import { goalLink, getGoal } from './goalService.js';
 import { incidentLink } from './incidentService.js';
 import { requestLink } from './requestService.js';
 import { httpError } from '../utils/httpError.js';
-import { dayInWords } from '../utils/workdays.js';
+import { dayInWords, weekdayOf } from '../utils/workdays.js';
 
 const APP = 'https://team.sincommunity.in';
 const say = (value) => (value ? value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ') : '');
@@ -120,6 +121,10 @@ const LOADERS = {
   },
   async SCHEDULE(_run, _id, _data, today) {
     return { facts: {}, words: { date: dayInWords(today), name: dayInWords(today) }, path: '', people: {}, record: {} };
+  },
+  /** What another service sent. It is data and never more than a text or a number. */
+  async HOOK(_run, _id, { data }, today) {
+    return { facts: {}, words: { date: dayInWords(today), name: 'a call from another service' }, path: '', people: {}, record: {}, data: data ?? {} };
   }
 };
 
@@ -133,16 +138,25 @@ async function loadGoal(user, id) {
 }
 
 /** Returns null when the owner of the automation cannot see the record, or it is gone. */
-export async function loadFacts(user, entity, id, data, today) {
+export async function loadFacts(user, entity, id, data, { today, hour }) {
   const loaded = entity === 'GOAL' ? await loadGoal(user, id) : await readAs(user, (run) => LOADERS[entity](run, id, data, today));
   if (!loaded) return null;
-  if (entity !== 'SCHEDULE') loaded.words.link = `${APP}${loaded.path}`;
+  if (loaded.path) loaded.words.link = `${APP}${loaded.path}`;
+  Object.assign(loaded.facts, { weekday: String(weekdayOf(today)), hour });
+  loaded.people.me = [user.id];
   return loaded;
 }
 
-/** The active people behind 'ref:person', 'role:ADMIN' and ids. */
+/** Looks up a field of a condition or a word of a text: from the record, from an earlier step (`s1.text`) or from what another service sent (`data.name`). */
+export const finder = (loaded, states, kind) => (key) => {
+  if (Object.hasOwn(loaded[kind], key)) return loaded[kind][key];
+  if (key.endsWith('.text') && !key.startsWith('data.')) return Object.hasOwn(states, key.slice(0, -5)) ? states[key.slice(0, -5)].text : undefined;
+  return loaded.data && key.startsWith('data.') ? readPath(loaded.data, key.slice(5)) : undefined;
+};
+
+/** The active people behind 'me', 'ref:person', 'role:ADMIN' and ids. */
 export async function resolvePeople(client, wanted, { people }) {
-  const list = [wanted].flat().filter(Boolean);
+  const list = [wanted].flat().filter(Boolean).map((value) => (value === 'me' ? 'ref:me' : value));
   const ids = list.flatMap((value) => (value.startsWith('ref:') ? people[value.slice(4)] || [] : value.startsWith('role:') ? [] : [value])).filter(Boolean);
   const roles = list.filter((value) => value.startsWith('role:')).map((value) => value.slice(5));
   const { rows } = await client.query('SELECT id, full_name AS name, email FROM public.profiles WHERE is_active AND (id = ANY($1::uuid[]) OR role = ANY($2::text[])) ORDER BY full_name', [[...new Set(ids)], roles]);

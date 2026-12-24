@@ -18,7 +18,7 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Goals, time and capacity:** Goals with key results, a timer and weekly timesheets, leave with a calendar, and who has room for more work.
 - **Requests and approvals:** One inbox for every decision, with several steps and a full history.
 - **Knowledge base:** Spaces, articles with versions and drafts, reviews and search.
-- **Automations:** Rules without code that react to events or run on a schedule, with a record of every run.
+- **Automations:** A studio with a canvas: events, schedules and webhooks start steps with conditions, waits and approvals. Personal, for a department or for the workspace, with versions and a record of every run.
 - **Incidents, recognition and surveys:** Reports with a timeline and postmortem, thanks, suggestions and anonymous surveys.
 - **Search:** One search over everything the person may see (`/`).
 - **AI Copilot:** Answers questions with live workspace data the person may see, and does work in every module with their rights, searches the web with `/research`, and helps Founders and Admins find problems of the app.
@@ -152,7 +152,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 034 | Several AI keys for each person, AI usage, and recorded problems of the app | [docs/copilot.md](docs/copilot.md) |
 | 035 | Ends the sessions of people who lose access, keeps visitors from listing pictures, and saves the reference of an error | [docs/operations.md](docs/operations.md) |
 | 036 | Record of what the Copilot did | [docs/copilot.md](docs/copilot.md) |
-| 038 to 045 | Requests, leave, time and capacity, knowledge base, goals, meeting notes and incidents, recognition and surveys, automations | [docs/workspace-modules.md](docs/workspace-modules.md) |
+| 038 to 045, 048 | Requests, leave, time and capacity, knowledge base, goals, meeting notes and incidents, recognition and surveys, automations | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 046 | Push messages for the notifications of the bell | [docs/operations.md](docs/operations.md#background-work) |
 | 047 | Faster rules for reading tasks | [docs/operations.md](docs/operations.md#load) |
 

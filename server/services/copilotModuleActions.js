@@ -4,7 +4,7 @@
  */
 import { query } from '../db.js';
 import { byName, details, findDepartment, findPeople, findPerson, findProject, findTask, idsOf, inventedDay, page, say } from './copilotFinders.js';
-import { day, input, isEmpty, list, MANAGERS, oneOf, optional, PRIORITY, required, text, toolError } from './copilotInput.js';
+import { day, input, isEmpty, list, oneOf, optional, PRIORITY, required, text, toolError } from './copilotInput.js';
 import { saysADay } from './copilotNames.js';
 import { addResult, checkIn, CONFIDENCE, getGoal, goalLink, LEVELS, planResultUpdate, readGoal, RESULT_KINDS, saveGoal, updateResult } from './goalService.js';
 import { addIncidentUpdate, changeIncident, getIncident, INCIDENT_STATUS, INCIDENT_TYPES, incidentLink, reportIncident, setIncidentStatus, SEVERITIES } from './incidentService.js';
@@ -356,8 +356,8 @@ export const MODULE_ACTIONS = [
 
   // ─── Automations ──────────────────────────────────────────────────────────
   {
-    name: 'draft_automation', title: 'Draft of an automation', label: 'Preparing the automation', area: 'automation', roles: MANAGERS,
-    description: 'Saves an automation as a draft that does nothing yet. Call get_automation_parts with the trigger first and use only what it returns. Afterwards explain in words what it will do, and offer to switch it on.',
+    name: 'draft_automation', title: 'Draft of an automation', label: 'Preparing the automation', area: 'automation',
+    description: 'Saves an automation as a draft that does nothing yet. Everybody can have personal automations. Call get_automation_parts with the trigger first and use only what it returns. Afterwards explain in words what it will do, and offer to switch it on.',
     parameters: input({ definition: text('The automation as JSON text, in the shape that get_automation_parts returns') }, ['definition']),
     async prepare(wanted, context) {
       let definition;
@@ -372,7 +372,7 @@ export const MODULE_ACTIONS = [
     }
   },
   {
-    name: 'switch_automation', title: 'Automation switched', label: 'Switching the automation', area: 'automation', roles: MANAGERS,
+    name: 'switch_automation', title: 'Automation switched', label: 'Switching the automation', area: 'automation',
     description: 'Switches an automation on, or pauses it. The person always confirms it on the card. It then runs with the rights of this person. Needs the id from find_automations or the draft.',
     parameters: input({ automationId: text('Id of the automation'), isOn: { type: 'boolean', description: 'true switches it on, false pauses it' } }, ['automationId', 'isOn']),
     async prepare(wanted, context) {
@@ -380,9 +380,9 @@ export const MODULE_ACTIONS = [
       const workflow = await getWorkflow(context.user, wanted.automationId);
       const { problems } = wanted.isOn ? await checkInput(context.user, workflow) : { problems: [] };
       if (problems.length) throw toolError(`It cannot be switched on yet: ${problems.join(' ')}`);
-      if ((workflow.status === 'ACTIVE') === wanted.isOn) throw toolError(`It is ${wanted.isOn ? 'on' : 'off'} already.`);
+      if ((workflow.status === 'ACTIVE' && !(wanted.isOn && workflow.hasChanges)) === wanted.isOn) throw toolError(`It is ${wanted.isOn ? 'on' : 'off'} already.`);
       return {
-        key: [workflow.id, wanted.isOn, workflow.version], asServer: true, confirm: wanted.isOn ? 'From then on it runs by itself, with your rights.' : 'It stops reacting until it is switched on again.', card: { title: workflow.name, details: [...inLines(workflow.explanation), ['State', wanted.isOn ? 'Switch on' : 'Pause']] },
+        key: [workflow.id, wanted.isOn, workflow.revision], asServer: true, confirm: wanted.isOn ? 'From then on it runs by itself, with your rights.' : 'It stops reacting until it is switched on again.', card: { title: workflow.name, details: [...inLines(workflow.explanation), ['State', wanted.isOn ? 'Switch on' : 'Pause']] },
         async run() { await setStatus(by(context), workflow.id, wanted.isOn ? 'ACTIVE' : 'PAUSED'); return { type: 'workflow', id: workflow.id, link: page(`/automation?workflow=${workflow.id}`, 'Open automation') }; }
       };
     }

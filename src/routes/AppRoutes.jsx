@@ -49,6 +49,7 @@ const PublicPage = lazyWithRetry(() => import('../pages/public/PublicPage'), 'Pu
 const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
 const Requests = lazyWithRetry(() => import('../pages/requests/Requests'), 'Requests');
 const Leave = lazyWithRetry(() => import('../pages/leave/Leave'), 'Leave');
+const Lifecycle = lazyWithRetry(() => import('../pages/lifecycle/Lifecycle'), 'Lifecycle');
 const Time = lazyWithRetry(() => import('../pages/time/Time'), 'Time');
 const Capacity = lazyWithRetry(() => import('../pages/capacity/Capacity'), 'Capacity');
 const Knowledge = lazyWithRetry(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
@@ -63,6 +64,7 @@ const SHARED_PAGES = [
   ['/requests', 'Requests', Requests],
   ['/leave', 'Leave and availability', Leave],
   ['/time', 'Time', Time],
+  ['/lifecycle', 'Joining and leaving', Lifecycle],
   ['/capacity', 'Capacity', Capacity],
   ['/knowledge', 'Knowledge base', Knowledge],
   ['/goals', 'Goals', Goals],

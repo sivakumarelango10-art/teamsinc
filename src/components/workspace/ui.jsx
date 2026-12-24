@@ -150,7 +150,7 @@ export const RecordDialog = ({ title, subtitle, onClose, children, footer, wide 
 
 export const Facts = ({ items }) => (
   <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-    {items.filter(([, value]) => value !== null && value !== undefined && value !== '').map(([label, value]) => (
+    {items.filter(([, value]) => value !== null && value !== undefined && value !== '' && value !== false).map(([label, value]) => (
       <div key={label} className="min-w-0"><dt className="text-[11px] text-neutral-400">{label}</dt><dd className="mt-0.5 break-words text-xs text-neutral-100">{value}</dd></div>
     ))}
   </dl>

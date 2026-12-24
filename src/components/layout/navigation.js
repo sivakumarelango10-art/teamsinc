@@ -1,6 +1,6 @@
 import {
   Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, LayoutDashboard, MessageSquare, Plug,
-  PlusCircle, Settings, Target, Timer, User, Users, Video, Workflow
+  PlusCircle, Settings, Target, Timer, User, UserPlus, Users, Video, Workflow
 } from 'lucide-react';
 
 /** Pages that exist once for everybody. The server decides what each person sees there. */
@@ -11,6 +11,7 @@ const projects = { to: '/projects', label: 'Projects', icon: FolderKanban };
 const chats = { to: '/chat', label: 'Chats', icon: MessageSquare };
 const meetings = { to: '/meetings', label: 'Meetings', icon: Video };
 const leave = { to: '/leave', label: 'Leave and availability', icon: CalendarOff };
+const lifecycle = { to: '/lifecycle', label: 'Joining and leaving', icon: UserPlus };
 const recognition = { to: '/recognition', label: 'Recognition and surveys', icon: Award };
 const knowledge = { to: '/knowledge', label: 'Knowledge base', icon: BookOpen };
 const requests = { to: '/requests', label: 'Requests', icon: ClipboardCheck };
@@ -52,7 +53,7 @@ export function getNavigation(role) {
   return [
     ['Work', [home, ...work, projects, goals, time, capacity]],
     ['Communication', [chats, meetings]],
-    ['People', [...people, leave, recognition]],
+    ['People', [...people, lifecycle, leave, recognition]],
     ['Knowledge and decisions', [knowledge, requests, automation, integrations]],
     ['Operations', [incidents, ...operations]],
     ['You', you]

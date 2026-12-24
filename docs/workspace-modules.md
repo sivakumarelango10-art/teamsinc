@@ -15,6 +15,7 @@ These modules share one base. The database decides who may read (row level secur
 | Recognition, suggestions, surveys | `/recognition` | `/recognition` | `recognitionService.js`, `surveyService.js` | 044 |
 | Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045, 048 |
 | Integrations and MCP | `/integrations` | `/integrations` | `connectorService.js`, `mcpService.js`, see [integrations.md](integrations.md) | 049 |
+| Joining, leaving and equipment | `/lifecycle` | `/lifecycle` | `lifecycleService.js`, `handoverService.js` | 050 |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 
@@ -24,6 +25,8 @@ The manager of a department is `departments.manager_id`, not a workspace role.
 
 - **Requests:** Everybody asks. The people named in the steps of a category decide, the Founder can decide all. Nobody decides their own request unless the Founder allowed it for that category. A step without a possible person goes to the Admins. Leave, timesheets, articles and other modules create their requests here and register what follows with `onDecision()`, so there is one inbox and one history.
 - **Leave:** Everybody sees who is away. The kind and the reason are for the person, their manager and those who decide. Kinds, allowances and holidays are set by the Founder and Admins; none is prefilled as a legal entitlement.
+- **Joining:** The Founder and Admins add members directly. Managers of departments propose Members for their own department, and the account is created with the approval of an Admin, never before. Only the Founder adds an Admin. The checklist comes from the department or, without one, from "Everybody". A step can be a real task, an article or the profile: those finish by themselves. Documents are for the person, the Founder and Admins; mentors and managers only see that they are there.
+- **Leaving:** Everybody can ask for themselves, managers for their people, Admins for everybody. The person learns about a request of somebody else when it is decided. The reason stays in the request. Only the Founder and Admins hand over work and end the access, nobody ends their own, and only a Founder closes the account of a Founder. It can be completed when every step is settled, no work, equipment or access is left. Nothing the person did is deleted.
 - **Time:** Only what a person starts or writes is recorded. A week that was sent is locked by the database; a correction after approval needs a new decision, and changes keep the old values.
 - **Capacity:** Working hours less leave and holidays, against open tasks with an estimate and reserved project time. A task without an estimate is counted as such, not guessed. Leaders see everybody, managers their department, everybody else themselves.
 - **Knowledge:** A space is open to all or restricted to its members. Drafts are in a table of their own, so readers can never reach one. A space can ask for approval before publishing. Two people who change the same article are told, not overwritten.

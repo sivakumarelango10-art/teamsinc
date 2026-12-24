@@ -11,10 +11,13 @@ import { safeFetch } from '../utils/safeFetch.js';
 import { addDays } from '../utils/workdays.js';
 import { readString, writeJson, writeText } from './aiText.js';
 import { ACTIONS as COPILOT_ACTIONS } from './copilotActionTools.js';
+import { operate } from './connectorService.js';
 import { planAddition } from './goalService.js';
 import { insertIncident, incidentLink } from './incidentService.js';
 import { insertRequest, requestLink } from './requestService.js';
 import { sendMail } from './mailService.js';
+import { callTool, findTool } from './mcpService.js';
+import { atLocalTime } from './meetingService.js';
 import { resolvePeople, resolvePerson } from './workflowFacts.js';
 import { isManager, notify, record } from './workspaceService.js';
 
@@ -164,8 +167,32 @@ export const RUNNERS = {
         return { output: config.path ? asText(isJsonText(answer) ? readPath(JSON.parse(answer), config.path) : undefined) : answer };
       }
     };
+  },
+
+  // Through the connections of the owner. The key keeps a repeated step from doing it twice.
+  gmail_send: (context) => outside(context, context.config.emails, 'gmail', 'send', mailOf(context)),
+  gmail_draft: (context) => outside(context, context.fill(context.config.title), 'gmail', 'draft', mailOf(context)),
+  calendar_event(context) {
+    const { config, today, timeZone, fill } = context;
+    const start = atLocalTime(`${addDays(today, config.days)}T${config.time}`, timeZone);
+    const input = { title: fill(config.title).slice(0, 300), description: config.text ? fill(config.text) : '', start: start.toISOString(), end: new Date(start.getTime() + config.minutes * 60_000).toISOString(), timeZone, ...(config.emails && { people: config.emails }), withMeet: config.withMeet === 'YES' };
+    return outside(context, input.title, 'calendar', 'createEvent', input, ({ meetLink, link }) => meetLink || link);
+  },
+  github_issue: (context) => outside(context, `${context.config.repo}: ${context.fill(context.config.title)}`, 'github', 'createIssue', { repo: context.config.repo, title: context.fill(context.config.title).slice(0, 250), text: context.config.text ? context.fill(context.config.text) : '' }, ({ link }) => link),
+  async mcp_tool({ config, user, run, step, fill }) {
+    const tool = await findTool(user, config.toolId);
+    if (tool.needsConfirmation) throw httpError(409, `"${tool.title || tool.name}" needs a confirmation each time, so an automation cannot use it.`);
+    // Filled in after reading the JSON, so a word can never add fields of its own.
+    const input = fillDeep(JSON.parse(config.input), fill);
+    return { detail: `${tool.title || tool.name} of ${tool.server}`, asServer: true, run: async () => null, async before() { const { text, isError } = await callTool(user, tool.id, input, { key: `workflow/${run.id}/${step}` }); if (isError) throw httpError(409, `${tool.server} reported a problem: ${text.slice(0, 200)}`); return { output: text }; } };
   }
 };
+const mailOf = ({ config, fill }) => ({ to: config.emails, subject: fill(config.title), text: fill(config.text) });
+const outside = async ({ user, run, step }, detail, service, operation, input, outputOf) => ({
+  detail, asServer: true, run: async () => null,
+  async before() { const result = await operate(user, service, operation, input, { key: `workflow/${run.id}/${step}` }); return outputOf ? { output: outputOf(result) || '' } : undefined; }
+});
+const fillDeep = (value, fill) => (typeof value === 'string' ? fill(value) : Array.isArray(value) ? value.map((one) => fillDeep(one, fill)) : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, one]) => [key, fillDeep(one, fill)])) : value);
 const projectOf = ({ config, loaded }) => { const id = config.projectId || loaded.record.projectId; if (!id) throw httpError(409, 'This record belongs to no project. Choose one in the action.'); return id; };
 const onlyText = (output) => ({ detail: '', asServer: true, run: async () => null, before: async () => ({ output }) });
 const isJsonText = (text) => { try { JSON.parse(text); return true; } catch { return false; } };

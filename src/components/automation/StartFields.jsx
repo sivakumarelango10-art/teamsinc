@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { Copy } from 'lucide-react';
-import { EVERY, TRIGGERS } from '../../utils/workflowCatalog';
+import { Link } from 'react-router-dom';
+import { SERVICES } from '../../utils/integrationCatalog';
+import { EVERY, TRIGGER_SERVICES, TRIGGERS } from '../../utils/workflowCatalog';
 import { nextStarts } from '../../utils/schedule';
 import { showNotice } from '../../utils/notices';
 import { FIELD, Field } from '../common/FormDialog';
@@ -9,7 +11,7 @@ import { ActionButton, QUIET, showTime } from '../workspace/ui';
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
 const GROUPS = Object.entries(TRIGGERS).reduce((all, [key, [group, label]]) => ({ ...all, [group]: [...(all[group] || []), [key, label]] }), {});
-export const startOf = (trigger) => (trigger === 'SCHEDULE' ? { every: 'WEEK', weekdays: [1], time: '09:00' } : Object.fromEntries(Object.entries(TRIGGERS[trigger][3] || {}).map(([key, [, , , start]]) => [key, start])));
+export const startOf = (trigger) => (trigger === 'SCHEDULE' ? { every: 'WEEK', weekdays: [1], time: '09:00' } : Object.fromEntries(Object.entries(TRIGGERS[trigger][3] || {}).map(([key, [, min, , start]]) => [key, typeof min === 'number' ? start : ''])));
 const START_OF_EVERY = { HOUR: { hours: 1 }, WEEK: { weekdays: [1] }, MONTH: { day: 1 }, ONCE: { date: '' } };
 
 const Schedule = ({ config, onChange, timeZone }) => {
@@ -53,5 +55,6 @@ export const StartFields = ({ workflow, onTrigger, onConfig, options, onRenew })
   </Field>
   {workflow.trigger === 'SCHEDULE' && <Schedule config={workflow.triggerConfig} onChange={onConfig} timeZone={options.timeZone} />}
   {workflow.trigger === 'WEBHOOK' && <Webhook workflow={workflow} onRenew={onRenew} />}
-  {workflow.trigger !== 'SCHEDULE' && Object.entries(TRIGGERS[workflow.trigger]?.[3] || {}).map(([key, [label, min, max]]) => <Field key={key} label={label}><input type="number" min={min} max={max} value={workflow.triggerConfig[key] ?? ''} onChange={(e) => onConfig({ ...workflow.triggerConfig, [key]: e.target.value })} className={FIELD} /></Field>)}
+  {TRIGGER_SERVICES[workflow.trigger] && <p className="text-[11px] leading-relaxed text-neutral-400">It uses your own connection with {SERVICES[TRIGGER_SERVICES[workflow.trigger][0]].name} and looks every five minutes. <Link to="/integrations" className="font-semibold text-white underline underline-offset-4">Integrations</Link></p>}
+  {workflow.trigger !== 'SCHEDULE' && Object.entries(TRIGGERS[workflow.trigger]?.[3] || {}).map(([key, [label, min, max]]) => <Field key={key} label={label}><input {...(typeof min === 'number' ? { type: 'number', min, max } : { type: 'text', maxLength: 300, placeholder: max })} value={workflow.triggerConfig[key] ?? ''} onChange={(e) => onConfig({ ...workflow.triggerConfig, [key]: e.target.value })} className={FIELD} /></Field>)}
 </>;

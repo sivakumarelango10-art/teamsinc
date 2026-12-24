@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { joinTransaction, query, readAs, sanitizeDbErrorMessage, transaction, writeAs } from '../db.js';
 import { httpError } from '../utils/httpError.js';
 import { ACTIONS } from './copilotActionTools.js';
-import { toolError } from './copilotInput.js';
+import { isId, toolError } from './copilotInput.js';
 import { namedWords } from './copilotNames.js';
 
 const MAX_AT_ONCE = 5; // for one question, without asking
@@ -138,7 +138,7 @@ async function carryOut(client, id, plan, user, wasConfirmed = false) {
   if (!result?.id) throw toolError('Nothing was changed. It may have been removed, or this person may not change it.');
   const { rows: [row] } = await client.query(
     `UPDATE public.copilot_actions SET status = 'done', input = NULL, card = $2, target_type = $3, target_id = $4, was_confirmed = $5, finished_at = now() WHERE id = $1 RETURNING ${ROW}`,
-    [id, JSON.stringify({ ...card, link: result.link || card.link }), result.type, result.id, wasConfirmed]
+    [id, JSON.stringify({ ...card, ...(result.details && { details: [...(card.details || []), ...result.details] }), link: result.link || card.link }), result.type, isId(result.id) ? result.id : null, wasConfirmed]
   );
   return row;
 }

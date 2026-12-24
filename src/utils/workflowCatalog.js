@@ -73,8 +73,13 @@ export const TRIGGERS = {
   BUG_CREATED: ['Other', 'A bug is reported', 'BUG'], INCIDENT_CREATED: ['Other', 'An incident is reported', 'INCIDENT'], ARTICLE_PUBLISHED: ['Other', 'An article is published', 'ARTICLE'], LEAVE_SUBMITTED: ['Other', 'Somebody asks for leave', 'LEAVE'],
   TIMESHEET_SUBMITTED: ['Other', 'A timesheet is submitted', 'TIMESHEET'], GOAL_PROGRESS: ['Other', 'The progress of a goal changes', 'GOAL'],
   PROJECT_AT_RISK: ['Projects', 'A project is at risk', 'PROJECT'],
-  SCHEDULE: ['Time', 'At a fixed time', 'SCHEDULE', 'schedule'], WEBHOOK: ['Other services', 'Another service calls an address', 'HOOK']
+  SCHEDULE: ['Time', 'At a fixed time', 'SCHEDULE', 'schedule'], WEBHOOK: ['Other services', 'Another service calls an address', 'HOOK'],
+  GMAIL_RECEIVED: ['Other services', 'An email arrives in my Gmail', 'HOOK', { query: ['Only emails that fit this Gmail search', 'text', 'from:name@example.com subject:invoice'] }],
+  GITHUB_RUN_FAILED: ['Other services', 'A GitHub workflow run fails', 'HOOK', { repo: ['Repository', 'repo', 'owner/name'] }]
 };
+/** The connection a start needs, and what it hands on as {{data.…}}. */
+export const TRIGGER_SERVICES = { GMAIL_RECEIVED: ['gmail', 'read'], GITHUB_RUN_FAILED: ['github', 'read'] };
+export const TRIGGER_DATA = { GMAIL_RECEIVED: ['from', 'subject', 'text', 'link'], GITHUB_RUN_FAILED: ['name', 'title', 'branch', 'commit', 'link'] };
 export const entityOf = (trigger) => TRIGGERS[trigger]?.[2];
 export const EVERY = [['HOUR', 'Every few hours'], ['EVERYDAY', 'Every day'], ['DAY', 'Every working day'], ['WEEK', 'On chosen days of the week'], ['MONTH', 'Every month'], ['ONCE', 'Once']];
 
@@ -87,7 +92,8 @@ export const OPERATORS = {
 
 /**
  * What an action offers. `roles`: only these may use it, everybody else has it refused by the same rules on the pages.
- * `output`: later steps can use its result as {{s1.text}}. Fields: key: [label, type, options]. Types: line, words (texts with {{words}}), person, people, choice, number, time, link, group, department, project, goalResult, list.
+ * `output`: later steps can use its result as {{s1.text}}. Fields: key: [label, type, options]. Types: line, words (texts with {{words}}), person, people, choice, number, time, link, group, department, project, goalResult, list,
+ * emails (addresses, separated by commas), repo (owner/name), mcpTool. `integration`: 'email' is the sender of the workspace, [service, right] a connection of the owner.
  */
 const NEEDED = { isRequired: true };
 const LEADERS = ['FOUNDER', 'ADMIN'];
@@ -115,10 +121,18 @@ export const ACTIONS = {
   http_request: { roles: LEADERS, label: 'Call another service', output: true, fields: { link: ['Address', 'link', NEEDED], method: ['Method', 'choice', { ...NEEDED, choices: [['GET', 'Read (GET)'], ['POST', 'Send (POST)']], start: 'POST' }], text: ['Text to send', 'words'], path: ['Part of the answer to keep, for example data.id', 'line'] } }
 };
 
+Object.assign(ACTIONS, {
+  gmail_send: { label: 'Send an email from my Gmail', fields: { emails: ['To these addresses', 'emails', NEEDED], title: ['Subject', 'line', NEEDED], text: ['Text', 'words', NEEDED] }, integration: ['gmail', 'write'] },
+  gmail_draft: { label: 'Save a draft in my Gmail', fields: { emails: ['To these addresses', 'emails'], title: ['Subject', 'line', NEEDED], text: ['Text', 'words', NEEDED] }, integration: ['gmail', 'write'] },
+  calendar_event: { label: 'Create an event in my Google Calendar', output: true, fields: { title: ['Title', 'line', NEEDED], text: ['Description', 'words'], days: ['In days', 'number', { ...NEEDED, min: 0, max: 365, start: 1 }], time: ['Time', 'time', { ...NEEDED, start: '10:00' }], minutes: ['Length in minutes', 'number', { ...NEEDED, min: 5, max: 1440, start: 30 }], emails: ['Invite these addresses', 'emails'], withMeet: ['Google Meet link', 'choice', { ...NEEDED, choices: [['NO', 'No'], ['YES', 'Yes']], start: 'NO' }] }, integration: ['calendar', 'write'] },
+  github_issue: { label: 'Create an issue on GitHub', output: true, fields: { repo: ['Repository, as owner/name', 'repo', NEEDED], title: ['Title', 'line', NEEDED], text: ['Text', 'words'] }, integration: ['github', 'write'] },
+  mcp_tool: { label: 'Use a tool of an MCP server', output: true, fields: { toolId: ['Tool', 'mcpTool', NEEDED], input: ['Input as JSON', 'words', { ...NEEDED, start: '{}' }] } }
+});
+
 /** How the library of the studio sorts them. */
 export const ACTION_GROUPS = {
   Messages: ['notify', 'send_message', 'send_group_message', 'notify_manager', 'send_email'], Tasks: ['create_task', 'assign_task', 'set_task_status', 'create_checklist'], 'Projects and goals': ['create_project', 'update_project', 'add_project_member', 'create_milestone', 'update_goal'],
-  'Meetings and operations': ['create_meeting', 'create_request', 'create_incident', 'create_report'], 'Text and AI': ['ask_ai', 'make_text'], 'Other services': ['http_request']
+  'Meetings and operations': ['create_meeting', 'create_request', 'create_incident', 'create_report'], 'Text and AI': ['ask_ai', 'make_text'], 'Google, GitHub and MCP': ['gmail_send', 'gmail_draft', 'calendar_event', 'github_issue', 'mcp_tool'], 'Other services': ['http_request']
 };
 
 export const EMPTY_WORKFLOW = {
@@ -140,6 +154,10 @@ export const TEMPLATES = [
   template('my-overdue', 'My overdue tasks', 'Reminds you when one of your tasks is late.', 'TASK_OVERDUE', [['notify', { people: ['me'], title: 'Overdue: {{name}}', text: '"{{name}}" was due on {{deadline}}.' }]], { isPersonal: true, conditions: only(['person', 'is', 'me']) }),
   template('my-new-tasks', 'New task for me', 'Explains a new task in simple words when you get one.', 'TASK_ASSIGNED', [['ask_ai', { task: 'Explain this task in three short sentences and name a first step.', text: '{{name}}, priority {{priority}}, due {{deadline}}, project {{project}}', answers: [] }], ['notify', { people: ['me'], title: 'New task: {{name}}', text: '{{s1.text}}' }]], { isPersonal: true, conditions: only(['person', 'is', 'me']) }),
   template('my-week', 'My week', 'Sends you the figures of your tasks every Friday.', 'SCHEDULE', [['create_report', { title: 'My week until {{date}}', departmentId: '', projectId: '', days: 7, people: ['me'] }]], { isPersonal: true, triggerConfig: { every: 'WEEK', weekdays: [5], time: '16:00' } }),
+  template('gmail-to-task', 'Email to task', 'Creates a task for every email that fits a search in your Gmail.', 'GMAIL_RECEIVED', [['create_task', { title: '{{data.subject}}', text: 'From {{data.from}}: {{data.text}}', person: 'me', days: 2, priority: 'MEDIUM' }]], { triggerConfig: { query: 'label:todo' } }),
+  template('gmail-summary', 'Email in short', 'Lets the AI sum up emails that fit a search, and tells you.', 'GMAIL_RECEIVED', [['ask_ai', { task: 'Sum up this email in two short sentences and say whether an answer is needed.', text: '{{data.subject}}: {{data.text}}', answers: [] }], ['notify', { people: ['me'], title: 'Email: {{data.subject}}', text: '{{s1.text}}' }]], { isPersonal: true, triggerConfig: { query: 'is:important' } }),
+  template('github-failure', 'Failed workflow run', 'Tells you when a workflow run on GitHub fails.', 'GITHUB_RUN_FAILED', [['notify', { people: ['me'], title: '{{data.name}} failed', text: '{{data.title}} on {{data.branch}}. {{data.link}}' }]], { isPersonal: true, triggerConfig: { repo: '' } }),
+  template('follow-up-event', 'Time for the follow-up', 'Puts half an hour into your Google Calendar on the day after a meeting.', 'MEETING_ENDED', [['calendar_event', { title: 'Follow-up: {{name}}', text: 'Open action items: {{openActions}}. {{link}}', days: 1, time: '09:30', minutes: 30, emails: '', withMeet: 'NO' }]], { isPersonal: true }),
   template('my-requests', 'Decision about my request', 'Tells a group as soon as your request is approved.', 'REQUEST_APPROVED', [['send_group_message', { groupId: '', text: 'My request {{reference}} "{{name}}" is approved.' }]], { isPersonal: true, conditions: only(['person', 'is', 'me']) }),
   template('critical-bug', 'Critical bug with approval', 'Asks a leader first, then creates the task. If nobody approves, the reporter is told.', 'BUG_CREATED', [['create_task', { title: 'Fix: {{name}}', text: 'Reported by {{person}}. {{link}}', person: '', days: 1, priority: 'URGENT' }]], { conditions: only(['severity', 'is', 'CRITICAL']), needsApproval: true, otherwise: [{ type: 'notify', config: { people: ['ref:person'], title: 'Thank you for the report', text: '"{{name}}" is on the list.' } }] })
 ];

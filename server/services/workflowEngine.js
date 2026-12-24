@@ -5,7 +5,7 @@
  */
 import { getProjectHealth, summarizeTasks } from '../../src/utils/projectMetrics.js';
 import { startsBetween } from '../../src/utils/schedule.js';
-import { entityOf } from '../../src/utils/workflowCatalog.js';
+import { entityOf, TRIGGER_SERVICES } from '../../src/utils/workflowCatalog.js';
 import { asSteps, wayName, whatIsNext } from '../../src/utils/workflowGraph.js';
 import { APPROVERS, describeRule, describeStep, describeTrigger, describeWorkflow, evaluateConditions, idsIn } from '../../src/utils/workflowRules.js';
 import { query, sanitizeDbErrorMessage, transaction, writeAs } from '../db.js';
@@ -38,6 +38,8 @@ const TIMED = {
   MEETING_ENDED: { sql: "SELECT m.id, m.end_time AS moment, m.end_time::text AS version FROM public.meetings m WHERE m.status <> 'CANCELLED' AND $1::text IS NOT NULL" },
   REQUEST_OVERDUE: { sql: "SELECT r.id, r.due_at AS moment, r.due_at::text AS version FROM public.requests r JOIN public.request_categories c ON c.id = r.category_id WHERE r.status = 'PENDING' AND c.kind <> 'WORKFLOW' AND $1::text IS NOT NULL" }
 };
+/** What another service sent is not kept longer than needed. */
+const FROM_OUTSIDE = ['WEBHOOK', ...Object.keys(TRIGGER_SERVICES)];
 /** Older moments are left alone: after a long pause of the server nobody wants a flood of messages. */
 const LOOK_BACK = "interval '2 days'";
 
@@ -90,7 +92,7 @@ async function startRuns(client) {
         [workflow.id, event.id, JSON.stringify({ ...asSteps(workflow.live), version: workflow.version }), event.event, event.entity_id, JSON.stringify(event.data), [...event.chain, workflow.id]]);
       if (run) await addStep(client, run.id, { kind: 'TRIGGER', status: 'DONE', title: describeTrigger(workflow.live) });
     }
-    await client.query('UPDATE public.workflow_events SET processed_at = now(), data = CASE WHEN event = \'WEBHOOK\' THEN \'{}\' ELSE data END WHERE id = $1', [event.id]);
+    await client.query('UPDATE public.workflow_events SET processed_at = now(), data = CASE WHEN event = ANY($2) THEN \'{}\' ELSE data END WHERE id = $1', [event.id, FROM_OUTSIDE]);
   }
   return events.length;
 }
@@ -120,7 +122,7 @@ class LostRun extends Error {}
 /** What steps handed on and what other services sent is only kept while it is needed, or while somebody may repeat the run. */
 const finish = async (client, run, status, { title, detail = '', error = status === 'FAILED' ? detail : '' }) => {
   await changeRun(client, run, "status = $4, error = $5, finished_at = now(), locked_until = NULL", [status, error.slice(0, 1000)]);
-  if (status !== 'FAILED') await client.query("UPDATE public.workflow_runs SET data = CASE WHEN event = 'WEBHOOK' THEN '{}' ELSE data END, steps = (SELECT COALESCE(jsonb_object_agg(key, value - 'text'), '{}') FROM jsonb_each(steps)) WHERE id = $1", [run.id]);
+  if (status !== 'FAILED') await client.query("UPDATE public.workflow_runs SET data = CASE WHEN event = ANY($2) THEN '{}' ELSE data END, steps = (SELECT COALESCE(jsonb_object_agg(key, value - 'text'), '{}') FROM jsonb_each(steps)) WHERE id = $1", [run.id, FROM_OUTSIDE]);
   await addStep(client, run.id, { kind: 'END', status: { FAILED: 'FAILED', SUCCEEDED: 'DONE' }[status] || 'STOPPED', title, detail });
 };
 
@@ -130,7 +132,8 @@ async function namesFor(client, value) {
   if (!ids.length) return {};
   const { rows } = await client.query(
     `SELECT id, full_name AS name FROM public.profiles WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, name FROM public.departments WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, name FROM public.projects WHERE id = ANY($1::uuid[])
-     UNION ALL SELECT id, name FROM public.chat_groups WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, title FROM public.key_results WHERE id = ANY($1::uuid[])`, [ids]);
+     UNION ALL SELECT id, name FROM public.chat_groups WHERE id = ANY($1::uuid[]) UNION ALL SELECT id, title FROM public.key_results WHERE id = ANY($1::uuid[])
+     UNION ALL SELECT id, COALESCE(NULLIF(title, ''), name) FROM public.mcp_tools WHERE id = ANY($1::uuid[])`, [ids]);
   return Object.fromEntries(rows.map(({ id, name }) => [id, name]));
 }
 export const loadNames = (value) => namesFor({ query }, value);
@@ -320,7 +323,7 @@ async function failed({ run, workflow, definition, step, states }, err, title = 
     return null;
   });
 }
-async function pause(client, workflow, reason) {
+export async function pause(client, workflow, reason) {
   await client.query("UPDATE public.workflows SET status = 'PAUSED', paused_reason = $2, updated_at = now() WHERE id = $1 AND status = 'ACTIVE'", [workflow.id, reason.slice(0, 1000)]);
   await record(client, null, 'workflow.paused', 'workflow', workflow.id, { reason: reason.slice(0, 300) });
   const { rows: leaders } = await client.query("SELECT id FROM public.profiles WHERE is_active AND (id = $1 OR (role = 'FOUNDER' AND $2 <> 'PERSONAL'))", [workflow.owner_id, workflow.scope]);

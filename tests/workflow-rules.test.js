@@ -16,7 +16,7 @@ describe('Rules of an automation', () => {
     for (const trigger of Object.keys(TRIGGERS)) for (const list of [FIELDS, PEOPLE_OF, WORDS_OF]) assert.ok(list[entityOf(trigger)], trigger);
   });
   it('has templates that work, apart from what only the person can choose', () => {
-    for (const template of TEMPLATES) assert.deepEqual(checkWorkflow(template).problems, { 'bug-assignment': ['Action 1: "Who does it" is missing.'], 'critical-bug': ['Action 1: "Who does it" is missing.'], 'my-requests': ['Action 1: "Group" is missing.'] }[template.key] || [], template.key);
+    for (const template of TEMPLATES) assert.deepEqual(checkWorkflow(template).problems, { 'bug-assignment': ['Action 1: "Who does it" is missing.'], 'critical-bug': ['Action 1: "Who does it" is missing.'], 'my-requests': ['Action 1: "Group" is missing.'], 'github-failure': ['"Repository" is missing. Write it as owner/name.'] }[template.key] || [], template.key);
   });
   it('refuses what does not fit the start', () => {
     assert.deepEqual(problems({}), []);

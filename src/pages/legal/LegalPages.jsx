@@ -68,6 +68,7 @@ const Privacy = () => (
         ['Knowledge, goals and incidents', 'articles and their versions, comments, which articles you opened, goals, check-ins and reports of incidents.'],
         ['Recognition and surveys', 'thanks, suggestions and answers. Anonymous suggestions and answers are stored without your name and without a time. We only keep that you took part in a survey, so that nobody answers twice.'],
         ['Automations', 'rules, what started them and what they did.'],
+        ['Connected services', 'when you connect Gmail, Google Calendar, Google Drive or GitHub: the account, the rights you gave, the encrypted access, and when it was used for what. The content of emails, events and files is shown to you and not stored, unless you import or save it yourself. Your personal connection is never open to anybody else.'],
         ['Messages', 'chats, voice messages and files, which the members of that chat can open.'],
         ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Only the Founder can open the photo after you have marked your attendance. No software compares faces.'],
         ['Notifications', 'the address your browser gives us for push messages, with the name of the browser, if you turn them on.'],
@@ -84,6 +85,8 @@ const Privacy = () => (
         ['Vercel', 'runs the website and its server, and counts page visits if you allow it. Server logs contain technical data such as IP addresses.'],
         ['Google', 'confirms who you are when you sign in, delivers the fonts of the page and helps calls to connect. It receives your IP address for this.'],
         ['Google Gemini, Groq and OpenRouter', 'answer AI requests. They receive your question and the workspace data needed for the answer, or your resume when you ask to read it.'],
+        ['Google and GitHub, when you connect them', 'receive what you or your automations do there, for example an email you send. TeamSinc uses what it reads there only for what you asked for, never for advertising or to train AI models. If you ask the Copilot about it, the AI provider receives the part needed for the answer.'],
+        ['MCP servers', 'services that the Founder or an Admin added. They receive what somebody enters when a tool is used.'],
         ['The maker of your browser', 'delivers push messages.'],
         ['Resend', 'delivers e-mails that automations send, only if this workspace has set up e-mail. It receives the address and the text.'],
         ['People in a call', 'calls run directly between devices where possible, so the others can see your IP address.']

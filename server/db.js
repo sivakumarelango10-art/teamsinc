@@ -105,6 +105,9 @@ const joined = new AsyncLocalStorage();
  */
 export const joinTransaction = (client, run) => joined.run({ client, last: Promise.resolve() }, run);
 
+/** Leaves such a transaction for something that has to stay even when the rest is undone, such as the new key of another service. */
+export const apart = (run) => joined.run(undefined, run);
+
 /** One after the other, because rights and savepoints belong to the whole connection. */
 function inTurn(scope, run) {
   const result = scope.last.then(run);

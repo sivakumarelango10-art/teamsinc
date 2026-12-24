@@ -1,6 +1,6 @@
 import React from 'react';
 import { Plus, Trash2, X } from 'lucide-react';
-import { ACTIONS, WORDS_OF } from '../../utils/workflowCatalog';
+import { TRIGGER_DATA, ACTIONS, WORDS_OF } from '../../utils/workflowCatalog';
 import { canConnect, KINDS, stepsBefore, wayName, waysOf } from '../../utils/workflowGraph';
 import { APPROVERS, DELAY_UNITS, describeStep } from '../../utils/workflowRules';
 import { FIELD, Field } from '../common/FormDialog';
@@ -58,7 +58,7 @@ export const StepPanel = ({ workflow, step, entity, options, names, onChange, on
   if (!step) return <div className="space-y-4">{children}<Connections workflow={workflow} entity={entity} names={names} onConnect={onConnect} onDisconnect={onDisconnect} /></div>;
   const before = stepsBefore(workflow, step.id);
   const results = workflow.steps.filter(({ id, type }) => before.has(id) && ACTIONS[type]?.output).map(({ id, type }) => [`${id}.text`, `Result of ${id} (${ACTIONS[type].label})`]);
-  const words = [...WORDS_OF[entity].map((word) => [word]), ...results.map(([word]) => [word, `result of ${word.slice(0, -5)}`])];
+  const words = [...WORDS_OF[entity].map((word) => [word]), ...(TRIGGER_DATA[workflow.trigger] || []).map((word) => [`data.${word}`, word]), ...results.map(([word]) => [word, `result of ${word.slice(0, -5)}`])];
   const setConfig = (values) => onChange({ ...step, config: { ...step.config, ...values } });
   const actions = offeredSteps(entity, options).filter(({ key }) => ACTIONS[key]);
   return (

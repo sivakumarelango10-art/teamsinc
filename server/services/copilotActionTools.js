@@ -16,6 +16,7 @@ import { BUG_STATUS, day, findRow, input, isEmpty, isId, list, MANAGERS, oneOf, 
 import { deadlineOf, details, findDepartment, findPeople, findPerson, findProject, findTask, idsOf, inventedDay, say } from './copilotFinders.js';
 import { resolveIssue } from './issueService.js';
 import { MODULE_ACTIONS } from './copilotModuleActions.js';
+import { SERVICE_ACTIONS } from './copilotServices.js';
 import { atLocalTime, formatTime, getMeetingById, respondToInvitation, saveCancellation, saveMeetingChanges, saveNewMeeting, validateMeetingUrl } from './meetingService.js';
 
 /** Someone outside the department can get the task, but the person should notice. */
@@ -435,5 +436,6 @@ export const ACTIONS = [
     }
   },
 
-  ...MODULE_ACTIONS
+  ...MODULE_ACTIONS,
+  ...SERVICE_ACTIONS
 ];

@@ -1,5 +1,5 @@
 import {
-  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, LayoutDashboard, MessageSquare,
+  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, LayoutDashboard, MessageSquare, Plug,
   PlusCircle, Settings, Target, Timer, User, Users, Video, Workflow
 } from 'lucide-react';
 
@@ -15,6 +15,7 @@ const recognition = { to: '/recognition', label: 'Recognition and surveys', icon
 const knowledge = { to: '/knowledge', label: 'Knowledge base', icon: BookOpen };
 const requests = { to: '/requests', label: 'Requests', icon: ClipboardCheck };
 const automation = { to: '/automation', label: 'Automations', icon: Workflow };
+const integrations = { to: '/integrations', label: 'Integrations & MCP', icon: Plug };
 const incidents = { to: '/incidents', label: 'Incidents', icon: Activity };
 const you = [{ to: '/profile', label: 'My profile', icon: User }, { to: '/settings', label: 'Settings', icon: Settings }];
 
@@ -52,7 +53,7 @@ export function getNavigation(role) {
     ['Work', [home, ...work, projects, goals, time, capacity]],
     ['Communication', [chats, meetings]],
     ['People', [...people, leave, recognition]],
-    ['Knowledge and decisions', [knowledge, requests, automation]],
+    ['Knowledge and decisions', [knowledge, requests, automation, integrations]],
     ['Operations', [incidents, ...operations]],
     ['You', you]
   ];

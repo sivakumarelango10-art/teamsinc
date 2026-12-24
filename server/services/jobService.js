@@ -7,6 +7,7 @@ import { recordIssue } from './issueService.js';
 import { remindOfGoals } from './goalService.js';
 import { remindOfOldArticles } from './knowledgeService.js';
 import { notifyOverdueRequests } from './requestService.js';
+import { runServices } from './serviceJobs.js';
 import { runAutomations } from './workflowEngine.js';
 import { remindOfLongTimers } from './timeService.js';
 
@@ -42,6 +43,8 @@ export async function runJobs({ only } = {}) {
       await recordIssue({ kind: 'api_error', source: `background job ${name}`, message: sanitizeDbErrorMessage(err) });
     }
   }
+  // Calls to other services, each with a time limit and never inside a transaction.
+  if (only !== 'automations') result.services = await runServices();
   // Last, because it uses the time that is left. It has a transaction for each step.
   try {
     result.automations = await runAutomations();

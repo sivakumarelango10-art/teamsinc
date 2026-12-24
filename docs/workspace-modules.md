@@ -1,6 +1,6 @@
 # Workspace modules
 
-Ten modules share one base. The database decides who may read (row level security with the "Active accounts only" policy); browsers cannot write to these tables. The server decides who may write, in a transaction, and records it in `workspace_audit`.
+These modules share one base. The database decides who may read (row level security with the "Active accounts only" policy); browsers cannot write to these tables. The server decides who may write, in a transaction, and records it in `workspace_audit`.
 
 | Module | Page | API (`/api/v1`) | Service | Migration |
 | --- | --- | --- | --- | --- |
@@ -14,6 +14,7 @@ Ten modules share one base. The database decides who may read (row level securit
 | Incidents | `/incidents` | `/incidents` | `incidentService.js` | 043 |
 | Recognition, suggestions, surveys | `/recognition` | `/recognition` | `recognitionService.js`, `surveyService.js` | 044 |
 | Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045, 048 |
+| Integrations and MCP | `/integrations` | `/integrations` | `connectorService.js`, `mcpService.js`, see [integrations.md](integrations.md) | 049 |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 

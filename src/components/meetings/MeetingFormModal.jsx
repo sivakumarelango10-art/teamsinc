@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { integrationsApi } from '../../api/integrationsApi';
 import { meetingsApi } from '../../api/meetingsApi';
 import { usersApi } from '../../api/usersApi';
 import { showError } from '../../utils/notices';
 import { MEETING_TYPES } from '../../utils/meetings';
 import { toDayString } from '../../utils/projectMetrics';
 import MemberPicker from '../chat/MemberPicker';
+import { ActionButton } from '../workspace/ui';
 import { CheckField, Field, FIELD, FormDialog } from '../common/FormDialog';
 
 const MODES = [{ value: 'single', label: 'One meeting' }, { value: 'recurring', label: 'Repeating' }, { value: 'multiple', label: 'Several dates' }];
@@ -112,6 +114,13 @@ export const MeetingFormModal = ({ meeting = null, departments, onClose, onSaved
     onSaved();
   };
 
+  const makeLink = async () => {
+    const { startTime, endTime } = toTimes(sessions[0]);
+    if (!(endTime > startTime)) throw new Error('Choose the date and time first.');
+    const meetingLink = await integrationsApi.createMeetLink({ title: form.title.trim(), start: startTime.toISOString(), end: endTime.toISOString(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+    setForm((prev) => ({ ...prev, meetingLink }));
+  };
+
   const canSubmit = Boolean(form.title.trim())
     && (form.visibility !== 'DEPARTMENT_ONLY' || Boolean(form.departmentId))
     && (!isInviteOnly || form.participantIds.length > 0)
@@ -166,6 +175,7 @@ export const MeetingFormModal = ({ meeting = null, departments, onClose, onSaved
       )}
 
       <Field label="Meeting link" optional={isLinkOptional}><input type="url" required={!isLinkOptional} pattern="https://.+" title="A link that starts with https://" placeholder="https://" value={form.meetingLink} onChange={change('meetingLink')} className={FIELD} /></Field>
+      {mode !== 'multiple' && <ActionButton onAction={makeLink} done="The link is ready. It also has an event in your Google Calendar." failure="The Google Meet link could not be made.">Make a Google Meet link</ActionButton>}
       <Field label="Type">
         <select value={form.meetingType} onChange={change('meetingType')} className={FIELD}>
           {!MEETING_TYPES.some(({ value }) => value === form.meetingType) && <option value={form.meetingType}>{form.meetingType}</option>}

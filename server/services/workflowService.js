@@ -5,13 +5,15 @@
  */
 import crypto from 'node:crypto';
 import { nextStarts } from '../../src/utils/schedule.js';
-import { ACTIONS, entityOf, TEMPLATES } from '../../src/utils/workflowCatalog.js';
+import { ACTIONS, entityOf, TEMPLATES, TRIGGER_SERVICES } from '../../src/utils/workflowCatalog.js';
 import { whatIsNext } from '../../src/utils/workflowGraph.js';
-import { checkWorkflow, describeAction, describeStep, describeWorkflow, evaluateConditions, idsIn } from '../../src/utils/workflowRules.js';
+import { checkWorkflow, describeAction, describeStep, describeWorkflow, evaluateConditions, idsIn, wordsIn } from '../../src/utils/workflowRules.js';
 import { query, readAs, transaction } from '../db.js';
 import { readChoice, readId, readLimit, readNumber } from '../utils/fields.js';
 import { httpError } from '../utils/httpError.js';
+import { findConnection } from './connectorService.js';
 import { canSendMail } from './mailService.js';
+import { checkToolInput, listTools } from './mcpService.js';
 import { cancelRequestIn } from './requestService.js';
 import { fillWith } from './workflowActions.js';
 import { clockIn, loadNames } from './workflowEngine.js';
@@ -65,6 +67,17 @@ async function problemsOf(user, { scope }, workflow, problems) {
   const found = [...problems];
   const actions = workflow.steps.filter(({ kind }) => kind === 'ACTION');
   if (actions.some(({ type }) => ACTIONS[type]?.integration === 'email') && !canSendMail()) found.push('Email is not set up on the server, so this automation cannot send one.');
+  for (const [service, right] of new Map([TRIGGER_SERVICES[workflow.trigger], ...actions.map(({ type }) => ACTIONS[type]?.integration)].filter(Array.isArray).map((one) => [one.join(), one])).values()) {
+    try { await findConnection(user, service, right); } catch (err) { if (!err.statusCode) throw err; found.push(err.message); }
+  }
+  const usedTools = actions.filter(({ type, config }) => type === 'mcp_tool' && config.toolId);
+  const tools = usedTools.length ? await listTools(user) : [];
+  for (const { config } of usedTools) {
+    const tool = tools.find(({ id }) => id === config.toolId);
+    if (!tool) found.push('It uses a tool of an MCP server that is switched off, or that you may not use.');
+    else if (tool.needsConfirmation) found.push(`"${tool.title || tool.name}" needs a confirmation each time, so an automation cannot use it.`);
+    else if (!wordsIn(config.input).length) { try { checkToolInput(tool, JSON.parse(config.input || '{}')); } catch (err) { if (!err.statusCode) throw err; found.push(err.message); } }
+  }
   if (!isManager(user)) {
     for (const type of new Set(actions.map((action) => action.type))) if (ACTIONS[type]?.roles && !ACTIONS[type].roles.includes(user.role)) found.push(`"${ACTIONS[type].label}" is only for the Founder and Admins.`);
     if (scope === 'PERSONAL' && actions.some(({ type, config }) => ['notify', 'create_report'].includes(type) && config.people.some((one) => one !== 'me' && one !== user.id))) found.push('A personal automation sends notifications and reports only to you. Use a private message for somebody else.');
@@ -287,12 +300,13 @@ export async function getReport(user, id) {
 /** What the builder offers this person. Groups, projects and goals are the ones they can use. */
 export async function getOptions(user) {
   const leads = isManager(user);
+  const mcpTools = (await listTools(user)).filter(({ needsConfirmation }) => !needsConfirmation).map(({ id, name, title, server }) => ({ id, name: `${server}: ${title || name}` }));
   const { timezone } = await getWorkspaceSettings();
   return readAs(user, async (run) => {
     const departments = await run('SELECT id, name, manager_id = public.current_profile_id() AS "isMine" FROM public.departments ORDER BY name');
     const managed = departments.filter(({ isMine }) => leads || isMine).map(({ id }) => id);
     return {
-      canSendMail: canSendMail(), timeZone: timezone, role: user.role, hourlyLimit: leads ? 100 : LIMITS.hourly,
+      mcpTools, canSendMail: canSendMail(), timeZone: timezone, role: user.role, hourlyLimit: leads ? 100 : LIMITS.hourly,
       scopes: SCOPES.filter((scope) => scope === 'PERSONAL' || leads || (scope === 'DEPARTMENT' && managed.length)), managed,
       templates: TEMPLATES.filter(({ isPersonal }) => leads || isPersonal), departments: departments.map(({ id, name }) => ({ id, name })),
       people: await run('SELECT id, full_name AS name FROM public.profiles WHERE is_active ORDER BY full_name'), projects: await run("SELECT id, name FROM public.projects WHERE status <> 'CANCELLED' ORDER BY name"),

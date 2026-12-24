@@ -1,4 +1,5 @@
 /** Checks, explains and evaluates an automation. Pure functions: nothing here runs text as code. */
+import { isRepository, readAddresses } from './integrationCatalog.js';
 import { describeSchedule, isTimeZone } from './schedule.js';
 import { ACTIONS, COMMON_FIELDS, entityOf, EVERY, FIELDS, OPERATORS, PEOPLE_OF, TRIGGERS, WORDS_OF } from './workflowCatalog.js';
 import { asSteps, edgesOf, inOrder, KINDS, stepsBefore, wayName, waysOf, withPlaces } from './workflowGraph.js';
@@ -86,6 +87,11 @@ function checkTrigger(trigger, config, say) {
     return result;
   }
   return Object.fromEntries(Object.entries((trigger && TRIGGERS[trigger][3]) || {}).map(([key, [label, min, max]]) => {
+    if (min === 'text' || min === 'repo') {
+      const text = typeof config[key] === 'string' ? config[key].trim().slice(0, 300) : '';
+      if (min === 'repo' ? !isRepository(text) : !text) say(`"${label}" is missing${min === 'repo' ? '. Write it as owner/name' : ''}.`);
+      return [key, text];
+    }
     const value = wholeNumber(config[key], min, max);
     if (value === null) say(`${label}: a whole number from ${min} to ${max}.`);
     return [key, value];
@@ -183,12 +189,16 @@ function checkAction({ type, config }, known, say) {
     else if (kind === 'number') { result[key] = Number(value); if (!Number.isFinite(result[key]) || result[key] < min || result[key] > max) say(`"${label}": a number from ${min} to ${max}.`); }
     else if (kind === 'time') { if (/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) result[key] = value; else wrong(); }
     else if (kind === 'link') { if (typeof value === 'string' && value.length <= 500 && /^https:\/\/\S+$/i.test(value)) result[key] = value; else wrong(); }
+    else if (kind === 'emails') { const { list, wrong: bad } = readAddresses(value); result[key] = list.join(', '); if (bad) say(`"${bad.slice(0, 80)}" is not an email address.`); else if (!list.length || list.length > 20) say(`"${label}": 1 to 20 addresses.`); }
+    else if (kind === 'repo') { if (isRepository(String(value).trim())) result[key] = String(value).trim(); else say(`"${label}": write it as owner/name.`); }
     else if (kind === 'goalResult') { if (typeof value === 'string' && value.split(':').length === 2 && value.split(':').every(isId)) result[key] = value; else wrong(); }
     else if (isId(value)) result[key] = value;
     else wrong();
   }
+  if (type === 'mcp_tool' && result.input && !isJsonObject(result.input)) say('"Input as JSON" has to be an object such as {"name": "value"}.');
   return { type, config: result };
 }
+const isJsonObject = (text) => { try { const value = JSON.parse(text); return typeof value === 'object' && value !== null && !Array.isArray(value); } catch { return false; } };
 
 // ---------------------------------------------------------------------------
 // Running
@@ -235,6 +245,8 @@ export function describeConditions({ match, groups }, entity, names) {
 export function describeTrigger({ trigger, triggerConfig = {} }) {
   if (trigger === 'SCHEDULE') return describeSchedule(triggerConfig);
   if (trigger === 'PROJECT_DUE_SOON') return `A project is due in ${triggerConfig.days ?? 'some'} days`;
+  if (trigger === 'GMAIL_RECEIVED' && triggerConfig.query) return `An email arrives in my Gmail that fits "${triggerConfig.query}"`;
+  if (trigger === 'GITHUB_RUN_FAILED' && triggerConfig.repo) return `A workflow run of ${triggerConfig.repo} fails on GitHub`;
   return TRIGGERS[trigger]?.[1] || 'Nothing chosen';
 }
 export const describePerson = (value, entity, names = {}) => (value === 'me' ? 'me' : ROLES[value] || (String(value).startsWith('ref:') ? PEOPLE_OF[entity]?.[value.slice(4)] : names[value]) || 'somebody who is not here any more');
@@ -243,7 +255,7 @@ export function describeAction({ type, config }, entity, names = {}) {
   if (!action) return 'Nothing chosen';
   const people = [config.people, config.person].flat().filter(Boolean).map((one) => describePerson(one, entity, names));
   const status = ['set_task_status', 'update_project'].includes(type) && ACTIONS[type].fields.status[2].choices.find(([key]) => key === config.status)?.[1];
-  return [action.label, status && `to ${status}`, people.length && `${['create_task', 'create_checklist'].includes(type) ? 'for' : type === 'add_project_member' ? '' : 'to'} ${people.join(', ')}`.trim(), config.groupId && `to ${names[config.groupId] || 'a group'}`, config.title && `"${config.title}"`, type === 'http_request' && config.link && `at ${hostOf(config.link)}`].filter(Boolean).join(' ');
+  return [action.label, status && `to ${status}`, people.length && `${['create_task', 'create_checklist'].includes(type) ? 'for' : type === 'add_project_member' ? '' : 'to'} ${people.join(', ')}`.trim(), config.groupId && `to ${names[config.groupId] || 'a group'}`, config.emails && `${type === 'calendar_event' ? 'with' : 'to'} ${config.emails}`, config.repo && `in ${config.repo}`, config.toolId && `"${names[config.toolId] || 'a tool that is not there any more'}"`, config.title && `"${config.title}"`, type === 'http_request' && config.link && `at ${hostOf(config.link)}`].filter(Boolean).join(' ');
 }
 const hostOf = (link) => { try { return new URL(link).host; } catch { return 'an address'; } };
 export function describeStep(step, entity, names = {}) {

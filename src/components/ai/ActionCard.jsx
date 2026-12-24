@@ -52,7 +52,7 @@ const ActionCard = ({ action, onDecide }) => {
       )}
       {status === 'done' && card.link && (
         <div className="mt-3 flex justify-end">
-          {card.link.kind === 'task' ? <button type="button" onClick={openTask} disabled={isOpening} className={LINK}>Open task</button> : <Link to={card.link.to} className={LINK}>{card.link.label}</Link>}
+          {card.link.kind === 'task' ? <button type="button" onClick={openTask} disabled={isOpening} className={LINK}>Open task</button> : /^https:\/\//.test(card.link.to) ? <a href={card.link.to} target="_blank" rel="noopener noreferrer" className={LINK}>{card.link.label}</a> : <Link to={card.link.to} className={LINK}>{card.link.label}</Link>}
         </div>
       )}
       {task && <TaskDetailsModal task={task} onClose={() => setTask(null)} />}

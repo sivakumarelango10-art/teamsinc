@@ -6,7 +6,8 @@ import { FIELD, Field } from '../common/FormDialog';
 
 const capital = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const WORD_LABELS = { openTasks: 'open tasks', overdueTasks: 'overdue tasks', openActions: 'open action items' };
-const LISTS = { group: 'groups', department: 'departments', project: 'projects', goalResult: 'goalResults' };
+const LISTS = { group: 'groups', department: 'departments', project: 'projects', goalResult: 'goalResults', mcpTool: 'mcpTools' };
+const HINTS = { emails: 'name@example.com, name@example.com', repo: 'owner/name' };
 
 const RecordOptions = ({ list, value }) => <>
   {value && !list.some(({ id }) => id === value) && <option value={value}>Not there any more</option>}
@@ -64,6 +65,7 @@ export const ActionFields = ({ type, config, onChange, entity, words, options, n
     <Field key={key} {...shared}>
       {kind === 'list' ? <textarea {...input} rows={4} value={value.join('\n')} onChange={(e) => set(e.target.value.split('\n'))} />
         : kind === 'number' ? <input type="number" min={min} max={max} {...input} />
+          : HINTS[kind] ? <input type="text" placeholder={HINTS[kind]} {...input} />
           : kind === 'time' ? <input type="time" {...input} />
             : kind === 'link' ? <input type="url" placeholder="https://" {...input} />
               : <select {...input}><option value="">{isRequired ? 'Choose' : 'Not chosen'}</option>

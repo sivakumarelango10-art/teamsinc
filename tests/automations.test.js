@@ -2,7 +2,7 @@ import { describe, it, before, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTestDatabase } from './helpers/testDatabase.js';
 import { startTestApi } from './helpers/testApi.js';
-import { TRIGGERS } from '../src/utils/workflowCatalog.js';
+import { TRIGGER_SERVICES, TRIGGERS } from '../src/utils/workflowCatalog.js';
 import { addDays, todayIn } from '../server/utils/workdays.js';
 import { runAutomations } from '../server/services/workflowEngine.js';
 
@@ -263,7 +263,7 @@ describe('Automations', () => {
       LEAVE_SUBMITTED: change("INSERT INTO public.leaves (profile_id, category_id, starts_on, ends_on, days, basis) SELECT $1, id, $2, $2, 1, '{}' FROM public.leave_categories LIMIT 1", asha.id, addDays(today, 20)),
       TIMESHEET_SUBMITTED: change("INSERT INTO public.timesheets (profile_id, week_start, seconds) VALUES ($1, date_trunc('week', now())::date, 3600)", asha.id), GOAL_PROGRESS: change("INSERT INTO public.key_result_updates (key_result_id, goal_id, before_text, after_text, goal_progress) VALUES ($1, $2, '0', '5', 50)", result, goal)
     };
-    assert.deepEqual(Object.keys(TRIGGERS).filter((key) => !CAUSES[key]), ['SCHEDULE', 'WEBHOOK'], 'every start is tested');
+    assert.deepEqual(Object.keys(TRIGGERS).filter((key) => !CAUSES[key]), ['SCHEDULE', 'WEBHOOK', ...Object.keys(TRIGGER_SERVICES)], 'every start is tested, the last ones in integrations.test.js');
     await t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [newcomer.id]);
     for (const trigger of Object.keys(CAUSES)) {
       if (['MEETING_STARTED', 'MEETING_ENDED'].includes(trigger)) await t.query("UPDATE public.meetings SET status = 'SCHEDULED' WHERE id = $1", [meeting]);

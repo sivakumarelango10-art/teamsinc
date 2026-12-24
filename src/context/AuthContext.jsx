@@ -6,6 +6,7 @@ import { supabase } from '../api/supabase';
 import { invalidateUsersCache } from '../api/usersApi';
 import { showError } from '../utils/notices';
 import notificationService from '../utils/notificationService';
+import { signInErrorOf } from '../utils/signInAddress';
 
 const NOT_REGISTERED = 'This Google account is not registered in TeamSinc. Ask the Founder to add it.';
 const NOT_LOADED = 'Your profile could not be loaded. Check your connection and sign in again.';
@@ -15,7 +16,7 @@ export const AuthContext = createContext(null);
 
 // The database refuses accounts nobody registered; Google then sends people back with an error.
 const readRedirectError = () => {
-  const reason = new URLSearchParams(window.location.hash.slice(1) || window.location.search).get('error');
+  const reason = signInErrorOf(window.location);
   if (!reason) return '';
   return reason === 'access_denied' ? 'Google sign-in was cancelled.' : NOT_REGISTERED;
 };

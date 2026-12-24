@@ -116,8 +116,9 @@ The `.env.example` file is the canonical template.
 | `GEMINI_API_KEY` | Optional global Gemini fallback |
 | `GROQ_API_KEY` | Groq key. Answers when Gemini fails or has no key, and can search the web |
 | `RESEND_API_KEY`, `MAIL_FROM` | Optional. E-mail for automations: see [docs/operations.md](docs/operations.md#background-work) |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | Optional. Connections with Google and GitHub: see [docs/integrations.md](docs/integrations.md) |
 | `GITHUB_TOKEN` | Optional read-only token for the build status in the Copilot. Needed only if the repository is private |
-| `AI_KEYS_SECRET` | Encrypts personal AI keys, at least 32 characters. Keep it unchanged: see [docs/ai-keys.md](docs/ai-keys.md) |
+| `AI_KEYS_SECRET` | Encrypts personal AI keys and the access to connected services, at least 32 characters. Keep it unchanged: see [docs/ai-keys.md](docs/ai-keys.md) |
 
 **Security requirements**
 
@@ -155,6 +156,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 038 to 045, 048 | Requests, leave, time and capacity, knowledge base, goals, meeting notes and incidents, recognition and surveys, automations | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 046 | Push messages for the notifications of the bell | [docs/operations.md](docs/operations.md#background-work) |
 | 047 | Faster rules for reading tasks | [docs/operations.md](docs/operations.md#load) |
+| 049 | Connections with Gmail, Google Calendar and Meet, Google Drive, GitHub and MCP servers | [docs/integrations.md](docs/integrations.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 

@@ -29,6 +29,7 @@ The database wakes the server every five minutes and right after an event that a
 - `SELECT last_run_at, last_result FROM private.background_runner` shows the last run. If `last_run_at` is old, look at `cron.job_run_details` and `net._http_response`.
 - If the address of the app changes, change `url` in that table. To replace the secret, change `secret`; nothing else holds it.
 - An automation that fails for a passing reason is tried again as often as its settings say, then its owner is told. Founder and Admins see each step under Automations, Runs, and can repeat a run there.
+- Connections with Google and GitHub need their own values in Vercel, see [integrations.md](integrations.md).
 - E-mails need `RESEND_API_KEY` and `MAIL_FROM` in Vercel. Without them the page says that e-mail is not set up.
 
 Notifications of the bell also arrive as push messages. The trigger `notifications_push` (046) calls the Edge Function `send-push` with the same secret as the trigger for messages. After changing the function: `supabase functions deploy send-push --project-ref <ref>`.

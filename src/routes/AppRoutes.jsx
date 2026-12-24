@@ -27,6 +27,8 @@ const Reports = lazyWithRetry(() => import('../pages/founder/Reports'), 'Reports
 
 const AdminDashboard = lazyWithRetry(() => import('../pages/admin/AdminDashboard'), 'AdminDashboard');
 const Automation = lazyWithRetry(() => import('../pages/automation/Automation'), 'Automation');
+const Integrations = lazyWithRetry(() => import('../pages/integrations/Integrations'), 'Integrations');
+const SignInReturn = lazyWithRetry(() => import('../pages/integrations/SignInReturn'), 'SignInReturn');
 const TaskPage = lazyWithRetry(() => import('../pages/tasks/TaskPage'), 'TaskPage');
 const Tasks = lazyWithRetry(() => import('../pages/admin/Tasks'), 'Tasks');
 const DailyPlanning = lazyWithRetry(() => import('../pages/admin/DailyPlanning'), 'DailyPlanning');
@@ -68,6 +70,8 @@ const SHARED_PAGES = [
   ['/incidents', 'Incidents', Incidents],
   ['/recognition', 'Recognition and surveys', Recognition],
   ['/automation', 'Automations', Automation],
+  ['/integrations', 'Integrations & MCP', Integrations],
+  ['/integrations/callback', 'Integrations & MCP', SignInReturn],
   ['/tasks/:id', 'Task', TaskPage]
 ];
 

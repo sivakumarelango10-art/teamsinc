@@ -14,6 +14,7 @@ const AREAS = {
   requests: [/\b(requests?|approv\w*|reject\w*|req-?\d+|budget|equipment|purchase|access|transfer)\b/i, 'requests and approvals'],
   incidents: [/\b(incidents?|inc-?\d+|outages?|down|post-?mortems?|root cause|severity|p[0-3]|deploy\w*)\b/i, 'incidents of the app and services'],
   recognition: [/\b(kudos|recogni\w*|appreciat\w*|thanks?|praise|surveys?|celebrat\w*)\b/i, 'recognition and surveys'],
+  services: [/\b(e-?mails?|gmail|inbox|mailbox|google|calendars?|events?|drive|documents?|files?|github|repo(sitor(y|ies))?|commits?|issues?|workflow runs?|mcp|connectors?|connections?|integrations?)\b/i, 'Gmail, Google Calendar and Meet, Google Drive, GitHub and tools of MCP servers'],
   automation: [/\b(automat\w*|workflows?|whenever|every (day|week|month|monday|tuesday|wednesday|thursday|friday)|triggers?|runs?|each time)\b/i, 'automations: rules that work by themselves']
 };
 const NAMES = Object.keys(AREAS);

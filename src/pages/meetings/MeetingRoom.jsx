@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ArrowLeft, Pencil, Users, Video } from 'lucide-react';
+import { integrationsApi } from '../../api/integrationsApi';
 import { meetingRoomApi } from '../../api/meetingRoomApi';
 import { projectsApi } from '../../api/projectsApi';
 import { usersApi } from '../../api/usersApi';
@@ -11,7 +12,7 @@ import { LiveCountdown } from '../../components/meetings/LiveCountdown';
 import { MeetingItems } from '../../components/meetings/MeetingItems';
 import { ReviewButton } from '../../components/meetings/MeetingReview';
 import { SharedNotes } from '../../components/meetings/SharedNotes';
-import { Chip, FileList, FilePicker, Loaded, Page, Panel, Person, PRIMARY, QUIET, showDay, showTime } from '../../components/workspace/ui';
+import { ActionButton, Chip, FileList, FilePicker, Loaded, Page, Panel, Person, PRIMARY, QUIET, showDay, showTime } from '../../components/workspace/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { useLoaded } from '../../hooks/useLoaded';
 import { formatMeetingTime } from '../../utils/meetings';
@@ -61,6 +62,7 @@ const MeetingRoom = () => {
       actions={<>
         <Link to="/meetings" className={QUIET}><ArrowLeft className="h-3.5 w-3.5" /> Meetings</Link>
         {room?.canOrganise && <button type="button" className={QUIET} onClick={() => setDialog('frame')}><Pencil className="h-3.5 w-3.5" /> Prepare</button>}
+        {room && !room.meeting.meetingLink && ['FOUNDER', 'ADMIN'].includes(profile.role) && room.meeting.status === 'SCHEDULED' && new Date(room.meeting.endTime) > new Date() && <ActionButton onAction={async () => { await integrationsApi.addMeetLink(id); await reload(); }} done="The meeting has a Google Meet link now." failure="The Google Meet link could not be made."><Video className="h-3.5 w-3.5" /> Add a Google Meet link</ActionButton>}
         {room?.meeting.meetingLink && room.meeting.status !== 'CANCELLED' && new Date(room.meeting.endTime) > new Date() && <a href={room.meeting.meetingLink} target="_blank" rel="noopener noreferrer" className={PRIMARY}><Video className="h-4 w-4" /> Join</a>}
       </>}>
       <Loaded {...state} isEmpty={!room} empty={null}>

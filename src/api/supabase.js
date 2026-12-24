@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { isSignInAnswer } from '../utils/signInAddress.js';
 
 const supabaseUrl =
   (typeof import.meta !== 'undefined' ? import.meta.env?.VITE_SUPABASE_URL : undefined) ??
@@ -30,5 +31,5 @@ export const onPageClose = (handler) => {
 };
 
 export const supabase = isConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey)
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: isSignInAnswer } })
   : null;

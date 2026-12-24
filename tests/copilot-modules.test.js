@@ -298,3 +298,107 @@ describe('Automations with the Copilot', () => {
     assert.equal(await count('workflows', 'name = $1', [`Overdue backend ${round}`]), 0);
   });
 });
+
+describe('The organization with the Copilot', () => {
+  const link = (card) => card.card.link.to;
+
+  it('offers the overview only to the leadership, and refuses it when the model asks anyway', async () => {
+    assert.deepEqual(['Give me the organizational briefing for today.', 'Which Backend skills are missing in the current project team?', 'Suggest a learning path for a developer who wants to learn Spring Boot.'].map((text) => areasIn(turnsOf(text)).filter((area) => ['overview', 'learning'].includes(area))), [['overview'], ['learning'], ['learning']]);
+    const { told: [facts] } = await ask(founder, 'Give me the organizational briefing for today.', [['get_organization_briefing', {}]]);
+    assert.ok(facts.readAt && facts.facts.length > 4 && facts.facts.every(({ fact, link: to }) => fact && to.startsWith('/')));
+    const { told: [refusal] } = await ask(member, 'Give me the organizational briefing for today.', [['get_organization_briefing', {}]]);
+    assert.match(refusal.error, /not allowed for this role/);
+  });
+
+  it('shows clients to the people who look after them, and sets a follow-up', async () => {
+    const id = (await one("INSERT INTO public.clients (name, owner_id, created_by, notes) VALUES ($1, $2, $3, 'Likes short mails') RETURNING id", [`Acme${round}`, member.id, admin.id])).id;
+    await query("INSERT INTO public.client_contacts (client_id, full_name, email, phone) VALUES ($1, 'Carl Contact', 'carl@acme.example', '+49 30 1234')", [id]);
+    const { told: [{ items }, client] } = await ask(member, `Summarize the client Acme${round}`, [['find_clients', { name: 'acme' }], ['get_client', { clientId: id }]]);
+    assert.ok(items.some(({ clientId }) => clientId === id));
+    assert.deepEqual([client.name, client.contacts], [`Acme${round}`, [{ name: 'Carl Contact', position: '' }]]);
+    assert.doesNotMatch(JSON.stringify(client), /carl@acme|1234/); // the model does not need them
+    const { told: [{ items: none }, hidden] } = await ask(other, `Summarize the client Acme${round}`, [['find_clients', {}], ['get_client', { clientId: id }]]);
+    assert.ok(!none.length && /does not exist/.test(hidden.error));
+    const day = addDays(today, 7);
+    await done(member, `Follow up with the client Acme${round} next week about the offer`, ['add_client_note', { clientId: id, text: 'Ask about the offer', followUpOn: day }]);
+    const note = await one('SELECT follow_up_on::text AS day, follow_up_by AS who, author_id AS author FROM public.client_notes WHERE client_id = $1', [id]);
+    assert.deepEqual(note, { day, who: member.id, author: member.id });
+    const card = await waiting(member, `Follow up with the client Acme${round} about the price`, ['add_client_note', { clientId: id, text: 'Ask about the price', followUpOn: day }]);
+    assert.match(card.confirm || card.warning || JSON.stringify(card), /You did not say a day/);
+    await refused(other, `Write a note about the client Acme${round}`, ['add_client_note', { clientId: id, text: 'x' }], /does not exist/);
+    await refused(member, 'Follow up with the client yesterday', ['add_client_note', { clientId: id, text: 'x', followUpOn: addDays(today, -1) }], /in the past/);
+    assert.equal(await count('client_notes', 'client_id = $1', [id]), 1);
+  });
+
+  it('names what a team is missing from recorded skills, and keeps certificates private', async () => {
+    const skill = (await one("INSERT INTO public.skills (name, kind, created_by) VALUES ($1, 'TECHNICAL', $2) RETURNING id", [`Spring Boot ${round}`, admin.id])).id;
+    await query('INSERT INTO public.skill_needs (skill_id, department_id, level, people) VALUES ($1, $2, 2, 2)', [skill, department]);
+    await query('INSERT INTO public.person_skills (skill_id, profile_id, self_level) VALUES ($1, $2, 3), ($1, $3, 4)', [skill, member.id, other.id]);
+    await query("INSERT INTO public.certificates (profile_id, title) VALUES ($1, 'Certified in private')", [member.id]);
+    const { told: [team, people] } = await ask(member, 'Which Backend skills are missing in the team?', [['get_skill_gaps', { team: `Backend${round}` }], ['find_people_by_skill', { skill: `Spring Boot ${round}` }]]);
+    const [need] = team.needs;
+    assert.deepEqual([need.skill, need.needed, need.missing, need.have.map(({ name }) => name), need.outsideTheTeam.map(({ name }) => name)], [`Spring Boot ${round}`, 2, 1, [member.full_name], [other.full_name]]);
+    assert.equal(people.skills[0].people.length, 2);
+    const certificates = async (user) => (await ask(user, `Which certificates does ${member.full_name} have?`, [['get_skills_of_person', { person: member.full_name }]])).told[0].certificates;
+    assert.match(await certificates(other), /Only the person/);
+    for (const user of [manager, member, founder]) assert.deepEqual((await certificates(user)).map(({ title }) => title), ['Certified in private']);
+    assert.match((await ask(other, 'Which skills are missing?', [['get_skill_gaps', { team: `Backend${round}` }]])).told[0].error, /There is no|Choose from/);
+  });
+
+  it('saves a learning path only for the person, and never twice', async () => {
+    const questionId = crypto.randomUUID();
+    const path = ['draft_learning_path', { title: `Spring Boot ${round}`, goal: 'Build a small service alone', steps: [{ kind: 'COURSE', title: 'Basics of Java', hours: 10 }, { kind: 'PRACTICE', title: 'Write a small service', hours: 8 }] }];
+    const text = 'Suggest a learning path for a developer who wants to learn Spring Boot.';
+    const { actions: [card] } = await ask(member, text, [path], { questionId });
+    assert.equal(card.status, 'done');
+    await ask(member, text, [path], { questionId });
+    const { rows } = await query('SELECT id, is_shared, owner_id, (SELECT count(*)::int FROM public.learning_steps s WHERE s.path_id = p.id) AS steps FROM public.learning_paths p WHERE title = $1', [`Spring Boot ${round}`]);
+    assert.deepEqual(rows.map(({ id, ...rest }) => rest), [{ is_shared: false, owner_id: member.id, steps: 2 }]);
+    assert.equal(link(card), `/skills?tab=learning&path=${rows[0].id}`);
+    assert.deepEqual((await ask(other, text, [['get_learning', { about: `Spring Boot ${round}` }]])).told[0].items, []);
+    await refused(member, text, ['draft_learning_path', { title: 'Empty', goal: 'x', steps: [] }], /1 to 20 steps/);
+    await refused(member, text, ['draft_learning_path', { title: 'Wrong', goal: 'x', steps: [{ kind: 'VIDEO', title: 'x y' }] }], /kind of step/);
+  });
+
+  it('writes an expense down as a draft and adds up only what the person may see', async () => {
+    const category = await one("SELECT name FROM public.expense_categories WHERE is_active ORDER BY name LIMIT 1");
+    const draft = { title: `Train ${round}`, amount: 450, currency: 'inr', day: today, category: category.name };
+    const card = await done(member, 'Draft an expense: I paid 450 INR for the train today', ['draft_expense', draft]);
+    const saved = await one('SELECT id, status, amount::float8 AS amount, currency, profile_id AS who FROM public.expenses WHERE title = $1', [draft.title]);
+    assert.deepEqual(saved, { id: saved.id, status: 'DRAFT', amount: 450, currency: 'INR', who: member.id });
+    assert.equal(link(card), `/expenses?expense=${saved.id}`);
+    assert.equal(await count('requests', 'subject_id = $1', [saved.id]), 0);
+    await waiting(member, 'Draft an expense: I paid 450 INR for the train', ['draft_expense', { ...draft, title: `Bus ${round}` }]);
+    await refused(member, 'Draft an expense for the train today', ['draft_expense', { ...draft, amount: undefined }], /amount/);
+    await query("INSERT INTO public.expenses (profile_id, category_id, title, amount, currency, spent_on, status, submitted_at, decided_at) SELECT x, (SELECT id FROM public.expense_categories LIMIT 1), 'Accepted', 70, 'INR', $2, 'REIMBURSEMENT_PENDING', now(), now() FROM unnest($1::uuid[]) x", [[member.id, other.id], today]);
+    const { told: [mine, sum] } = await ask(member, 'What is the status of my expenses?', [['find_expenses', {}], ['get_expense_summary', { from: today }]]);
+    assert.deepEqual([mine.items.map(({ title }) => title).sort(), sum.sums.filter(({ group }) => group === 'status').map(({ amount }) => amount)], [['Accepted', draft.title], [70]]);
+    const { told: [everybody, payable] } = await ask(member, 'Expenses of the whole workspace', [['get_expense_summary', { from: today, of: 'all' }], ['find_expenses', { whose: 'payable' }]]);
+    assert.match(everybody.error, /Only the Founder and Admins/);
+    assert.match(payable.error, /Only the Founder and Admins/);
+    assert.doesNotMatch(JSON.stringify((await ask(founder, 'Show the expenses of the team', [['find_expenses', { whose: 'team' }]])).told), new RegExp(draft.title)); // a draft is private
+  });
+
+  it('shows who joins to the right people, and prepares a checklist only after a confirmation', async () => {
+    const id = (await one("INSERT INTO public.journeys (kind, status, full_name, email, role, day, profile_id, department_id, requested_by) VALUES ('ONBOARDING', 'ACTIVE', $1, 'joins@example.com', 'MEMBER', $2, $3, $4, $5) RETURNING id", [member.full_name, today, member.id, department, admin.id])).id;
+    await query("INSERT INTO public.journey_items (journey_id, position, kind, title, doer, due_on) VALUES ($1, 0, 'STEP', 'Read the handbook', 'PERSON', $2)", [id, today]);
+    for (const user of [admin, manager, member]) {
+      const { told: [{ items }, journey] } = await ask(user, 'How far is the onboarding?', [['find_journeys', { person: member.full_name }], ['get_journey', { journeyId: id }]]);
+      assert.deepEqual([items.map(({ steps, stepsDone }) => [stepsDone, steps]), journey.steps.map(({ title }) => title)], [[[0, 1]], ['Read the handbook']]);
+    }
+    const { told: [{ items: none }, hidden] } = await ask(other, 'How far is the onboarding?', [['find_journeys', {}], ['get_journey', { journeyId: id }]]);
+    assert.ok(!none.length && hidden.error);
+
+    const steps = ['add_checklist_steps', { kind: 'OFFBOARDING', department: `Backend${round}`, steps: [{ title: 'Hand over the servers', doer: 'PERSON', days: 5 }] }];
+    const card = await waiting(admin, `Prepare the offboarding tasks of Backend${round}: hand over the servers`, steps);
+    const template = () => one("SELECT items FROM public.journey_templates WHERE kind = 'OFFBOARDING' AND department_id = $1", [department]);
+    assert.equal(await template(), undefined);
+    assert.equal((await confirm(admin, card.id)).body.action.status, 'done');
+    const general = await one("SELECT items FROM public.journey_templates WHERE kind = 'OFFBOARDING' AND department_id IS NULL");
+    const { items } = await template();
+    assert.deepEqual([items.length, items.at(-1).title, items.at(-1).days], [general.items.length + 1, 'Hand over the servers', 5]);
+    await refused(admin, 'Add it to the offboarding again', steps, /on the list already/);
+    const { told: [notAllowed] } = await ask(member, `Prepare the offboarding tasks of Backend${round}`, [steps]);
+    assert.match(notAllowed.error, /not allowed for this role/);
+  });
+});

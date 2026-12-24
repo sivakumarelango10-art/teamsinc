@@ -30,6 +30,11 @@ describe('Search over the whole workspace', () => {
     await query("INSERT INTO public.requests (category_id, requester_id, title, due_at) VALUES ($1, $2, 'Buy a zebra', now()), ($1, $3, 'My own zebra', now())", [category, member.id, other.id]);
     await query("INSERT INTO public.incidents (title, type, severity, reporter_id) VALUES ('Zebra escaped', 'SECURITY', 'P1', $1), ('Zebra page is slow', 'PERFORMANCE', 'P3', $1)", [admin.id]);
     await query("INSERT INTO public.goals (level, title, owner_id, created_by, starts_on, target_on, visibility) VALUES ('INDIVIDUAL', 'Ride a zebra', $1, $1, '2026-01-01', '2026-12-31', 'PRIVATE')", [member.id]);
+    await query("INSERT INTO public.clients (name, owner_id, created_by) VALUES ('Zebra Foods', $1, $1), ('Secret zebra client', $2, $2)", [member.id, admin.id]);
+    await query("INSERT INTO public.journeys (kind, status, full_name, email, role, day, profile_id, requested_by) VALUES ('ONBOARDING', 'ACTIVE', 'Zebra Mia', 'mia@example.com', 'MEMBER', '2026-01-05', $1, $2)", [member.id, admin.id]);
+    await query("INSERT INTO public.skills (name, kind, created_by) VALUES ('Zebra care', 'TECHNICAL', $1)", [admin.id]);
+    await query("INSERT INTO public.learning_paths (title, owner_id, is_shared) VALUES ('Become a zebra expert', $1, true), ('Private zebra notes', $2, false)", [admin.id, other.id]);
+    await query("INSERT INTO public.expenses (profile_id, category_id, title, amount, currency, spent_on) SELECT x, (SELECT id FROM public.expense_categories LIMIT 1), 'Zebra food', 12, 'INR', '2026-01-05' FROM unnest($1::uuid[]) x", [[member.id, admin.id]]);
     await query("INSERT INTO public.time_entries (profile_id, description, work_date, seconds) VALUES ($1, 'Fed the zebra', '2026-01-05', 5400)", [member.id]);
   });
   after(() => api.close());
@@ -44,7 +49,10 @@ describe('Search over the whole workspace', () => {
 
   it('shows nobody what they may not open', async () => {
     const found = await search(other, 'zebra');
-    assert.deepEqual([titles(found.tasks), titles(found.requests), titles(found.articles), found.goals, found.time], [['Secret zebra plan'], ['My own zebra'], ['Zebra care'], undefined, undefined]);
+    assert.deepEqual([titles(found.tasks), titles(found.requests), titles(found.articles), found.goals, found.time, found.clients, found.journeys, found.expenses], [['Secret zebra plan'], ['My own zebra'], ['Zebra care'], undefined, undefined, undefined, undefined, undefined]);
+    assert.deepEqual([titles(found.learning).sort(), found.skills.items[0].detail], [['Become a zebra expert', 'Private zebra notes'], '0 people']);
+    const mine = await search(member, 'zebra');
+    assert.deepEqual([titles(mine.clients), titles(mine.learning), mine.expenses.items.length], [['Zebra Foods'], ['Become a zebra expert'], 1]);
     assert.deepEqual(titles(found.incidents), ['Zebra page is slow']); // a security incident is not for everybody
     assert.equal(titles((await search(founder, 'zebra')).articles).length, 2);
     await t.as(founder, 'UPDATE public.profiles SET is_active = false WHERE id = $1', [other.id]);

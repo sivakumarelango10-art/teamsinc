@@ -16,6 +16,7 @@ import { BUG_STATUS, day, findRow, input, isEmpty, isId, list, MANAGERS, oneOf, 
 import { deadlineOf, details, findDepartment, findPeople, findPerson, findProject, findTask, idsOf, inventedDay, say } from './copilotFinders.js';
 import { resolveIssue } from './issueService.js';
 import { MODULE_ACTIONS } from './copilotModuleActions.js';
+import { ORGANIZATION_ACTIONS } from './copilotOrganization.js';
 import { SERVICE_ACTIONS } from './copilotServices.js';
 import { atLocalTime, formatTime, getMeetingById, respondToInvitation, saveCancellation, saveMeetingChanges, saveNewMeeting, validateMeetingUrl } from './meetingService.js';
 
@@ -437,5 +438,6 @@ export const ACTIONS = [
   },
 
   ...MODULE_ACTIONS,
+  ...ORGANIZATION_ACTIONS,
   ...SERVICE_ACTIONS
 ];

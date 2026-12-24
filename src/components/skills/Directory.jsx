@@ -11,8 +11,8 @@ import { Level, SkillDialog } from './SkillParts';
 const ICON = 'rounded-lg p-1.5 text-neutral-400 transition hover:bg-neutral-900 hover:text-white';
 
 /** Every skill of the workspace and who has it. */
-export const Directory = ({ directory, reload, onOpenPerson }) => {
-  const [words, setWords] = useState('');
+export const Directory = ({ directory, skillId, reload, onOpenPerson }) => {
+  const [words, setWords] = useState(() => directory.skills.find(({ id }) => id === skillId)?.name || '');
   const [kind, setKind] = useState('');
   const [dialog, setDialog] = useState(null);
   const wanted = words.trim().toLowerCase();

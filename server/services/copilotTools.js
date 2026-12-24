@@ -3,6 +3,7 @@ import { actionsFor, performAction } from './copilotEngine.js';
 import { openAreaTool } from './copilotAreas.js';
 import { BUG_STATUS, day, findRow, flag, input, isEmpty, MANAGERS, oneOf, PRIORITY, PROJECT_STATUS, SEVERITY, TASK_STATUS, text } from './copilotInput.js';
 import { MODULE_TOOLS } from './copilotModuleTools.js';
+import { ORGANIZATION_TOOLS } from './copilotOrganization.js';
 import { SERVICE_TOOLS } from './copilotServices.js';
 import { DIAGNOSTIC_TOOLS } from './diagnosticTools.js';
 import { SEARCH_KINDS, searchWorkspace } from './searchService.js';
@@ -234,7 +235,7 @@ const READ_TOOLS = [
   }
 ];
 
-const TOOLS = [...READ_TOOLS, ...MODULE_TOOLS, ...SERVICE_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
+const TOOLS = [...READ_TOOLS, ...MODULE_TOOLS, ...ORGANIZATION_TOOLS, ...SERVICE_TOOLS, ...DIAGNOSTIC_TOOLS.map((tool) => ({ ...tool, roles: MANAGERS }))];
 
 export const toolsFor = (role) => [...TOOLS.filter(({ roles }) => !roles || roles.includes(role)), ...actionsFor(role).map((action) => ({ ...action, isAction: true }))];
 

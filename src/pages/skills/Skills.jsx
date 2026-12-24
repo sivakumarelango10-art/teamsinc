@@ -36,7 +36,7 @@ const Skills = () => {
           <Loaded {...profile} isEmpty={!shown} empty={null}>{shown && <SkillProfile profile={shown} skills={skills} reload={reload} />}</Loaded>
         </div>
       )}
-      {tab === 'directory' && !personId && <Loaded {...directory} isEmpty={!directory.data} empty={null}>{directory.data && <Directory directory={directory.data} reload={directory.reload} onOpenPerson={(person) => go({ person })} />}</Loaded>}
+      {tab === 'directory' && !personId && <Loaded {...directory} isEmpty={!directory.data} empty={null}>{directory.data && <Directory key={params.get('skill')} skillId={params.get('skill')} directory={directory.data} reload={directory.reload} onOpenPerson={(person) => go({ person })} />}</Loaded>}
       {tab === 'teams' && <TeamSkills value={params.get('team')} onChange={(team) => go({ tab: 'teams', team })} skills={skills} reloadSkills={directory.reload} onOpenPath={(path) => go({ tab: 'learning', path })} />}
       {tab === 'learning' && <Learning pathId={params.get('path')} skills={skills} canShare={directory.data?.canManage || Boolean(teams.data?.some(({ type, canChange }) => type === 'department' && canChange))} onOpen={(path) => go({ tab: 'learning', path })} onRate={() => go({})} />}
     </Page>

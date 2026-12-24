@@ -15,6 +15,11 @@ const AREAS = {
   incidents: [/\b(incidents?|inc-?\d+|outages?|down|post-?mortems?|root cause|severity|p[0-3]|deploy\w*)\b/i, 'incidents of the app and services'],
   recognition: [/\b(kudos|recogni\w*|appreciat\w*|thanks?|praise|surveys?|celebrat\w*)\b/i, 'recognition and surveys'],
   services: [/\b(e-?mails?|gmail|inbox|mailbox|google|calendars?|events?|drive|documents?|files?|github|repo(sitor(y|ies))?|commits?|issues?|workflow runs?|mcp|connectors?|connections?|integrations?)\b/i, 'Gmail, Google Calendar and Meet, Google Drive, GitHub and tools of MCP servers'],
+  lifecycle: [/\b(on-?boarding|off-?boarding|join(s|ed|ing|ers?)?|leaving|leaver|resign\w*|new (member|hire|colleague)s?|first (day|week)|last day|hand-?over|mentors?|checklists?)\b/i, 'people who join or leave, their checklists and the handover'],
+  clients: [/\b(clients?|customers?|crm|deals?|leads?|pipeline|proposals?|negotiat\w*|follow-?ups?|contacts?)\b/i, 'clients, deals, notes about conversations and follow-ups'],
+  learning: [/\b(skills?|learn\w*|certificat\w*|certifi(ed|cations?)|courses?|trainings?|expert\w*|knows?|missing|gaps?|mentors?)\b/i, 'skills, what teams are missing, certificates and learning paths'],
+  expenses: [/\b(expenses?|receipts?|reimburs\w*|paid|pay back|spent|spend\w*|budgets?|costs?)\b/i, 'expenses, receipts, money to be paid back and budgets'],
+  overview: [/\b(briefing|overview|organi[sz]ation\w*|company|leadership|daily report|risks?|what (has )?changed|status of everything)\b/i, 'the overview of the whole organization, for the leadership'],
   automation: [/\b(automat\w*|workflows?|whenever|every (day|week|month|monday|tuesday|wednesday|thursday|friday)|triggers?|runs?|each time)\b/i, 'automations: rules that work by themselves']
 };
 const NAMES = Object.keys(AREAS);

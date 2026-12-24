@@ -56,11 +56,17 @@ export function getNavigation(role) {
   const { home, work, people, operations } = PARTS[role] || PARTS.MEMBER;
   const leads = ['FOUNDER', 'ADMIN', 'FOUNDING_ADVISOR'].includes(role);
   return [
-    ['Work', [home, ...(leads ? [insights] : []), ...work, projects, clients, goals, time, capacity]],
+    ['Work', [home, ...(leads ? [insights] : []), ...work, projects, goals, time, capacity]],
     ['Communication', [chats, meetings]],
-    ['People', [...people, lifecycle, leave, skills, recognition]],
-    ['Knowledge and decisions', [knowledge, requests, expenses, automation, integrations]],
+    ['People', [...people, leave, lifecycle, recognition]],
+    ['Knowledge', [knowledge, skills]],
+    ['Business', [clients, expenses, requests]],
+    ['Automation', [automation, integrations]],
     ['Operations', [incidents, ...operations]],
     ['You', you]
   ];
 }
+
+/** These are open from the start. The others open with a click, and when one of their pages is shown. */
+export const OPEN_GROUPS = ['Work', 'Communication'];
+export const isWithin = (address, { to }) => address === to || address.startsWith(`${to}/`);

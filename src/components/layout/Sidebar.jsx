@@ -1,16 +1,17 @@
 import React, { useState } from 'react';
-import { NavLink, Link } from 'react-router-dom';
-import { Bug, ChevronRight, LogOut } from 'lucide-react';
+import { NavLink, Link, useLocation } from 'react-router-dom';
+import { Bug, ChevronDown, ChevronRight, LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
 import BrandLogo from '../common/BrandLogo';
 import ReportBugModal from '../bugs/ReportBugModal';
 import Avatar from '../common/Avatar';
-import { getNavigation } from './navigation';
+import { getNavigation, isWithin, OPEN_GROUPS } from './navigation';
 
 export const Sidebar = ({ isOpen, onClose }) => {
   const { profile, role, isFounder, isAdmin, logout } = useAuth();
   const [isReportBugModalOpen, setIsReportBugModalOpen] = useState(false);
-
+  const { pathname } = useLocation();
+  const [toggled, setToggled] = useState({}); // what the person opened or closed; everything else follows the page
 
   return (
     <>
@@ -68,11 +69,15 @@ export const Sidebar = ({ isOpen, onClose }) => {
             </div>
           </Link>
 
-          <nav aria-label="Main" className="space-y-4 px-3 pb-4">
-            {getNavigation(role).map(([heading, links]) => (
+          <nav aria-label="Main" className="space-y-2 px-3 pb-4">
+            {getNavigation(role).map(([heading, links]) => {
+              const isGroupOpen = toggled[heading] ?? (OPEN_GROUPS.includes(heading) || links.some((link) => isWithin(pathname, link)));
+              return (
               <div key={heading}>
-                <p className="px-3 pb-1 text-[11px] font-semibold text-neutral-400">{heading}</p>
-                {links.map(({ to, label, icon: Icon, end }) => (
+                <button type="button" aria-expanded={isGroupOpen} onClick={() => setToggled({ ...toggled, [heading]: !isGroupOpen })} className="flex w-full items-center justify-between rounded-lg px-3 py-1.5 text-[11px] font-semibold text-neutral-400 transition-colors hover:text-white">
+                  {heading}<ChevronDown className={`h-3.5 w-3.5 transition-transform motion-reduce:transition-none ${isGroupOpen ? '' : '-rotate-90'}`} aria-hidden="true" />
+                </button>
+                {isGroupOpen && links.map(({ to, label, icon: Icon, end }) => (
                   <NavLink
                     key={to}
                     to={to}
@@ -85,7 +90,8 @@ export const Sidebar = ({ isOpen, onClose }) => {
                   </NavLink>
                 ))}
               </div>
-            ))}
+              );
+            })}
           </nav>
         </div>
 

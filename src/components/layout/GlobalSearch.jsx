@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Activity, BookOpen, Building2, CheckSquare, ClipboardCheck, FolderKanban, Loader2, Search, Target, Timer, User, Video } from 'lucide-react';
+import { BadgeCheck, GraduationCap, Handshake, Receipt, UserPlus, Activity, BookOpen, Building2, CheckSquare, ClipboardCheck, FolderKanban, Loader2, Search, Target, Timer, User, Video } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { searchApi } from '../../api/searchApi';
 import { useDialog } from '../../hooks/useDialog';
 import { describeError } from '../../utils/notices';
 
-const ICONS = { tasks: CheckSquare, projects: FolderKanban, people: User, departments: Building2, meetings: Video, articles: BookOpen, requests: ClipboardCheck, incidents: Activity, goals: Target, time: Timer };
+const ICONS = { tasks: CheckSquare, projects: FolderKanban, people: User, departments: Building2, meetings: Video, articles: BookOpen, requests: ClipboardCheck, incidents: Activity, goals: Target, clients: Handshake, journeys: UserPlus, skills: BadgeCheck, learning: GraduationCap, expenses: Receipt, time: Timer };
 const isWriting = (target) => target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
 
 const SearchDialog = ({ onClose }) => {

@@ -16,6 +16,8 @@ These modules share one base. The database decides who may read (row level secur
 | Automations | `/automation` | `/automations` | `workflowEngine.js`, `workflowService.js` | 045, 048 |
 | Integrations and MCP | `/integrations` | `/integrations` | `connectorService.js`, `mcpService.js`, see [integrations.md](integrations.md) | 049 |
 | Joining, leaving and equipment | `/lifecycle` | `/lifecycle` | `lifecycleService.js`, `handoverService.js` | 050 |
+| Clients and deals | `/clients` | `/clients` | `clientService.js`, see [clients.md](clients.md) | 051 |
+| Portal for clients | `/portal` | `/portal` | `portalService.js`, see [clients.md](clients.md) | 051 |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
 

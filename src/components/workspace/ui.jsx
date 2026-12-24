@@ -235,7 +235,7 @@ export const History = ({ entries = [], words }) => {
       {known.map((entry) => (
         <li key={entry.id} className="relative text-xs leading-relaxed text-neutral-300">
           <span aria-hidden="true" className="absolute -left-[1.31rem] top-1.5 h-2 w-2 rounded-full bg-neutral-600" />
-          <span className="font-semibold text-white">{entry.actor?.full_name || (entry.actorKind === 'AUTOMATION' ? 'Automation' : 'TeamSinc')}</span> {entry.text}
+          <span className="font-semibold text-white">{entry.actor?.full_name || ({ AUTOMATION: 'Automation', CLIENT: entry.detail?.contact }[entry.actorKind] || 'TeamSinc')}</span> {entry.text}
           {entry.actorKind === 'COPILOT' && ' with the Copilot'}{entry.actor && entry.actorKind === 'AUTOMATION' && ' through an automation'}
           <span className="block text-[11px] text-neutral-400">{showTime(entry.at)}</span>
         </li>

@@ -65,6 +65,7 @@ const Privacy = () => (
         ['Profile', 'what you choose to add, such as a picture, phone number, education, experience and resume. You decide who sees each part.'],
         ['Work', 'tasks, daily plans, projects, bug reports, meetings, notes and polls.'],
         ['Joining and leaving', 'your first and last day, the steps in between, equipment you were given, and documents you hand in. Only you, the Founder and Admins can open those documents.'],
+        ['Clients', 'names and contact details of the people at a client, notes about conversations, deals, and what was shared with them. Those who look after the client, the Founder and Admins can read it. A client who signs in to the portal sees only what was shared with their own organisation, and the names of the people who look after them.'],
         ['Leave, time and requests', 'your leave and its reason, working hours, the time you record yourself, timesheets, requests and their decisions. Colleagues see that you are away, not why. Nothing records what you do on your device.'],
         ['Knowledge, goals and incidents', 'articles and their versions, comments, which articles you opened, goals, check-ins and reports of incidents.'],
         ['Recognition and surveys', 'thanks, suggestions and answers. Anonymous suggestions and answers are stored without your name and without a time. We only keep that you took part in a survey, so that nobody answers twice.'],

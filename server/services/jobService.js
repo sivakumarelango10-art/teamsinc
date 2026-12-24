@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { query, sanitizeDbErrorMessage, transaction } from '../db.js';
 import { httpError } from '../utils/httpError.js';
+import { remindOfFollowUps } from './clientService.js';
 import { detectIncidents, remindOfIncidents } from './incidentService.js';
 import { recordIssue } from './issueService.js';
 import { remindOfGoals } from './goalService.js';
@@ -20,7 +21,8 @@ const JOBS = [
   ['goals-due', remindOfGoals],
   ['new-incidents', detectIncidents],
   ['forgotten-incidents', remindOfIncidents],
-  ['joining-and-leaving', remindOfJourneys]
+  ['joining-and-leaving', remindOfJourneys],
+  ['client-follow-ups', remindOfFollowUps]
 ];
 
 export async function requireJobSecret(given) {

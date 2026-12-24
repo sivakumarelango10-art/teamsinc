@@ -4,7 +4,7 @@ export const DOER_LABELS = { PERSON: 'The person', MENTOR: 'The mentor', MANAGER
 export const ITEM_LABELS = { STEP: 'A step to tick', TASK: 'A task in TeamSinc', PROFILE: 'Fill in the profile', DOCUMENT: 'Hand in a document', ARTICLE: 'Read an article' };
 export const ASSET_LABELS = { LAPTOP: 'Laptop', PHONE: 'Phone', ACCESSORY: 'Accessory', KEY: 'Key or card', LICENCE: 'Licence', OTHER: 'Other' };
 export const ASSET_STATE_LABELS = { IN_ORDER: 'In order', BROKEN: 'Broken', LOST: 'Lost', RETIRED: 'Retired' };
-export const WORK_LABELS = { tasks: ['task', 'tasks'], projects: ['project', 'projects'], departments: ['department to manage', 'departments to manage'], goals: ['goal', 'goals'], articles: ['article', 'articles'], incidents: ['incident', 'incidents'], bugs: ['bug report', 'bug reports'], tickets: ['ticket', 'tickets'] };
+export const WORK_LABELS = { tasks: ['task', 'tasks'], projects: ['project', 'projects'], departments: ['department to manage', 'departments to manage'], goals: ['goal', 'goals'], articles: ['article', 'articles'], incidents: ['incident', 'incidents'], clients: ['client', 'clients'], bugs: ['bug report', 'bug reports'], tickets: ['ticket', 'tickets'] };
 export const count = (number, [one, many]) => `${number} ${number === 1 ? one : many}`;
 
 /** What happened, for the history. */

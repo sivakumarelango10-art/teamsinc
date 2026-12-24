@@ -22,7 +22,8 @@ function getBearerToken(req) {
   return match?.[1]?.trim() || null;
 }
 
-async function verifySupabaseSession(req) {
+/** Asks Supabase whether the session is real. `findAccount` looks up who it belongs to while Supabase checks, to save a round trip; it counts only when the check confirms this person. */
+async function verifySession(req, findAccount) {
   const token = getBearerToken(req);
   if (!token || token.length > 8192) throw authError(401, 'A valid Supabase bearer session is required.');
 
@@ -35,11 +36,8 @@ async function verifySupabaseSession(req) {
     const parts = token.split('.');
     claims = parts.length === 3 ? JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) : null;
   } catch { claims = null; }
-  // Looked up while Supabase checks the session, to save a round trip. Used only if the check confirms this person.
-  const profileLookup = UUID_REGEX.test(claims?.sub)
-    ? query('SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1', [claims.sub])
-    : Promise.resolve({ rows: [] });
-  profileLookup.catch(() => {}); // awaited below, unless the session is refused first
+  const accountLookup = UUID_REGEX.test(claims?.sub) ? findAccount(claims.sub) : Promise.resolve({ rows: [] });
+  accountLookup.catch(() => {}); // awaited below, unless the session is refused first
 
   let authResponse;
   try {
@@ -64,7 +62,12 @@ async function verifySupabaseSession(req) {
     throw authError(401, 'The authenticated session claims are invalid.');
   }
 
-  const { rows: [profile] } = await profileLookup;
+  const { rows: [account] } = await accountLookup;
+  return { account, claims, token };
+}
+
+async function verifySupabaseSession(req) {
+  const { account: profile, claims, token } = await verifySession(req, (id) => query('SELECT id, auth_user_id, full_name, email, role, is_active FROM public.profiles WHERE auth_user_id = $1 LIMIT 1', [id]));
   if (!profile) throw authError(403, 'Your authenticated account is not linked to a TeamSync profile.');
   if (!profile.is_active) throw authError(403, 'Your TeamSync account is inactive.');
 
@@ -82,6 +85,20 @@ export async function requireUserAuth(req, res, next) {
     req.user = session.user;
     req.authClaims = session.claims;
     req.supabaseAccessToken = session.token;
+    return next();
+  } catch (error) {
+    return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });
+  }
+}
+
+/** Only for the portal. A client is no user of the workspace: `req.client` is set and `req.user` never is. */
+export async function requireClientAuth(req, res, next) {
+  try {
+    const { account } = await verifySession(req, (id) => query(
+      `SELECT a.contact_id AS "contactId", a.client_id AS "clientId", k.full_name AS name, a.email, c.name AS "clientName" FROM public.client_accounts a
+       JOIN public.client_contacts k ON k.id = a.contact_id JOIN public.clients c ON c.id = a.client_id WHERE a.auth_user_id = $1 AND a.is_active`, [id]));
+    if (!account) throw authError(403, 'This account has no access to the client portal.');
+    req.client = account;
     return next();
   } catch (error) {
     return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });

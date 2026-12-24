@@ -15,6 +15,7 @@ const WORK = {
   goals: { table: 'goals', owner: 'owner_id', title: 'x.title', isOpen: "x.status = 'ACTIVE'", noun: 'goal', link: () => '/goals' },
   articles: { table: 'kb_articles', owner: 'owner_id', title: 'x.title', isOpen: 'NOT x.is_archived', noun: 'article', link: () => '/knowledge' },
   incidents: { table: 'incidents', owner: 'owner_id', title: 'x.title', isOpen: "x.status NOT IN ('RESOLVED', 'CLOSED')", noun: 'incident', link: () => '/incidents' },
+  clients: { table: 'clients', owner: 'owner_id', title: 'x.name', isOpen: "x.status <> 'FORMER'", noun: 'client', link: () => '/clients' },
   bugs: { table: 'bug_reports', owner: 'assigned_to', title: 'x.title', isOpen: "x.status IN ('OPEN', 'IN_PROGRESS')", noun: 'bug report', link: (role) => getRolePath(role, 'bugs') },
   tickets: { table: 'tickets', owner: 'assigned_to', title: 'x.title', isOpen: "x.status NOT IN ('RESOLVED', 'CLOSED', 'REJECTED')", noun: 'ticket', link: (role) => getRolePath(role, 'dashboard') }
 };

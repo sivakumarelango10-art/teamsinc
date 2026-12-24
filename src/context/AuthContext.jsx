@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useEffect, useMemo, useState } from 'react';
 import { authApi } from '../api/authApi';
+import { portalApi } from '../api/portalApi';
 import { profileApi } from '../api/profileApi';
 import { cleanUpDeletedFiles } from '../api/storageCleanupApi';
 import { supabase } from '../api/supabase';
@@ -28,6 +29,7 @@ const isSameProfile = (left, right) =>
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(undefined); // undefined until the saved session has been read
   const [profile, setProfile] = useState(null);
+  const [isClient, setIsClient] = useState(false); // a client of the portal has no profile and no role
   const [error, setError] = useState(readRedirectError);
   const userId = user?.id;
   const profileId = profile?.id;
@@ -35,6 +37,7 @@ export const AuthProvider = ({ children }) => {
   const refuse = useCallback(async (reason) => {
     setError(reason);
     setProfile(null);
+    setIsClient(false);
     await authApi.signOut();
   }, []);
 
@@ -55,13 +58,22 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     invalidateUsersCache();
     setProfile(null);
+    setIsClient(false);
     if (!userId) return undefined;
 
     let isCurrent = true;
     authApi.getOwnProfile(userId)
-      .then((own) => {
+      .then(async (own) => {
         if (!isCurrent) return undefined;
-        if (!own?.is_active) return refuse(own ? DEACTIVATED : NOT_REGISTERED);
+        if (!own) {
+          // The server decides who is a client. 403 means that nobody invited this account.
+          const mayOpen = await portalApi.open().then(() => true, (err) => { if (err.status === 403) return false; throw err; });
+          if (!isCurrent) return undefined;
+          if (!mayOpen) return refuse(NOT_REGISTERED);
+          setError('');
+          return setIsClient(true);
+        }
+        if (!own.is_active) return refuse(DEACTIVATED);
         setError('');
         setProfile(own);
         notificationService.initWebPush(own.id);
@@ -117,13 +129,14 @@ export const AuthProvider = ({ children }) => {
     isFounder: role === 'FOUNDER',
     isAdmin: role === 'ADMIN',
     isFoundingAdvisor: role === 'FOUNDING_ADVISOR',
-    loading: user === undefined || Boolean(user && !profile && !error),
+    isClient,
+    loading: user === undefined || Boolean(user && !profile && !isClient && !error),
     error,
     isUnreachable: error === NOT_LOADED,
     signInWithGoogle,
     logout,
     updateProfile
-  }), [user, profile, role, error, signInWithGoogle, logout, updateProfile]);
+  }), [user, profile, role, isClient, error, signInWithGoogle, logout, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

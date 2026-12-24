@@ -1,5 +1,5 @@
 import {
-  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, LayoutDashboard, MessageSquare, Plug,
+  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, Handshake, LayoutDashboard, MessageSquare, Plug,
   PlusCircle, Settings, Target, Timer, User, UserPlus, Users, Video, Workflow
 } from 'lucide-react';
 
@@ -8,6 +8,7 @@ const goals = { to: '/goals', label: 'Goals', icon: Target };
 const time = { to: '/time', label: 'Time', icon: Timer };
 const capacity = { to: '/capacity', label: 'Capacity', icon: Gauge };
 const projects = { to: '/projects', label: 'Projects', icon: FolderKanban };
+const clients = { to: '/clients', label: 'Clients', icon: Handshake };
 const chats = { to: '/chat', label: 'Chats', icon: MessageSquare };
 const meetings = { to: '/meetings', label: 'Meetings', icon: Video };
 const leave = { to: '/leave', label: 'Leave and availability', icon: CalendarOff };
@@ -51,7 +52,7 @@ const PARTS = {
 export function getNavigation(role) {
   const { home, work, people, operations } = PARTS[role] || PARTS.MEMBER;
   return [
-    ['Work', [home, ...work, projects, goals, time, capacity]],
+    ['Work', [home, ...work, projects, clients, goals, time, capacity]],
     ['Communication', [chats, meetings]],
     ['People', [...people, lifecycle, leave, recognition]],
     ['Knowledge and decisions', [knowledge, requests, automation, integrations]],

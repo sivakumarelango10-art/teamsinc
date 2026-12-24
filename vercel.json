@@ -104,7 +104,7 @@
       "destination": "/cookies.html"
     },
     {
-      "source": "/((?:login|users|founder|admin|founding-advisor|member|projects|chat|leadership-chat|meetings|profile|settings|requests|leave|time|capacity|knowledge|goals|incidents|lifecycle|recognition|automation|integrations|tasks)(?:/.*)?)",
+      "source": "/((?:login|users|founder|admin|founding-advisor|member|projects|chat|leadership-chat|meetings|profile|settings|requests|leave|time|capacity|clients|portal|knowledge|goals|incidents|lifecycle|recognition|automation|integrations|tasks)(?:/.*)?)",
       "destination": "/app.html"
     }
   ]

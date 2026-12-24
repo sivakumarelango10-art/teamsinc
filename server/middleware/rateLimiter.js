@@ -42,3 +42,5 @@ export const limitModelLists = limitRequests({ maxRequests: 40, callerOf: person
 /** The search asks while somebody writes. */
 export const limitSearches = limitRequests({ maxRequests: 90, callerOf: personOf, message: 'Too many searches. Please try again in a minute.' });
 export const limitReports = limitRequests({ maxRequests: 10, callerOf: personOf, message: 'Too many error reports.' });
+/** After requireClientAuth. The portal looks for news every half minute. */
+export const limitPortal = limitRequests({ maxRequests: 60, callerOf: (req) => req.client.contactId, message: 'Too many requests. Please try again in a minute.' });

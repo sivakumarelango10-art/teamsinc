@@ -51,6 +51,8 @@ const Requests = lazyWithRetry(() => import('../pages/requests/Requests'), 'Requ
 const Leave = lazyWithRetry(() => import('../pages/leave/Leave'), 'Leave');
 const Lifecycle = lazyWithRetry(() => import('../pages/lifecycle/Lifecycle'), 'Lifecycle');
 const Time = lazyWithRetry(() => import('../pages/time/Time'), 'Time');
+const Clients = lazyWithRetry(() => import('../pages/clients/Clients'), 'Clients');
+const Portal = lazyWithRetry(() => import('../pages/portal/Portal'), 'Portal');
 const Capacity = lazyWithRetry(() => import('../pages/capacity/Capacity'), 'Capacity');
 const Knowledge = lazyWithRetry(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
 const Goals = lazyWithRetry(() => import('../pages/goals/Goals'), 'Goals');
@@ -66,6 +68,7 @@ const SHARED_PAGES = [
   ['/time', 'Time', Time],
   ['/lifecycle', 'Joining and leaving', Lifecycle],
   ['/capacity', 'Capacity', Capacity],
+  ['/clients', 'Clients', Clients],
   ['/knowledge', 'Knowledge base', Knowledge],
   ['/goals', 'Goals', Goals],
   ['/meetings/:id', 'Meeting', MeetingRoom],
@@ -80,7 +83,7 @@ const SHARED_PAGES = [
 const OPEN_TO_ALL = ['/terms', '/privacy', '/cookies'];
 
 export const AppRoutes = () => {
-  const { profile, loading, error } = useAuth();
+  const { profile, isClient, loading, error } = useAuth();
   const { pathname } = useLocation();
 
   if (loading && !OPEN_TO_ALL.includes(pathname)) {
@@ -88,6 +91,20 @@ export const AppRoutes = () => {
       <div className="min-h-screen flex items-center justify-center bg-black">
         <LoadingSpinner text="Starting TeamSinc..." size="large" />
       </div>
+    );
+  }
+
+  // A client gets the portal and the open pages. None of the pages of the workspace exists for them.
+  if (isClient) {
+    return (
+      <Suspense fallback={<PageLoadingFallback />}>
+        <Routes>
+          {OPEN_TO_ALL.map((path) => <Route key={path} path={path} element={<Legal page={path.slice(1)} />} />)}
+          {['/features', '/help', '/about'].map((path) => <Route key={path} path={path} element={<PublicPage path={path} />} />)}
+          <Route path="/portal" element={<Portal />} />
+          <Route path="*" element={<Navigate to="/portal" replace />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -107,6 +124,9 @@ export const AppRoutes = () => {
         path="/login"
         element={profile ? goTo('dashboard') : <Login />}
       />
+
+      {/* Clients are handled above, so whoever comes here has to sign in or is a member */}
+      <Route path="/portal" element={goTo('dashboard')} />
 
       {/* Open to everybody, signed in or not */}
       {['/features', '/help', '/about'].map((path) => <Route key={path} path={path} element={<PublicPage path={path} />} />)}

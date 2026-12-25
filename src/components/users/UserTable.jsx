@@ -44,7 +44,6 @@ const UserRoleBadge = ({ role }) => {
 
 const UserTable = ({
   users = [],
-  loading = false,
   canManageUsers = false,
   onEdit,
   onRoleChange,
@@ -84,36 +83,7 @@ const UserTable = ({
             </tr>
           </thead>
           <tbody className="divide-y divide-neutral-850">
-            {loading ? (
-              // Loading Skeleton State
-              Array.from({ length: 5 }).map((_, idx) => (
-                <tr key={`skeleton-${idx}`} className="animate-pulse">
-                  <td className="px-6 py-4">
-                    <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-neutral-850 shrink-0" />
-                      <div className="space-y-1.5 min-w-0">
-                        <div className="w-28 h-3.5 bg-neutral-850 rounded" />
-                        <div className="w-40 h-2.5 bg-neutral-900 rounded" />
-                      </div>
-                    </div>
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="w-20 h-5 bg-neutral-850 rounded" />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="w-16 h-5 bg-neutral-850 rounded-full" />
-                  </td>
-                  <td className="px-6 py-4">
-                    <div className="w-24 h-3.5 bg-neutral-850 rounded" />
-                  </td>
-                  {canManageUsers && (
-                    <td className="px-6 py-4 text-right">
-                      <div className="w-16 h-6 bg-neutral-850 rounded ml-auto" />
-                    </td>
-                  )}
-                </tr>
-              ))
-            ) : paginatedUsers.length === 0 ? (
+            {paginatedUsers.length === 0 ? (
               // Empty State
               <tr>
                 <td

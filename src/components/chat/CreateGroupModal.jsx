@@ -5,6 +5,7 @@ import { groupChatApi, validateGroupDetails } from '../../api/groupChatApi';
 import { useDialog } from '../../hooks/useDialog';
 import GroupDetailsFields from './GroupDetailsFields';
 import MemberPicker from './MemberPicker';
+import { describeError } from '../../utils/notices';
 
 const EMPTY = { name: '', description: '', avatarUrl: null, photo: null };
 
@@ -46,7 +47,7 @@ const CreateGroupModal = ({ isOpen, onClose, onCreated, members = [], currentUse
       await onCreated(groupId);
       onClose();
     } catch (err) {
-      setError(err.message || 'The group could not be created. Please try again.');
+      setError(describeError(err, 'The group could not be created.'));
     } finally {
       setSaving(false);
     }

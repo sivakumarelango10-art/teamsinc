@@ -1,12 +1,19 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import UserTable from '../../components/users/UserTable';
 import UserForm from '../../components/users/UserForm';
 import ConfirmModal from '../../components/common/ConfirmModal';
-import { Users as UsersIcon, UserPlus, Search, Filter, AlertTriangle, RotateCw } from 'lucide-react';
+import { Loaded } from '../../components/common/Loaded';
+import { TableSkeleton } from '../../components/common/loading';
+import { Users as UsersIcon, UserPlus, Search, Filter } from 'lucide-react';
+import { describeError } from '../../utils/notices';
+import { ROLE_LABELS } from '../../utils/roles';
 import { usePresence } from '../../context/PresenceContext';
+
+const NOBODY = [];
+const loadUsers = () => usersApi.getUsers(true);
 
 const Users = () => {
   const { user: currentUser, profile, isFounder, isAdmin } = useAuth();
@@ -17,9 +24,8 @@ const Users = () => {
     isFounder || isAdmin || profile?.role === 'FOUNDER' || profile?.role === 'ADMIN'
   );
 
-  const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data, reload, setData: setUsers, ...state } = useLoaded(loadUsers, { tables: ['profiles'], failure: 'The team could not be loaded.' });
+  const users = data || NOBODY;
   const [searchQuery, setSearchQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -28,121 +34,51 @@ const Users = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
   const [deleteConfirmUser, setDeleteConfirmUser] = useState(null);
-  const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
 
-  const loadUsers = useCallback(async (isSilent = false) => {
+  // Shown at once, and taken back when it was refused.
+  const change = async (person, values, done, failure) => {
+    const show = (shown) => setUsers((current) => current.map((user) => (user.id === person.id ? { ...user, ...shown } : user)));
+    const previous = Object.fromEntries(Object.keys(values).map((key) => [key, person[key]]));
+    show(values);
     try {
-      if (!isSilent) setLoading(true);
-      setError(null);
-      setUsers(await usersApi.getUsers(isSilent));
+      await usersApi.updateUser(person.id, values);
+      setFeedback({ type: 'success', text: done });
+      await reload();
     } catch (err) {
-      console.error('Failed to load users:', err);
-      setError(err.message || 'Failed to fetch team members. Please check connection and try again.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadUsers(false);
-  }, [loadUsers]);
-
-  // Real-time synchronization on profiles table
-  useRealtime(
-    'profiles',
-    () => loadUsers(true)
-  );
-
-  const handleRoleChange = async (userId, newRole) => {
-    if (!canManageUsers) {
-      setFeedback({ type: 'error', text: 'Forbidden: Members have read-only access to user management.' });
-      return;
-    }
-
-    const prevUsers = [...users];
-    // Optimistic instant feedback
-    setUsers(curr => curr.map(u => (u.id === userId ? { ...u, role: newRole } : u)));
-
-    try {
-      const target = prevUsers.find(u => u.id === userId);
-      await usersApi.updateUser(userId, { role: newRole });
-
-
-      setFeedback({
-        type: 'success',
-        text: `Role for ${target?.full_name || 'user'} changed to ${newRole}. Updates reflect immediately.`
-      });
-      loadUsers(true);
-    } catch (err) {
-      setUsers(prevUsers);
-      setFeedback({ type: 'error', text: err.message || 'Failed to update user role.' });
+      show(previous);
+      setFeedback({ type: 'error', text: describeError(err, failure) });
     }
   };
 
+  const handleRoleChange = (userId, role) => {
+    const person = users.find(({ id }) => id === userId);
+    return change(person, { role }, `${person.full_name} now has the role ${ROLE_LABELS[role]}.`, 'The role could not be changed.');
+  };
+
+  const handleToggleStatus = (person) => {
+    const isActive = !person.is_active;
+    return change(person, { is_active: isActive }, `${person.full_name} is now ${isActive ? 'active' : 'inactive'}.`, 'The status could not be changed.');
+  };
+
+  // The form stays open and shows the reason when this fails.
   const handleCreateOrEditUser = async (formData) => {
-    if (!canManageUsers) {
-      setFeedback({ type: 'error', text: 'Forbidden: Members have read-only access to user management.' });
-      return;
-    }
-
-    try {
-      if (editingUser) {
-        await usersApi.updateUser(editingUser.id, formData);
-        setFeedback({ type: 'success', text: `Updated user ${formData.full_name}` });
-      } else {
-        await usersApi.createUser(formData);
-        setFeedback({ type: 'success', text: `Created new user ${formData.full_name}` });
-      }
-      await loadUsers(true);
-      setEditingUser(null);
-      setIsFormOpen(false);
-    } catch (err) {
-      setFeedback({ type: 'error', text: err.message || 'Operation failed.' });
-    }
-  };
-
-  const handleToggleStatus = async (targetUser) => {
-    if (!canManageUsers) {
-      setFeedback({ type: 'error', text: 'Forbidden: Members have read-only access to user management.' });
-      return;
-    }
-
-    const nextStatus = !targetUser.is_active;
-    const prevUsers = [...users];
-    setUsers(curr => curr.map(u => (u.id === targetUser.id ? { ...u, is_active: nextStatus } : u)));
-
-    try {
-      await usersApi.updateUser(targetUser.id, { is_active: nextStatus });
-      setFeedback({
-        type: 'success',
-        text: `User ${targetUser.full_name} is now ${nextStatus ? 'active' : 'inactive'}.`
-      });
-      loadUsers(true);
-    } catch (err) {
-      setUsers(prevUsers);
-      setFeedback({ type: 'error', text: err.message });
-    }
+    if (editingUser) await usersApi.updateUser(editingUser.id, formData);
+    else await usersApi.createUser(formData);
+    setFeedback({ type: 'success', text: `${formData.full_name} was ${editingUser ? 'saved' : 'added'}.` });
+    await reload();
   };
 
   const handleDeleteUser = async () => {
-    if (!canManageUsers || !deleteConfirmUser) return;
     const target = deleteConfirmUser;
-    setDeleteConfirmUser(null);
-    const prevUsers = [...users];
-    setUsers(curr => curr.filter(u => u.id !== target.id));
-
     try {
-      setActionLoading(true);
       await usersApi.deleteUser(target.id);
-      setFeedback({ type: 'success', text: `User ${target.full_name} has been removed.` });
-      loadUsers(true);
+      setUsers((current) => current.filter(({ id }) => id !== target.id));
+      setFeedback({ type: 'success', text: `${target.full_name} has been removed.` });
     } catch (err) {
-      setUsers(prevUsers);
-      setFeedback({ type: 'error', text: err.message });
-    } finally {
-      setActionLoading(false);
+      setFeedback({ type: 'error', text: describeError(err, 'The account could not be deleted.') });
     }
+    setDeleteConfirmUser(null);
   };
 
   const filteredUsers = useMemo(() => {
@@ -205,26 +141,6 @@ const Users = () => {
           </button>
         )}
       </div>
-
-      {/* Recoverable Error Banner */}
-      {error && (
-        <div
-          role="alert"
-          className="p-4 rounded-2xl bg-red-950/40 border border-red-800/80 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-red-200"
-        >
-          <div className="flex items-center gap-2.5">
-            <AlertTriangle className="w-4 h-4 text-red-400 shrink-0" aria-hidden="true" />
-            <span>{error}</span>
-          </div>
-          <button
-            onClick={() => loadUsers(false)}
-            className="px-3.5 py-1.5 bg-red-900/60 hover:bg-red-800 text-red-100 border border-red-700/80 rounded-xl text-xs font-semibold cursor-pointer transition flex items-center gap-1.5 shrink-0"
-          >
-            <RotateCw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>Retry</span>
-          </button>
-        </div>
-      )}
 
       {/* Action Feedback Banner */}
       {feedback.text && (
@@ -292,9 +208,9 @@ const Users = () => {
       </div>
 
       {/* Users Table */}
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<TableSkeleton label="the team" />}>
       <UserTable
         users={filteredUsers}
-        loading={loading}
         canManageUsers={canManageUsers}
         onEdit={canManageUsers ? (u) => {
           setEditingUser(u);
@@ -305,6 +221,7 @@ const Users = () => {
         onDelete={canManageUsers ? (u) => setDeleteConfirmUser(u) : undefined}
         currentUserId={currentUser?.id}
       />
+      </Loaded>
 
       {/* Administrative Modals (Rendered ONLY for authorized Administrators and Founders) */}
       {canManageUsers && (
@@ -324,7 +241,6 @@ const Users = () => {
             title="Delete User Account"
             message={`Are you sure you want to permanently delete "${deleteConfirmUser?.full_name}" (${deleteConfirmUser?.email})? This action cannot be reversed.`}
             confirmText="Delete Account"
-            loading={actionLoading}
             onConfirm={handleDeleteUser}
             onCancel={() => setDeleteConfirmUser(null)}
           />

@@ -2,12 +2,13 @@ import express from 'express';
 import { requireApiKey } from '../middleware/auth.js';
 import { limitIntegrations } from '../middleware/rateLimiter.js';
 import { validateFeedbackPayload } from '../middleware/validate.js';
+import { withBody } from '../utils/answer.js';
 import * as ticketService from '../services/ticketService.js';
 
 const router = express.Router();
 
 // Apply sliding-window rate limiting to all /api/v1/tickets routes
-router.use(limitIntegrations);
+router.use(limitIntegrations, withBody);
 
 /**
  * Create Ticket
@@ -166,7 +167,7 @@ router.patch('/:identifier/assign', requireApiKey, async (req, res, next) => {
 router.patch('/:identifier/priority', requireApiKey, async (req, res, next) => {
   try {
     const { priority } = req.body;
-    if (!priority) {
+    if (!priority || typeof priority !== 'string') {
       return res.status(400).json({ success: false, error: 'Field "priority" is required.' });
     }
 

@@ -1,10 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import TaskCard from '../../components/tasks/TaskCard';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import EmptyState from '../../components/common/EmptyState';
 import { Building2, CheckSquare } from 'lucide-react';
 import { showError } from '../../utils/notices';
@@ -13,67 +14,42 @@ import { summarizeTasks } from '../../utils/projectMetrics';
 const MemberDashboard = () => {
   const { profile } = useAuth();
 
-  const [loading, setLoading] = useState(true);
-  const [tasks, setTasks] = useState([]);
-  const [userDepartments, setUserDepartments] = useState([]);
-
-  const loadMemberData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [userTasks, departments] = await Promise.all([
-        tasksApi.getTasks({ assigned_to: profile.id }),
-        departmentsApi.getUserDepartments(profile.id)
-      ]);
-
-      // Departments someone belongs to, plus those that gave them a task.
-      const byId = new Map(departments.map((department) => [department.id, department]));
-      userTasks.forEach(({ department }) => {
-        if (department && !byId.has(department.id)) byId.set(department.id, { ...department, isFromTask: true });
-      });
-
-      setTasks(userTasks);
-      setUserDepartments([...byId.values()]);
-    } catch (err) {
-      showError(err, 'Your workspace could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
+  const load = useCallback(async () => {
+    const [tasks, departments] = await Promise.all([
+      tasksApi.getTasks({ assigned_to: profile.id }),
+      departmentsApi.getUserDepartments(profile.id)
+    ]);
+    // Departments someone belongs to, plus those that gave them a task.
+    const byId = new Map(departments.map((department) => [department.id, department]));
+    tasks.forEach(({ department }) => {
+      if (department && !byId.has(department.id)) byId.set(department.id, { ...department, isFromTask: true });
+    });
+    return { tasks, userDepartments: [...byId.values()] };
   }, [profile.id]);
-
-  useEffect(() => {
-    loadMemberData(false);
-  }, [loadMemberData]);
-
-  // Real-time synchronization: Instant updates on tasks and department memberships
-  useRealtime(
-    ['tasks', 'department_members', 'departments'],
-    () => loadMemberData(true)
-  );
+  const { data, reload, setData, ...state } = useLoaded(load, { tables: ['tasks', 'department_members', 'departments'], failure: 'Your workspace could not be loaded.' });
 
   const handleStatusChange = async (taskId, newStatus) => {
-    // 1. Snapshot previous state for rollback
-    const prevTasks = [...tasks];
-    // 2. Optimistic UI update (0ms latency)
-    setTasks(current => current.map(t => (t.id === taskId ? { ...t, status: newStatus } : t)));
-
+    // Shown at once, and taken back when it was refused.
+    const show = (status) => setData((current) => ({ ...current, tasks: current.tasks.map((task) => (task.id === taskId ? { ...task, status } : task)) }));
+    const previous = data.tasks.find(({ id }) => id === taskId).status;
+    show(newStatus);
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      loadMemberData(true);
+      await reload();
     } catch (err) {
-      // Revert optimistic update on network/permission error
-      setTasks(prevTasks);
+      show(previous);
       showError(err, 'The status could not be changed.');
     }
   };
 
-  if (loading) {
-    return <LoadingSpinner text="Synchronizing your workspace..." size="large" />;
-  }
+  if (!data) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton />} />;
 
+  const { tasks, userDepartments } = data;
   const summary = summarizeTasks(tasks);
 
   return (
     <div className="space-y-8">
+      <Loaded {...state} reload={reload} />
       {/* Personalized Welcome Banner */}
       <div className="bg-neutral-950 p-6 sm:p-8 rounded-3xl border border-neutral-800 relative overflow-hidden">
         <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Users,
@@ -23,26 +23,29 @@ import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { useAuth } from '../../hooks/useAuth';
 import { usePresence } from '../../context/PresenceContext';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import StatCard from '../../components/common/StatCard';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import UserForm from '../../components/users/UserForm';
 import TaskForm from '../../components/tasks/TaskForm';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import { TaskStatusBadge, TaskPriorityBadge } from '../../components/tasks/TaskStatusBadge';
-import { showError } from '../../utils/notices';
 import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
+
+async function loadData() {
+  const [users, tasks, departments, memberships] = await Promise.all([
+    usersApi.getUsers(true), tasksApi.getTasks(), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()
+  ]);
+  return { users, tasks, departments, memberships };
+}
 
 const FounderDashboard = () => {
   const { user } = useAuth();
   const { onlineCount } = usePresence();
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(true);
-  const [users, setUsers] = useState([]);
-  const [tasks, setTasks] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [memberships, setMemberships] = useState({});
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['tasks', 'profiles', 'departments', 'department_members'], failure: 'The dashboard could not be loaded.' });
 
   // Modals
   const [isUserModalOpen, setIsUserModalOpen] = useState(false);
@@ -51,50 +54,14 @@ const FounderDashboard = () => {
   const [taskModalInitialData, setTaskModalInitialData] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
 
-
-  const loadDashboardData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allUsers, allTasks, allDepts, memberMap] = await Promise.all([
-        usersApi.getUsers(isSilent),
-        tasksApi.getTasks(),
-        departmentsApi.getDepartments(),
-        departmentsApi.getAllDepartmentMemberships()
-      ]);
-
-      setUsers(allUsers);
-      setTasks(allTasks);
-      setDepartments(allDepts);
-      setMemberships(memberMap);
-    } catch (err) {
-      showError(err, 'The dashboard could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadDashboardData(false);
-  }, [loadDashboardData]);
-
-  // Real-time synchronization across all core company data
-  useRealtime(
-    ['tasks', 'profiles', 'departments', 'department_members'],
-    () => loadDashboardData(true)
-  );
-
-  const totalTeamMembers = users.filter(u => u.role === 'MEMBER').length;
-  const totalAdmins = users.filter(u => u.role === 'ADMIN').length;
-  const summary = summarizeTasks(tasks);
-
   const handleCreateUser = async (formData) => {
     await usersApi.createUser(formData);
-    await loadDashboardData();
+    await reload();
   };
 
   const handleCreateTask = async (taskData) => {
     await tasksApi.createTask(taskData);
-    await loadDashboardData();
+    await reload();
   };
 
   const openAddUser = (role = 'MEMBER') => {
@@ -102,12 +69,15 @@ const FounderDashboard = () => {
     setIsUserModalOpen(true);
   };
 
-  if (loading) {
-    return <LoadingSpinner text="Aggregating workspace analytics..." size="large" />;
-  }
+  if (!data) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton />} />;
+  const { users, tasks, departments, memberships } = data;
+  const totalTeamMembers = users.filter(u => u.role === 'MEMBER').length;
+  const totalAdmins = users.filter(u => u.role === 'ADMIN').length;
+  const summary = summarizeTasks(tasks);
 
   return (
     <div className="space-y-8">
+      <Loaded {...state} reload={reload} />
       {/* Top Welcome Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -269,10 +239,11 @@ const FounderDashboard = () => {
               {tasks.slice(0, 6).map((t) => {
                 const isOverdue = isOverdueTask(t);
                 return (
-                  <div
+                  <button
                     key={t.id}
+                    type="button"
                     onClick={() => setSelectedTask(t)}
-                    className="p-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-900/80 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-3 cursor-pointer group shadow-sm"
+                    className="w-full text-left p-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-900/80 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between gap-3 cursor-pointer group shadow-sm"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <TaskPriorityBadge priority={t.priority} />
@@ -305,7 +276,7 @@ const FounderDashboard = () => {
                       <TaskStatusBadge status={t.status} />
                       <ChevronRight className="w-4 h-4 text-neutral-600 group-hover:text-white transition" />
                     </div>
-                  </div>
+                  </button>
                 );
               })}
             </div>
@@ -344,23 +315,24 @@ const FounderDashboard = () => {
                 const deptMembers = memberships[dept.id] || [];
                 const deptTasks = tasks.filter(t => t.department_id === dept.id);
                 return (
-                  <div
+                  <button
                     key={dept.id}
+                    type="button"
                     onClick={() => navigate('/founder/departments')}
-                    className="p-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between cursor-pointer group shadow-sm"
+                    className="w-full text-left p-3.5 rounded-2xl bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex items-center justify-between cursor-pointer group shadow-sm"
                   >
                     <div>
                       <h4 className="text-xs font-bold text-white group-hover:text-purple-300 transition">
                         {dept.name}
                       </h4>
                       <p className="text-[11px] text-neutral-500 mt-0.5">
-                        {deptMembers.length} {deptMembers.length === 1 ? 'member' : 'members'} • {deptTasks.length} active tasks
+                        {deptMembers.length} {deptMembers.length === 1 ? 'member' : 'members'} • {deptTasks.length} tasks
                       </p>
                     </div>
                     <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-neutral-900 text-neutral-300 border border-neutral-800">
                       {deptTasks.filter(t => t.status === 'COMPLETED').length}/{deptTasks.length} done
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>

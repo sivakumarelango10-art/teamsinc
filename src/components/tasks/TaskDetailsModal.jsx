@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X,
@@ -19,6 +19,7 @@ import {
 import { format, parseISO } from 'date-fns';
 import { TaskStatusBadge } from './TaskStatusBadge';
 import Avatar from '../common/Avatar';
+import { Loaded } from '../common/Loaded';
 import { collaborationApi } from '../../api/collaborationApi';
 import NoteCard from '../collaboration/NoteCard';
 import ProgressReportCard from '../collaboration/ProgressReportCard';
@@ -30,6 +31,7 @@ import { tasksApi } from '../../api/tasksApi';
 import { timeApi } from '../../api/timeApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useDialog } from '../../hooks/useDialog';
+import { useLoaded } from '../../hooks/useLoaded';
 import { showError, showNotice } from '../../utils/notices';
 import { isOpenTask, isOverdueTask } from '../../utils/projectMetrics';
 import PersonLink from '../common/PersonLink';
@@ -45,35 +47,22 @@ const TRANSFER_EVENTS = {
 const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
   const { profile, isFounder, isAdmin } = useAuth();
   const dialogRef = useDialog(true, onClose);
-  const [task, setTask] = useState(listedTask);
   const [activeTab, setActiveTab] = useState('overview'); // 'overview' | 'reports' | 'notes' | 'transfers'
-  const [reports, setReports] = useState([]);
-  const [notes, setNotes] = useState([]);
-  const [transferData, setTransferData] = useState({ pendingTransfer: null, history: [] });
   const [openDialog, setOpenDialog] = useState(null); // 'report' | 'note' | 'transfer'
   const taskId = listedTask.id;
 
-  const load = useCallback(async () => {
-    try {
-      const [current, taskReports, taskNotes, transfers] = await Promise.all([
-        tasksApi.getTaskById(taskId),
-        collaborationApi.getTaskReports(taskId),
-        collaborationApi.getTaskNotes(taskId),
-        collaborationApi.getTaskTransfers(taskId)
-      ]);
-      setTask(current);
-      setReports(taskReports);
-      setNotes(taskNotes);
-      setTransferData(transfers);
-    } catch (error) {
-      showError(error, 'Some details of this task could not be loaded.');
-    }
+  const loadDetails = useCallback(async () => {
+    const [current, reports, notes, transfers] = await Promise.all([
+      tasksApi.getTaskById(taskId), collaborationApi.getTaskReports(taskId), collaborationApi.getTaskNotes(taskId), collaborationApi.getTaskTransfers(taskId)
+    ]);
+    return { task: current, reports, notes, ...transfers };
   }, [taskId]);
-
-  useEffect(() => { load(); }, [load]);
+  const details = useLoaded(loadDetails, { failure: 'Some details of this task could not be loaded.' });
+  const { task, reports, notes, pendingTransfer, history } = details.data || { task: listedTask, reports: [], notes: [], pendingTransfer: null, history: [] };
+  const count = (list) => (details.data ? ` (${list.length})` : '');
 
   const handleChanged = () => {
-    load();
+    details.reload();
     onTaskUpdated?.();
   };
 
@@ -88,8 +77,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
 
   const isOverdue = isOverdueTask(task);
   const canReport = task.assigned_to === profile.id || isAdmin || isFounder;
-  const canTransfer = canReport && isOpenTask(task) && !transferData.pendingTransfer;
-  const { pendingTransfer, history } = transferData;
+  const canTransfer = canReport && isOpenTask(task) && details.data && !pendingTransfer;
 
   const priorityColors = {
     LOW: 'bg-neutral-800 text-neutral-300 border-neutral-700',
@@ -207,9 +195,9 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
           <div className="flex items-center gap-2 border-b border-neutral-800 pt-1 overflow-x-auto">
             {[
               { id: 'overview', label: 'Overview', icon: Tag },
-              { id: 'reports', label: `Progress Reports (${reports.length})`, icon: TrendingUp },
-              { id: 'notes', label: `Linked Notes (${notes.length})`, icon: FileText },
-              { id: 'transfers', label: `Transfer History (${history.length})`, icon: History }
+              { id: 'reports', label: `Progress Reports${count(reports)}`, icon: TrendingUp },
+              { id: 'notes', label: `Linked Notes${count(notes)}`, icon: FileText },
+              { id: 'transfers', label: `Transfer History${count(history)}`, icon: History }
             ].map((tab) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
@@ -235,6 +223,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
         {/* Tab Content Body */}
         <div className="flex-1 overflow-y-auto pt-4 pr-1 space-y-4 text-xs text-neutral-300">
           {/* TAB 1: OVERVIEW */}
+          <Loaded {...details} isEmpty={!details.data && activeTab !== 'overview'} />
           {activeTab === 'overview' && (
             <div className="space-y-4">
               {/* Active Pending Transfer Banner */}
@@ -329,7 +318,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
           )}
 
           {/* TAB 2: PROGRESS REPORTS */}
-          {activeTab === 'reports' && (
+          {details.data && activeTab === 'reports' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between pb-2">
                 <span className="font-semibold text-white">Submitted Progress Updates</span>
@@ -359,7 +348,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
           )}
 
           {/* TAB 3: LINKED NOTES */}
-          {activeTab === 'notes' && (
+          {details.data && activeTab === 'notes' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between pb-2">
                 <span className="font-semibold text-white">Notes & Checklists Linked to this Task</span>
@@ -387,7 +376,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
           )}
 
           {/* TAB 4: TRANSFER HISTORY */}
-          {activeTab === 'transfers' && (
+          {details.data && activeTab === 'transfers' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between pb-2">
                 <span className="font-semibold text-white">Task Ownership & Transfer Audit Log</span>
@@ -448,7 +437,7 @@ const TaskDetailsModal = ({ task: listedTask, onClose, onTaskUpdated }) => {
         </div>
 
         {openDialog === 'report' && <CreateProgressReportModal task={task} onClose={() => setOpenDialog(null)} onCreated={handleChanged} />}
-        {openDialog === 'note' && <CreateNoteModal taskId={taskId} onClose={() => setOpenDialog(null)} onCreated={load} />}
+        {openDialog === 'note' && <CreateNoteModal taskId={taskId} onClose={() => setOpenDialog(null)} onCreated={details.reload} />}
         {openDialog === 'transfer' && <TaskTransferModal task={task} onClose={() => setOpenDialog(null)} onCreated={handleChanged} />}
       </div>
     </div>,

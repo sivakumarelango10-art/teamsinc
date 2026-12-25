@@ -1,54 +1,37 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { useAuth } from '../../hooks/useAuth';
 import { tasksApi } from '../../api/tasksApi';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import TaskCard from '../../components/tasks/TaskCard';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { CardsSkeleton } from '../../components/common/loading';
 import EmptyState from '../../components/common/EmptyState';
 import { CheckSquare, Search } from 'lucide-react';
 import { showError } from '../../utils/notices';
+import { TASK_STATUSES } from '../../utils/projectMetrics';
 
 const MyTasks = () => {
   const { profile } = useAuth();
 
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [selectedTask, setSelectedTask] = useState(null);
 
-  const loadTasks = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      setTasks(await tasksApi.getTasks({ assigned_to: profile.id }));
-    } catch (err) {
-      showError(err, 'Your tasks could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, [profile.id]);
-
-  useEffect(() => {
-    loadTasks(false);
-  }, [loadTasks]);
-
-  // Real-time synchronization on tasks table
-  useRealtime(
-    ['tasks'],
-    () => loadTasks(true)
-  );
+  const load = useCallback(() => tasksApi.getTasks({ assigned_to: profile.id }), [profile.id]);
+  const { data, reload, setData: setTasks, ...state } = useLoaded(load, { tables: ['tasks'], failure: 'Your tasks could not be loaded.' });
+  const tasks = data || [];
 
   const handleStatusChange = async (taskId, newStatus) => {
-    const prevTasks = [...tasks];
-    // Optimistic instant feedback
-    setTasks(current => current.map(t => (t.id === taskId ? { ...t, status: newStatus } : t)));
-
+    // Shown at once, and taken back when it was refused.
+    const show = (status) => setTasks((current) => current.map((task) => (task.id === taskId ? { ...task, status } : task)));
+    const previous = tasks.find(({ id }) => id === taskId).status;
+    show(newStatus);
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      loadTasks(true);
+      await reload();
     } catch (err) {
-      setTasks(prevTasks);
+      show(previous);
       showError(err, 'The status could not be changed.');
     }
   };
@@ -80,7 +63,8 @@ const MyTasks = () => {
         <div className="relative w-full sm:w-80">
           <Search className="w-4 h-4 text-neutral-500 absolute left-3.5 top-3" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search my tasks"
             placeholder="Search my tasks..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -90,32 +74,33 @@ const MyTasks = () => {
 
         {/* Status Filter Tabs */}
         <div className="flex items-center gap-1.5 p-1 rounded-xl bg-black border border-neutral-800 w-full sm:w-auto overflow-x-auto">
-          {['ALL', 'TODO', 'IN_PROGRESS', 'COMPLETED'].map((st) => (
+          {[{ value: 'ALL', label: 'All' }, ...TASK_STATUSES].map(({ value, label }) => (
             <button
-              key={st}
-              onClick={() => setStatusFilter(st)}
+              key={value}
+              type="button"
+              aria-pressed={statusFilter === value}
+              onClick={() => setStatusFilter(value)}
               className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition cursor-pointer ${
-                statusFilter === st
+                statusFilter === value
                   ? 'bg-white text-black shadow-sm'
                   : 'text-neutral-400 hover:text-white'
               }`}
             >
-              {st === 'ALL' ? 'All' : st === 'TODO' ? 'To Do' : st === 'IN_PROGRESS' ? 'In Progress' : 'Completed'}
+              {label}
             </button>
           ))}
         </div>
       </div>
 
       {/* Task List */}
-      {loading ? (
-        <LoadingSpinner text="Fetching assigned tasks..." />
-      ) : filteredTasks.length === 0 ? (
-        <EmptyState
-          icon={CheckSquare}
-          title="No tasks found"
-          description="There are no tasks matching your selected filter."
-        />
-      ) : (
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<CardsSkeleton label="your tasks" />}>
+        {filteredTasks.length === 0 ? (
+          <EmptyState
+            icon={CheckSquare}
+            title={tasks.length ? 'No task fits' : 'No tasks yet'}
+            description={tasks.length ? 'Change the search or the filter.' : 'Tasks that are given to you appear here.'}
+          />
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredTasks.map((t) => (
             <TaskCard
@@ -128,7 +113,8 @@ const MyTasks = () => {
             />
           ))}
         </div>
-      )}
+        )}
+      </Loaded>
 
       {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}
     </div>

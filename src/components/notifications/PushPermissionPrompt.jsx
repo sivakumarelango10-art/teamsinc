@@ -1,8 +1,10 @@
 import React, { useState, useEffect, useSyncExternalStore } from 'react';
 import { Bell, BellOff, X, Check } from 'lucide-react';
 import notificationService from '../../utils/notificationService';
+import { useCallNotification } from '../../context/CallNotificationContext';
 import { useAuth } from '../../hooks/useAuth';
 import { needsChoice, watchChoice } from '../../utils/cookieChoice';
+import { showError } from '../../utils/notices';
 import { hasUserDismissedPrompt, markPromptDismissed } from '../../utils/pushSubscriptionManager';
 
 /**
@@ -17,6 +19,7 @@ import { hasUserDismissedPrompt, markPromptDismissed } from '../../utils/pushSub
  */
 const PushPermissionPrompt = () => {
   const { profile } = useAuth();
+  const { activeCall } = useCallNotification();
   const isAskingAboutCookies = useSyncExternalStore(watchChoice, needsChoice); // one question at a time, in the same corner
   const [visible, setVisible] = useState(false);
   const [state, setState] = useState('idle'); // 'idle' | 'requesting' | 'granted' | 'denied'
@@ -55,8 +58,9 @@ const PushPermissionPrompt = () => {
         setState('denied');
         markPromptDismissed();
       }
-    } catch {
-      setState('denied');
+    } catch (err) {
+      showError(err, 'Notifications could not be switched on.');
+      setState('idle');
     }
   };
 
@@ -65,14 +69,14 @@ const PushPermissionPrompt = () => {
     setVisible(false);
   };
 
-  if (!visible) return null;
+  if (!visible || activeCall) return null; // on a phone it would cover the buttons of the call
 
   return (
     <div
       role="alert"
       aria-live="polite"
       className="
-        fixed bottom-4 left-1/2 -translate-x-1/2 z-[200]
+        fixed top-32 sm:top-auto sm:bottom-4 left-1/2 -translate-x-1/2 z-[200]
         w-full max-w-md mx-auto px-4
         animate-slideUp
       "

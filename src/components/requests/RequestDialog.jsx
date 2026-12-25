@@ -5,7 +5,7 @@ import { requestsApi } from '../../api/requestsApi';
 import { useLoaded } from '../../hooks/useLoaded';
 import { showNotice } from '../../utils/notices';
 import { FIELD, Field, FormDialog } from '../common/FormDialog';
-import { ActionButton, Ago, Chip, DANGER, Facts, FileList, FilePicker, Heading, History, Person, PRIMARY, PriorityChip, QUIET, RecordDialog, showTime } from '../workspace/ui';
+import { ActionButton, Ago, Chip, DANGER, Facts, FileList, FilePicker, Heading, History, Person, PRIMARY, PriorityChip, QUIET, RecordDialog, showTime, Loaded } from '../workspace/ui';
 import { approverName, REQUEST_STATUS, STAGE_STATUS } from './requestText';
 
 const HISTORY = {
@@ -61,7 +61,8 @@ const ResubmitDialog = ({ request, onSave, onClose }) => {
 /** One request with everything that happened to it, and the buttons this person may use. */
 export const RequestDialog = ({ id, approvers = [], onChanged, onClose }) => {
   const load = useCallback(() => requestsApi.getRequest(id), [id]);
-  const { data: request, error, reload } = useLoaded(load, { tables: ['requests', 'request_comments'], failure: 'The request could not be opened.' });
+  const { data: request, ...loading } = useLoaded(load, { tables: ['requests', 'request_comments'], failure: 'The request could not be opened.' });
+  const { reload } = loading;
   const [asking, setAsking] = useState(null); // 'APPROVE' | 'REJECT' | 'REQUEST_CHANGES' | 'forward' | 'resubmit'
   const [comment, setComment] = useState('');
 
@@ -73,7 +74,7 @@ export const RequestDialog = ({ id, approvers = [], onChanged, onClose }) => {
     if (result) await reload();
     else onClose();
   };
-  if (!request) return <RecordDialog title={error ? 'Request' : 'Loading the request'} onClose={onClose}>{error && <p role="alert" className="text-xs text-red-300">{error}</p>}</RecordDialog>;
+  if (!request) return <RecordDialog title="Request" onClose={onClose}><Loaded {...loading} isEmpty /></RecordDialog>;
 
   const status = REQUEST_STATUS[request.status];
   const [page, pageLabel] = SUBJECT_PAGES[request.category.kind]?.(request.subjectId) || [];
@@ -100,7 +101,7 @@ export const RequestDialog = ({ id, approvers = [], onChanged, onClose }) => {
           </>
         )}
       >
-        {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+        <Loaded {...loading} />
         {request.description && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-200">{request.description}</p>}
         <Facts items={[
           ['Kind', request.category.name], ['Requested by', <Person key="p" person={request.requester} />], ['Project', request.project?.name], ['Department', request.department?.name],

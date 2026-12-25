@@ -1,26 +1,34 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import TaskCard from '../../components/tasks/TaskCard';
 import TaskForm from '../../components/tasks/TaskForm';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import EmptyState from '../../components/common/EmptyState';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { CardsSkeleton } from '../../components/common/loading';
 import { CheckSquare, Plus, Search, ChevronLeft, ChevronRight } from 'lucide-react';
 import { describeError, showError } from '../../utils/notices';
+import { TASK_STATUSES } from '../../utils/projectMetrics';
+
+const NOTHING = { tasks: [], members: [], departments: [] };
+
+async function loadData() {
+  const [tasks, users, departments] = await Promise.all([tasksApi.getTasks(), usersApi.getUsers(true), departmentsApi.getDepartments()]);
+  return { tasks, members: users.filter((user) => user.is_active), departments };
+}
 
 const Tasks = ({ startsWithForm = false }) => {
   const { profile } = useAuth();
   const navigate = useNavigate();
 
-  const [tasks, setTasks] = useState([]);
-  const [members, setMembers] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, reload, setData, ...state } = useLoaded(loadData, { tables: ['tasks', 'profiles', 'departments'], failure: 'Tasks could not be loaded.' });
+  const { tasks, members, departments } = data || NOTHING;
+  const setTasks = (change) => setData((current) => ({ ...current, tasks: change(current.tasks) }));
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -33,36 +41,7 @@ const Tasks = ({ startsWithForm = false }) => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [deleteConfirmTask, setDeleteConfirmTask] = useState(null);
-  const [actionLoading, setActionLoading] = useState(false);
   const [feedback, setFeedback] = useState({ type: '', text: '' });
-
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allTasks, allUsers, allDepts] = await Promise.all([
-        tasksApi.getTasks(),
-        usersApi.getUsers(isSilent),
-        departmentsApi.getDepartments()
-      ]);
-      setTasks(allTasks);
-      setMembers(allUsers.filter(u => u.is_active));
-      setDepartments(allDepts);
-    } catch (err) {
-      showError(err, 'Tasks could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization on tasks, members, and departments
-  useRealtime(
-    ['tasks', 'profiles', 'departments'],
-    () => loadData(true)
-  );
 
   const handleCreateOrUpdateTask = async (taskData) => {
     if (editingTask) {
@@ -72,41 +51,34 @@ const Tasks = ({ startsWithForm = false }) => {
       await tasksApi.createTask(taskData);
       setFeedback({ type: 'success', text: `Task "${taskData.title}" created successfully.` });
     }
-    await loadData(true);
+    await reload();
     setEditingTask(null);
   };
 
   const handleStatusChange = async (taskId, newStatus) => {
-    const prevTasks = [...tasks];
-    setTasks(current => current.map(t => (t.id === taskId ? { ...t, status: newStatus } : t)));
-
+    // Shown at once, and taken back when it was refused.
+    const show = (status) => setTasks((current) => current.map((task) => (task.id === taskId ? { ...task, status } : task)));
+    const previous = tasks.find(({ id }) => id === taskId).status;
+    show(newStatus);
     try {
       await tasksApi.updateTaskStatus(taskId, newStatus);
-      loadData(true);
+      await reload();
     } catch (err) {
-      setTasks(prevTasks);
+      show(previous);
       showError(err, 'The status could not be changed.');
     }
   };
 
   const handleDeleteTask = async () => {
-    if (!deleteConfirmTask) return;
     const target = deleteConfirmTask;
-    setDeleteConfirmTask(null);
-    const prevTasks = [...tasks];
-    setTasks(current => current.filter(t => t.id !== target.id));
-
     try {
-      setActionLoading(true);
       await tasksApi.deleteTask(target.id);
+      setTasks((current) => current.filter(({ id }) => id !== target.id));
       setFeedback({ type: 'success', text: `Task "${target.title}" has been deleted.` });
-      loadData(true);
     } catch (err) {
-      setTasks(prevTasks);
       setFeedback({ type: 'error', text: describeError(err, 'The task could not be deleted.') });
-    } finally {
-      setActionLoading(false);
     }
+    setDeleteConfirmTask(null);
   };
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -179,7 +151,8 @@ const Tasks = ({ startsWithForm = false }) => {
         <div className="relative w-full lg:w-72">
           <Search className="w-4 h-4 text-neutral-500 absolute left-3.5 top-3" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search tasks"
             placeholder="Search tasks..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -190,18 +163,18 @@ const Tasks = ({ startsWithForm = false }) => {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 w-full lg:w-auto">
           {/* Status Filter */}
           <select
+            aria-label="Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-2.5 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-white transition"
           >
             <option value="ALL">All Statuses</option>
-            <option value="TODO">To Do</option>
-            <option value="IN_PROGRESS">In Progress</option>
-            <option value="COMPLETED">Completed</option>
+            {TASK_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </select>
 
           {/* Priority Filter */}
           <select
+            aria-label="Priority"
             value={priorityFilter}
             onChange={(e) => setPriorityFilter(e.target.value)}
             className="px-2.5 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-white transition"
@@ -215,6 +188,7 @@ const Tasks = ({ startsWithForm = false }) => {
 
           {/* Department Filter */}
           <select
+            aria-label="Department"
             value={deptFilter}
             onChange={(e) => setDeptFilter(e.target.value)}
             className="px-2.5 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-white transition"
@@ -227,6 +201,7 @@ const Tasks = ({ startsWithForm = false }) => {
 
           {/* Assignee Filter */}
           <select
+            aria-label="Person"
             value={assigneeFilter}
             onChange={(e) => setAssigneeFilter(e.target.value)}
             className="px-2.5 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-white transition"
@@ -240,9 +215,8 @@ const Tasks = ({ startsWithForm = false }) => {
       </div>
 
       {/* Tasks Grid */}
-      {loading ? (
-        <LoadingSpinner text="Fetching tasks..." />
-      ) : filteredTasks.length === 0 ? (
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<CardsSkeleton label="the tasks" />}>
+      {filteredTasks.length === 0 ? (
         <EmptyState
           icon={CheckSquare}
           title="No tasks match your criteria"
@@ -307,6 +281,7 @@ const Tasks = ({ startsWithForm = false }) => {
           )}
         </>
       )}
+      </Loaded>
 
       {/* Task Form Modal */}
       <TaskForm
@@ -329,7 +304,6 @@ const Tasks = ({ startsWithForm = false }) => {
         title="Delete Task"
         message={`Are you sure you want to permanently delete "${deleteConfirmTask?.title}"?`}
         confirmText="Delete Task"
-        loading={actionLoading}
         onConfirm={handleDeleteTask}
         onCancel={() => setDeleteConfirmTask(null)}
       />

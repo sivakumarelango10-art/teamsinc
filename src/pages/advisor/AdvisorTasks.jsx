@@ -1,25 +1,30 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useMemo } from 'react';
 import { CheckSquare, Search, Calendar, Building2, Eye } from 'lucide-react';
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { useRealtime } from '../../hooks/useRealtime';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { useLoaded } from '../../hooks/useLoaded';
+import { Loaded } from '../../components/common/Loaded';
+import { TableSkeleton } from '../../components/common/loading';
 import { TaskStatusBadge } from '../../components/tasks/TaskStatusBadge';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import Avatar from '../../components/common/Avatar';
 import { format, parseISO } from 'date-fns';
-import { showError } from '../../utils/notices';
-import { isOverdueTask } from '../../utils/projectMetrics';
+import { isOverdueTask, TASK_STATUSES } from '../../utils/projectMetrics';
 import PersonLink from '../../components/common/PersonLink';
 
 const PRIORITY_WEIGHTS = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
 
+const NOTHING = { tasks: [], users: [], departments: [] };
+
+async function loadData() {
+  const [tasks, users, departments] = await Promise.all([tasksApi.getTasks(), usersApi.getUsers(true), departmentsApi.getDepartments()]);
+  return { tasks, users, departments };
+}
+
 const AdvisorTasks = () => {
-  const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['tasks', 'profiles', 'departments'], failure: 'Tasks could not be loaded.' });
+  const { tasks, users, departments } = data || NOTHING;
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
@@ -31,35 +36,6 @@ const AdvisorTasks = () => {
 
   // Inspection Modal
   const [selectedTask, setSelectedTask] = useState(null);
-
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allTasks, allUsers, allDepts] = await Promise.all([
-        tasksApi.getTasks(),
-        usersApi.getUsers(isSilent),
-        departmentsApi.getDepartments()
-      ]);
-      setTasks(allTasks);
-      setUsers(allUsers);
-      setDepartments(allDepts);
-    } catch (err) {
-      showError(err, 'Tasks could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization for advisor tasks inspection
-  useRealtime(
-    ['tasks', 'profiles', 'departments'],
-    () => loadData(true)
-  );
-
 
   // Filtered & Sorted Tasks
   const processedTasks = useMemo(() => {
@@ -163,7 +139,8 @@ const AdvisorTasks = () => {
         <div className="relative">
           <Search className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search tasks"
             placeholder="Search tasks by title, description, or assigned member..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
@@ -185,9 +162,7 @@ const AdvisorTasks = () => {
               className="w-full px-3 py-2 bg-black border border-neutral-800 rounded-xl text-neutral-200 text-xs focus:outline-none focus:border-purple-500 transition"
             >
               <option value="ALL">All Statuses</option>
-              <option value="TODO">Pending (TODO)</option>
-              <option value="IN_PROGRESS">In Progress</option>
-              <option value="COMPLETED">Completed</option>
+              {TASK_STATUSES.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
               <option value="OVERDUE">Overdue Tasks</option>
             </select>
           </div>
@@ -288,14 +263,13 @@ const AdvisorTasks = () => {
       </div>
 
       {/* 3. Task Table */}
-      {loading ? (
-        <LoadingSpinner text="Retrieving team task records..." />
-      ) : processedTasks.length === 0 ? (
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<TableSkeleton label="the tasks" />}>
+      {processedTasks.length === 0 ? (
         <div className="p-12 text-center rounded-2xl bg-neutral-950 border border-neutral-800 space-y-3">
           <CheckSquare className="w-8 h-8 text-neutral-600 mx-auto" />
-          <h3 className="text-sm font-bold text-white">No tasks matching current filters</h3>
+          <h3 className="text-sm font-bold text-white">{tasks.length ? 'No task fits' : 'No tasks yet'}</h3>
           <p className="text-xs text-neutral-400 max-w-sm mx-auto">
-            Try adjusting your search keywords, status filter, or assignee selection.
+            {tasks.length ? 'Change the search or the filters.' : 'Tasks of the team appear here.'}
           </p>
           {hasActiveFilters && (
             <button
@@ -422,6 +396,7 @@ const AdvisorTasks = () => {
           </table>
         </div>
       )}
+      </Loaded>
 
       {/* Task Details Modal */}
       {selectedTask && <TaskDetailsModal task={selectedTask} onClose={() => setSelectedTask(null)} />}

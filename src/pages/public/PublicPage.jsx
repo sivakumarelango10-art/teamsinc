@@ -57,7 +57,7 @@ const FEATURES = [
     'Articles in spaces for the team, a department or a project, with drafts, versions, comments and reminders to check them again. The Copilot answers from the articles you may read and names its source.'
   ]],
   ['automations', 'Automations', [
-    'The Founder and Admins build rules without code: when something happens and the conditions fit, TeamSinc sends a message, creates a task, asks for an approval or writes a report. Every run shows what was done, and a failed one can be repeated.'
+    'Build rules without code, for your own work or, as the Founder, an Admin or the manager of a department, for others: when something happens and the conditions fit, TeamSinc sends a message, creates a task, asks for an approval or writes a report. Every run shows what was done, and a failed one can be repeated.'
   ]],
   ['incidents', 'Incidents', [
     'Report a problem of a service with its severity, follow it on a timeline, and keep the cause and the lessons afterwards.'

@@ -1,5 +1,5 @@
 import { supabase } from './supabase.js';
-import { refreshAttachmentUrls } from './chatApi.js';
+import { insertMessage, refreshAttachmentUrls } from './chatApi.js';
 import { cleanUpDeletedFiles } from './storageCleanupApi.js';
 
 const PERSON = '(id, full_name, email, role, avatar_url, last_seen_at)';
@@ -99,27 +99,22 @@ export const directChatApi = {
     return data.participant_one_id === senderId ? data.participant_two_id : data.participant_one_id;
   },
 
-  async sendMessage({ conversationId, senderId, recipientId, content = '', attachment = null, metadata = {} }) {
+  async sendMessage({ id, conversationId, senderId, recipientId, content = '', attachment = null, metadata = {} }) {
     const text = content.trim() || attachment?.name;
     if (!text) throw new Error('Type a message, or add a file or voice message.');
 
-    const { data, error } = await supabase
-      .from('direct_messages')
-      .insert([{
-        conversation_id: conversationId,
-        sender_id: senderId,
-        recipient_id: recipientId,
-        content: text,
-        file_url: attachment?.url ?? null,
-        file_name: attachment?.name ?? null,
-        file_size: attachment?.size ?? null,
-        file_type: attachment?.type ?? null,
-        metadata
-      }])
-      .select(MESSAGE_COLUMNS)
-      .single();
-    if (error) throw error;
-    return data;
+    return insertMessage('direct_messages', MESSAGE_COLUMNS, {
+      id,
+      conversation_id: conversationId,
+      sender_id: senderId,
+      recipient_id: recipientId,
+      content: text,
+      file_url: attachment?.url ?? null,
+      file_name: attachment?.name ?? null,
+      file_size: attachment?.size ?? null,
+      file_type: attachment?.type ?? null,
+      metadata
+    });
   },
 
   async markAsRead(conversationId, currentUserId) {

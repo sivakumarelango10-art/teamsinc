@@ -6,7 +6,7 @@ import { useLoaded } from '../../hooks/useLoaded';
 import { showError, showNotice } from '../../utils/notices';
 import ConfirmModal from '../common/ConfirmModal';
 import { FIELD, Field, FormDialog } from '../common/FormDialog';
-import { ActionButton, Ago, Bar, Chip, Facts, Heading, History, Person, PRIMARY, PriorityChip, QUIET, RecordDialog, showDay, showTime } from '../workspace/ui';
+import { ActionButton, Ago, Bar, Chip, Facts, Heading, History, Person, PRIMARY, PriorityChip, QUIET, RecordDialog, showDay, showTime, Loaded } from '../workspace/ui';
 import { CheckInDialog, GoalDialog, ResultDialog, ValueDialog } from './GoalForms';
 import { CONFIDENCE, LEVEL_LABELS, stateChip } from './goalText';
 
@@ -31,10 +31,11 @@ const CloseDialog = ({ goal, onSaved, onClose }) => {
 export const GoalDetails = ({ id, goals, onChanged, onOpen, onClose }) => {
   const { profile, isFounder, isAdmin } = useAuth();
   const load = useCallback(() => goalsApi.getGoal(id), [id]);
-  const { data: goal, error, reload } = useLoaded(load, { tables: ['goals', 'key_results', 'goal_checkins', 'tasks'], failure: 'The goal could not be opened.' });
+  const { data: goal, ...loading } = useLoaded(load, { tables: ['goals', 'key_results', 'goal_checkins', 'tasks'], failure: 'The goal could not be opened.' });
+  const { reload } = loading;
   const [dialog, setDialog] = useState(null);
   const saved = async () => { onChanged(); await reload(); };
-  if (!goal || goal.id !== id) return <RecordDialog wide title={error ? 'Goal' : 'Loading the goal'} onClose={onClose}>{error && <p role="alert" className="text-xs text-red-300">{error}</p>}</RecordDialog>;
+  if (!goal || goal.id !== id) return <RecordDialog wide title="Goal" onClose={onClose}><Loaded {...loading} isEmpty /></RecordDialog>;
 
   const state = stateChip(goal);
   const isOpen = goal.status === 'ACTIVE';
@@ -55,7 +56,7 @@ export const GoalDetails = ({ id, goals, onChanged, onOpen, onClose }) => {
             ) : <ActionButton failure="The goal could not be opened." onAction={async () => { await goalsApi.setStatus(id, 'ACTIVE'); await saved(); }}>Open again</ActionButton>}
           </>
         )}>
-        {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+        <Loaded {...loading} />
         <div className="space-y-2">
           <p className="flex items-baseline justify-between text-xs text-neutral-400"><span>{isOpen ? 'Progress' : 'Progress when it was closed'}</span><span className="text-2xl font-extrabold tabular-nums text-white">{goal.progress}%</span></p>
           <Bar value={goal.progress} label="Progress of the goal" />

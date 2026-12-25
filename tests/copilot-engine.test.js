@@ -277,6 +277,11 @@ describe('Projects, meetings and bug reports of the Copilot', () => {
     const now = await one('SELECT status, start_time FROM public.meetings WHERE id = $1', [meeting.id]);
     assert.deepEqual([now.status, new Date(now.start_time).toISOString()], ['SCHEDULED', '2099-01-31T11:30:00.000Z']);
     assert.match((await ask(admin, 'x', [['create_meeting', { ...wanted[1], link: 'javascript:alert(1)' }]])).told[0].error, /./);
+    for (const start of ['2099-02-31T16:00', '2099-13-01T16:00', '2099-01-31T25:00', 'tomorrow']) {
+      const { told: [answer], actions } = await ask(admin, 'x', [['create_meeting', { ...wanted[1], start }]]);
+      assert.match(answer.error, /start has to look like/, start);
+      assert.equal(actions.length, 0, `${start} does not exist, so nothing is prepared`);
+    }
   });
 
   it('sends a bug report, and turns it into a task for a person once', async () => {

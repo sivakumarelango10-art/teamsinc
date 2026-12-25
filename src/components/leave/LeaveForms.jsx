@@ -4,7 +4,7 @@ import { leaveApi } from '../../api/leaveApi';
 import { WEEKDAYS } from '../../utils/calendarDays';
 import { CheckField, FIELD, Field, FormDialog } from '../common/FormDialog';
 import MemberPicker from '../chat/MemberPicker';
-import { FilePicker, QUIET } from '../workspace/ui';
+import { ActionButton, FilePicker, QUIET } from '../workspace/ui';
 import { EFFECTS } from './AvailabilityCalendar';
 
 export const ApplyDialog = ({ categories, balances, today, onSaved, onClose }) => {
@@ -109,7 +109,7 @@ export const ScheduleDialog = ({ person, schedule, onSaved, onClose }) => {
         </div>
       </fieldset>
       <Field label="Hours on a working day"><input type="number" required min={0.5} max={24} step={0.25} value={hours} onChange={(e) => setHours(e.target.value)} className={FIELD} /></Field>
-      {person?.schedule && <button type="button" className={QUIET} onClick={async () => { await leaveApi.saveSchedule({ profileId: person.id, weekdays: null }); await onSaved(); onClose(); }}>Use the working time of the company</button>}
+      {person?.schedule && <ActionButton failure="The working time could not be changed." onAction={async () => { await leaveApi.saveSchedule({ profileId: person.id, weekdays: null }); await onSaved(); onClose(); }}>Use the working time of the company</ActionButton>}
     </FormDialog>
   );
 };

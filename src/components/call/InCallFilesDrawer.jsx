@@ -1,7 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { X, FileText, Download, Upload, Loader2, Paperclip } from 'lucide-react';
-import { sendRoomMessage } from '../../api/roomMessages';
+import { sendRoomMessage, uploadToRoom } from '../../api/roomMessages';
 import { formatFileSize } from '../../utils/fileSize';
+import { describeError } from '../../utils/notices';
+import { webAddress } from '../../utils/webAddress';
 
 const InCallFilesDrawer = ({ roomId, currentUser, files = [], onShareFile, onClose }) => {
   const [isUploading, setIsUploading] = useState(false);
@@ -14,7 +16,8 @@ const InCallFilesDrawer = ({ roomId, currentUser, files = [], onShareFile, onClo
 
     // 25MB limit
     if (file.size > 25 * 1024 * 1024) {
-      setUploadError('File size exceeds 25MB limit.');
+      setUploadError('This file is larger than 25 MB.');
+      e.target.value = '';
       return;
     }
 
@@ -22,11 +25,11 @@ const InCallFilesDrawer = ({ roomId, currentUser, files = [], onShareFile, onClo
     setUploadError('');
 
     try {
-      const message = await sendRoomMessage({ roomId, sender: currentUser, file });
+      const message = await sendRoomMessage({ roomId, sender: currentUser, attachment: await uploadToRoom(roomId, file) });
       onShareFile({ id: message.id, name: message.file_name, url: message.file_url, size: message.file_size });
     } catch (err) {
       console.error('In-call file upload error:', err);
-      setUploadError(err.message || 'Upload failed. Please try again.');
+      setUploadError(describeError(err, 'The file could not be shared.'));
     } finally {
       setIsUploading(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -117,7 +120,7 @@ const InCallFilesDrawer = ({ roomId, currentUser, files = [], onShareFile, onClo
               </div>
 
               <a
-                href={file.url}
+                href={webAddress(file.url)}
                 download={file.name}
                 target="_blank"
                 rel="noreferrer"

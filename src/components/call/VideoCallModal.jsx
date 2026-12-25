@@ -234,6 +234,7 @@ const VideoCallModal = ({ call, currentUser, onLeave, onEnded }) => {
       </header>
 
       <div role="status" className="shrink-0 space-y-px text-center text-xs font-medium">
+        {rtc.status === 'connecting' && <p className="px-4 py-2 text-neutral-300">Connecting to the call…</p>}
         {rtc.status === 'reconnecting' && <p className="bg-amber-500/15 px-4 py-2 text-amber-200">Connection lost. Reconnecting…</p>}
         {rtc.status === 'full' && <p className="bg-red-500/15 px-4 py-2 text-red-200">This call is full. Try again when someone leaves.</p>}
         {recorders.length > 0 && <p className="bg-red-500/15 px-4 py-2 text-red-200">{recorders.join(', ')} {recorders.length > 1 ? 'are' : 'is'} recording this call.</p>}

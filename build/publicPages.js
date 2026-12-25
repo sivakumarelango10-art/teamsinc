@@ -50,11 +50,12 @@ const replaceOnce = (html, pattern, text) => {
 };
 
 function pageHtml(appHtml, page, content) {
-  let html = replaceOnce(appHtml, /<!-- app only -->[\s\S]*<!-- \/app only -->/, headOf(page));
+  let html = replaceOnce(appHtml, /<!-- app only -->[\s\S]*?<!-- \/app only -->/, headOf(page)); // the head comes first
+  html = replaceOnce(html, /\s*<!-- app only -->[\s\S]*?<!-- \/app only -->/, '');
   html = replaceOnce(html, /(<div id="root"[^>]*>)<\/div>/, `<div id="root">${content}</div>`);
   if (page.needsApp) return html;
   // These pages are read, not used: no code of the app, only the way into it from the start page.
-  html = html.replace(/\s*<script>[\s\S]*?<\/script>/g, '').replace(/\s*<script type="module"[^>]*><\/script>/g, '').replace(/\s*<link rel="(modulepreload|dns-prefetch)"[^>]*>/g, '').replace(/\s*<link rel="preconnect" href="[^"]*supabase[^"]*"[^>]*>/g, '');
+  html = html.replace(/\s*<script>[\s\S]*?<\/script>/g, '').replace(/\s*<script type="module"[^>]*><\/script>/g, '').replace(/\s*<link rel="(modulepreload|dns-prefetch)"[^>]*>/g, '').replace(/\s*<link rel="preconnect" href="[^"]*supabase[^"]*"[^>]*>/g, '').replace(' media="print"', '');
   return page.path === '/' ? replaceOnce(html, /<head>/, '<head>\n    <script src="/start.js"></script>') : html;
 }
 

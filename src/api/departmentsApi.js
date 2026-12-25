@@ -50,20 +50,22 @@ export const departmentsApi = {
     return members;
   },
 
-  /** New people go in before others are taken out, so a failure never empties the department. */
-  async setDepartmentMembers(departmentId, userIds) {
-    if (userIds.length > 0) {
+  /** Changes only what differs between both lists of ids. New people go in before others are taken out. */
+  async changeDepartmentMembers(departmentId, before, after) {
+    const added = after.filter((id) => !before.includes(id));
+    const removed = before.filter((id) => !after.includes(id));
+    if (added.length > 0) {
       const { error } = await supabase
         .from('department_members')
-        .upsert(userIds.map((user_id) => ({ department_id: departmentId, user_id })), {
+        .upsert(added.map((user_id) => ({ department_id: departmentId, user_id })), {
           onConflict: 'department_id,user_id', ignoreDuplicates: true
         });
       if (error) throw error;
     }
-    let removal = supabase.from('department_members').delete().eq('department_id', departmentId);
-    if (userIds.length > 0) removal = removal.not('user_id', 'in', `(${userIds.join(',')})`);
-    const { error } = await removal;
-    if (error) throw error;
+    if (removed.length > 0) {
+      const { error } = await supabase.from('department_members').delete().eq('department_id', departmentId).in('user_id', removed);
+      if (error) throw error;
+    }
   },
 
   async removeMemberFromDepartment(departmentId, userId) {

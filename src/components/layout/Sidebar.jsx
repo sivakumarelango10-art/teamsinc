@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, Link, useLocation } from 'react-router-dom';
 import { Bug, ChevronDown, ChevronRight, LogOut } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
@@ -13,6 +13,13 @@ const Sidebar = ({ isOpen, onClose }) => {
   const { pathname } = useLocation();
   const [toggled, setToggled] = useState({}); // what the person opened or closed; everything else follows the page
 
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const closeOnEscape = (event) => { if (event.key === 'Escape') onClose(); };
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [isOpen, onClose]);
+
   return (
     <>
       {/* Mobile Backdrop */}
@@ -25,8 +32,8 @@ const Sidebar = ({ isOpen, onClose }) => {
 
       {/* Sidebar container */}
       <aside
-        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-black border-r border-neutral-800 flex flex-col justify-between transition-transform duration-200 ease-in-out lg:translate-x-0 ${
-          isOpen ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed top-0 bottom-0 left-0 z-50 w-64 bg-black border-r border-neutral-800 flex flex-col justify-between transition-[transform,visibility] duration-200 ease-in-out lg:translate-x-0 ${
+          isOpen ? 'translate-x-0' : 'invisible -translate-x-full lg:visible'
         }`}
       >
         <div className="flex h-16 shrink-0 items-center justify-between border-b border-neutral-800 px-6">

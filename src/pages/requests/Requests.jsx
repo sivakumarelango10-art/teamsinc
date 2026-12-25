@@ -64,7 +64,7 @@ const Requests = () => {
   return (
     <Page
       title="Requests" description="Ask for what you need, and decide what waits for you. Leave, expenses, timesheets, documents and automations are approved here too."
-      actions={<button type="button" className={PRIMARY} onClick={() => setDialog({ type: 'new' })}><Plus className="h-4 w-4" /> New request</button>}
+      actions={<button type="button" className={PRIMARY} disabled={!categories.length} onClick={() => setDialog({ type: 'new' })}><Plus className="h-4 w-4" /> New request</button>}
     >
       <Tabs label="Lists of requests" value={box} onChange={(value) => go({ box: value })} tabs={[
         ['inbox', 'Waiting for me', counts.inbox], ['mine', 'Made by me'], ['overdue', 'Overdue', counts.overdue], ['approved', 'Approved'], ['rejected', 'Rejected'], ['recent', 'Recently decided'], ['all', 'All'],
@@ -73,6 +73,7 @@ const Requests = () => {
 
       {box === 'kinds' && canManage ? (
         <Panel title="Kinds of requests" actions={<button type="button" className={QUIET} onClick={() => setDialog({ type: 'category' })}><Plus className="h-3.5 w-3.5" /> New kind</button>}>
+          <Loaded {...overview} isEmpty={!overview.data} />
           <ul className="divide-y divide-neutral-800">
             {categories.map((category) => (
               <li key={category.id} className="flex flex-wrap items-center gap-3 px-4 py-3.5">

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Calendar,
   Clock,
@@ -16,7 +16,7 @@ import {
   Users
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { meetingsApi } from '../../api/meetingsApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { LiveCountdown } from '../../components/meetings/LiveCountdown';
@@ -26,12 +26,16 @@ import MeetingCalendarView from '../../components/meetings/MeetingCalendarView';
 import MyAttendanceView from '../../components/meetings/MyAttendanceView';
 import AttendanceReportsView from '../../components/meetings/AttendanceReportsView';
 import Avatar from '../../components/common/Avatar';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { CardsSkeleton } from '../../components/common/loading';
+import { ActionButton } from '../../components/workspace/ui';
 import { StartAttendanceModal } from '../../components/meetings/StartAttendanceModal';
 import PersonLink from '../../components/common/PersonLink';
-import { describeError, showError } from '../../utils/notices';
+import { showError } from '../../utils/notices';
 import { toDayString } from '../../utils/projectMetrics';
 import { formatMeetingTime, getMeetingTypeLabel, MEETING_TYPES, msUntilStatusChange } from '../../utils/meetings';
+
+const NOTHING = { meetings: [], stats: {}, notifications: [] };
 
 const MeetingHub = () => {
   const { isFounder, isAdmin } = useAuth();
@@ -58,12 +62,8 @@ const MeetingHub = () => {
   }, [isFounderOrAdmin]);
 
   // Meeting states
-  const [meetings, setMeetings] = useState([]);
-  const [stats, setStats] = useState({});
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [loadError, setLoadError] = useState('');
-  const latestLoad = useRef(0);
+  const { data: hub, reload: loadData, setData: setHub, ...state } = useLoaded(meetingsApi.getHub, { tables: ['meetings', 'meeting_participants', 'meeting_notifications'], failure: 'The meetings could not be loaded.' });
+  const { meetings, stats, notifications } = hub || NOTHING;
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -78,7 +78,6 @@ const MeetingHub = () => {
   const [isStartingDiscussion, setIsStartingDiscussion] = useState(false);
 
   // Notifications Popover
-  const [notifications, setNotifications] = useState([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [copiedId, setCopiedId] = useState(null);
 
@@ -88,34 +87,6 @@ const MeetingHub = () => {
       .then(setDepartmentsList)
       .catch((err) => showError(err, 'The departments could not be loaded.'));
   }, []);
-
-  // Only the newest answer counts: an older one can arrive later. What is on the page stays when loading fails.
-  const loadData = useCallback(async () => {
-    const load = ++latestLoad.current;
-    setRefreshing(true);
-    try {
-      const hub = await meetingsApi.getHub();
-      if (load !== latestLoad.current) return;
-      setMeetings(hub.meetings);
-      setStats(hub.stats);
-      setNotifications(hub.notifications);
-      setLoadError('');
-    } catch (err) {
-      if (load === latestLoad.current) setLoadError(describeError(err, 'The meetings could not be loaded.'));
-    } finally {
-      if (load === latestLoad.current) {
-        setLoading(false);
-        setRefreshing(false);
-      }
-    }
-  }, []);
-
-  // Initial load
-  useEffect(() => {
-    loadData();
-  }, [loadData]);
-
-  useRealtime(['meetings', 'meeting_participants', 'meeting_notifications'], loadData, { debounceMs: 250 });
 
   // A meeting starts and ends without any change in the database.
   useEffect(() => {
@@ -139,7 +110,7 @@ const MeetingHub = () => {
   const handleReadNotification = async (notifId) => {
     try {
       await meetingsApi.markNotificationAsRead(notifId);
-      setNotifications(prev => prev.map(n => n.id === notifId ? { ...n, is_read: true } : n));
+      setHub((current) => ({ ...current, notifications: current.notifications.map((n) => (n.id === notifId ? { ...n, is_read: true } : n)) }));
     } catch (err) {
       showError(err, 'The notification could not be marked as read.');
     }
@@ -215,9 +186,11 @@ const MeetingHub = () => {
         {/* Header Right Actions */}
         <div className="flex w-full flex-wrap items-center gap-3 md:w-auto md:flex-nowrap md:justify-end">
           {/* Notifications Button */}
-          <div className="relative">
+          <div className="relative" onKeyDown={(event) => { if (event.key === 'Escape') setShowNotifications(false); }}>
             <button
               type="button"
+              aria-label={`Meeting notifications, ${unreadCount} unread`}
+              aria-expanded={showNotifications}
               onClick={() => setShowNotifications(!showNotifications)}
               className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition relative"
               title="Meeting Notifications"
@@ -253,10 +226,11 @@ const MeetingHub = () => {
                     </div>
                   ) : (
                     notifications.map((n) => (
-                      <div
+                      <button
                         key={n.id}
+                        type="button"
                         onClick={() => handleReadNotification(n.id)}
-                        className={`p-3 rounded-xl border text-xs cursor-pointer transition space-y-1 ${
+                        className={`block w-full text-left p-3 rounded-xl border text-xs cursor-pointer transition space-y-1 ${
                           n.is_read
                             ? 'bg-neutral-900/30 border-neutral-800/60 text-neutral-400'
                             : 'bg-neutral-900/80 border-blue-500/40 text-neutral-200'
@@ -269,7 +243,7 @@ const MeetingHub = () => {
                           </span>
                         </div>
                         <p className="text-[11px] text-neutral-300 leading-snug">{n.message}</p>
-                      </div>
+                      </button>
                     ))
                   )}
                 </div>
@@ -278,16 +252,15 @@ const MeetingHub = () => {
           </div>
 
           {/* Refresh Button */}
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={refreshing}
+          <ActionButton
+            onAction={loadData}
+            failure="The meetings could not be loaded."
             aria-label="Refresh meetings"
-            className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition"
+            className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800 transition disabled:opacity-50"
             title="Refresh Meetings"
           >
-            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-blue-400' : ''}`} />
-          </button>
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+          </ActionButton>
 
           {isFounder && (
             <button type="button" onClick={() => setIsStartingDiscussion(true)} className="flex items-center gap-2 whitespace-nowrap rounded-xl border border-neutral-700 bg-neutral-900 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-neutral-800">
@@ -380,9 +353,10 @@ const MeetingHub = () => {
       {/* ================= REAL-TIME KPI COUNTER CARDS ================= */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-7 gap-3">
         {/* Total Meetings */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('overview')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'overview'
               ? 'bg-neutral-900 border-neutral-600 ring-1 ring-neutral-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -390,15 +364,16 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-neutral-400 block truncate">Total</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-white font-mono">{stats.totalMeetings || 0}</span>
+            <span className="text-2xl font-bold text-white font-mono">{stats.totalMeetings ?? '–'}</span>
             <Layers className="w-4 h-4 text-neutral-500" />
           </div>
-        </div>
+        </button>
 
         {/* Scheduled Today */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('today')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'today'
               ? 'bg-neutral-900 border-blue-500 ring-1 ring-blue-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -406,15 +381,16 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-blue-400 block truncate">Today</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-blue-400 font-mono">{stats.scheduledToday || 0}</span>
+            <span className="text-2xl font-bold text-blue-400 font-mono">{stats.scheduledToday ?? '–'}</span>
             <Calendar className="w-4 h-4 text-blue-500/70" />
           </div>
-        </div>
+        </button>
 
         {/* Upcoming */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('upcoming')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'upcoming'
               ? 'bg-neutral-900 border-indigo-500 ring-1 ring-indigo-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -422,27 +398,29 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-indigo-400 block truncate">Upcoming</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-indigo-400 font-mono">{stats.upcomingMeetings || 0}</span>
+            <span className="text-2xl font-bold text-indigo-400 font-mono">{stats.upcomingMeetings ?? '–'}</span>
             <Clock className="w-4 h-4 text-indigo-500/70" />
           </div>
-        </div>
+        </button>
 
         {/* Starting Soon */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('upcoming')}
-          className="p-4 rounded-xl bg-neutral-950/70 hover:bg-neutral-900/60 border border-neutral-800 cursor-pointer transition"
+          className="text-left p-4 rounded-xl bg-neutral-950/70 hover:bg-neutral-900/60 border border-neutral-800 cursor-pointer transition"
         >
           <span className="text-[11px] font-semibold text-amber-400 block truncate">Starting Soon</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-amber-400 font-mono">{stats.startingSoon || 0}</span>
+            <span className="text-2xl font-bold text-amber-400 font-mono">{stats.startingSoon ?? '–'}</span>
             <Radio className="w-4 h-4 text-amber-500/70" />
           </div>
-        </div>
+        </button>
 
         {/* Currently Live */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('live')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'live'
               ? 'bg-neutral-900 border-emerald-500 ring-1 ring-emerald-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -450,18 +428,19 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-emerald-400 block truncate">Live Now</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-emerald-400 font-mono">{stats.currentlyLive || 0}</span>
+            <span className="text-2xl font-bold text-emerald-400 font-mono">{stats.currentlyLive ?? '–'}</span>
             <span className="relative flex h-3 w-3">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
               <span className="relative inline-flex rounded-full h-3 w-3 bg-emerald-500"></span>
             </span>
           </div>
-        </div>
+        </button>
 
         {/* Completed */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('past')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'past'
               ? 'bg-neutral-900 border-neutral-500 ring-1 ring-neutral-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -469,15 +448,16 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-neutral-400 block truncate">Completed</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-neutral-300 font-mono">{stats.completedMeetings || 0}</span>
+            <span className="text-2xl font-bold text-neutral-300 font-mono">{stats.completedMeetings ?? '–'}</span>
             <CheckCircle2 className="w-4 h-4 text-neutral-500" />
           </div>
-        </div>
+        </button>
 
         {/* Cancelled */}
-        <div
+        <button
+          type="button"
           onClick={() => setActiveTab('cancelled')}
-          className={`p-4 rounded-xl border cursor-pointer transition ${
+          className={`text-left p-4 rounded-xl border cursor-pointer transition ${
             activeTab === 'cancelled'
               ? 'bg-neutral-900 border-red-500 ring-1 ring-red-500'
               : 'bg-neutral-950/70 hover:bg-neutral-900/60 border-neutral-800'
@@ -485,10 +465,10 @@ const MeetingHub = () => {
         >
           <span className="text-[11px] font-semibold text-red-400 block truncate">Cancelled</span>
           <div className="mt-1 flex items-baseline justify-between">
-            <span className="text-2xl font-bold text-red-400 font-mono">{stats.cancelledMeetings || 0}</span>
+            <span className="text-2xl font-bold text-red-400 font-mono">{stats.cancelledMeetings ?? '–'}</span>
             <AlertCircle className="w-4 h-4 text-red-500/70" />
           </div>
-        </div>
+        </button>
       </div>
 
       {/* ================= NAVIGATION TABS & SEARCH ================= */}
@@ -552,25 +532,16 @@ const MeetingHub = () => {
         )}
       </div>
 
-      {loadError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-300">
-          <span>{loadError}{meetings.length > 0 && ' You are looking at the last loaded meetings.'}</span>
-          <button type="button" onClick={loadData} disabled={refreshing} className="rounded-xl border border-neutral-700 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-neutral-900 disabled:opacity-50">Try again</button>
-        </div>
-      )}
-
       {/* ================= CONTENT VIEWS ================= */}
-      {loadError && !meetings.length && !['my-attendance', 'attendance-reports'].includes(activeTab) ? null : loading ? (
-        <div className="py-20 flex justify-center">
-          <LoadingSpinner text="Synchronizing Meeting Hub..." size="medium" />
-        </div>
-      ) : activeTab === 'my-attendance' ? (
+      {activeTab === 'my-attendance' ? (
         <MyAttendanceView />
       ) : activeTab === 'attendance-reports' ? (
         <AttendanceReportsView
           onOpenMeeting={openAttendance}
         />
-      ) : activeTab === 'calendar' ? (
+      ) : (
+      <Loaded {...state} reload={loadData} isEmpty={!hub} skeleton={<CardsSkeleton label="the meetings" />}>
+      {activeTab === 'calendar' ? (
         <MeetingCalendarView
           meetings={meetings}
           onSelectMeeting={openMeeting}
@@ -646,7 +617,7 @@ const MeetingHub = () => {
                   <h3 className={`text-base font-bold text-white group-hover:text-blue-400 transition leading-snug line-clamp-2 ${
                     isCancelled ? 'line-through text-neutral-400' : ''
                   }`}>
-                    {meeting.title}
+                    <button type="button" className="text-left">{meeting.title}</button>
                   </h3>
 
                   {/* Date & Time */}
@@ -721,6 +692,8 @@ const MeetingHub = () => {
             );
           })}
         </div>
+      )}
+      </Loaded>
       )}
 
       {/* ================= MODALS ================= */}

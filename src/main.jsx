@@ -6,11 +6,13 @@ import './index.css';
 import { StatusPage } from './pages/common/StatusPage';
 import { watchAnalytics } from './utils/analytics';
 import { watchPageErrors } from './utils/errorReporter';
+import { forgetReloads } from './utils/lazyWithRetry';
 
 // Automated Vite Chunk / Module Preload Error Recovery
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
     console.warn('[TeamSync] Vite module preload error detected:', event);
+    if (navigator.onLine === false) return; // loading again would show the error page of the browser
     const key = 'teamsync_preload_reload';
     try {
       const lastReload = parseInt(sessionStorage.getItem(key) || '0', 10);
@@ -27,18 +29,10 @@ if (typeof window !== 'undefined') {
   });
 
   // Clean stale reload markers after 30 seconds of stable session
-  setTimeout(() => {
-    try {
-      Object.keys(sessionStorage).forEach((key) => {
-        if (key.startsWith('teamsync_reload_') || key.startsWith('teamsync_preload_')) {
-          sessionStorage.removeItem(key);
-        }
-      });
-    } catch {
-      // Storage is blocked, so there are no markers.
-    }
-  }, 30000);
+  setTimeout(forgetReloads, 30000);
 }
+
+document.getElementById('fonts').media = 'all'; // see index.html
 
 watchPageErrors();
 

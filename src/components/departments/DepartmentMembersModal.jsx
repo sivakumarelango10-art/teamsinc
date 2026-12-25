@@ -1,46 +1,32 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
+import { useLoaded } from '../../hooks/useLoaded';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
+import { describeError } from '../../utils/notices';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import { X, Search, Check, Building2, Loader2, Info } from 'lucide-react';
 
+const NOTHING = { users: [], memberships: {} };
+
+async function loadPeople() {
+  const [users, memberships] = await Promise.all([usersApi.getUsers(), departmentsApi.getAllDepartmentMemberships()]);
+  return { users, memberships };
+}
+
 const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
-  const [allUsers, setAllUsers] = useState([]);
-  const [allMemberships, setAllMemberships] = useState({});
-  const [selectedUserIds, setSelectedUserIds] = useState([]);
+  const [changedIds, setChangedIds] = useState(null); // null: nothing changed yet
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  // Saving a list that never loaded would remove everybody.
   const [error, setError] = useState('');
   const dialogRef = useDialog(true, onClose);
-
-  useEffect(() => {
-    const fetchData = async () => {
-      try {
-        setLoading(true);
-        const [users, memberships] = await Promise.all([
-          usersApi.getUsers(),
-          departmentsApi.getAllDepartmentMemberships()
-        ]);
-        setAllUsers(users || []);
-        setAllMemberships(memberships || {});
-
-        const currentMembers = memberships[department?.id] || [];
-        setSelectedUserIds(currentMembers.map(u => u.id));
-      } catch (err) {
-        console.error('Failed to load department members:', err);
-        setError('Failed to load team members');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (department) {
-      fetchData();
-    }
-  }, [department]);
+  const { data, reload, ...state } = useLoaded(loadPeople, { failure: 'The people could not be loaded.' });
+  const { users, memberships } = data || NOTHING;
+  const memberIds = (memberships[department.id] || []).map(({ id }) => id);
+  const selectedUserIds = changedIds || memberIds;
+  const setSelectedUserIds = (change) => setChangedIds(change(selectedUserIds));
 
   const toggleUser = (userId) => {
     setSelectedUserIds(prev =>
@@ -59,22 +45,20 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
   };
 
   const handleSave = async () => {
-    if (!department) return;
     try {
       setSaving(true);
       setError('');
-      await departmentsApi.setDepartmentMembers(department.id, selectedUserIds);
-      if (onUpdated) onUpdated();
+      await departmentsApi.changeDepartmentMembers(department.id, memberIds, selectedUserIds);
+      onUpdated();
       onClose();
     } catch (err) {
-      console.error('Failed to save members:', err);
-      setError(err.message || 'Failed to save department members');
+      setError(describeError(err, 'The members could not be saved.'));
     } finally {
       setSaving(false);
     }
   };
 
-  const filteredUsers = allUsers.filter(u => {
+  const filteredUsers = users.filter(u => {
     const query = searchQuery.toLowerCase();
     const nameMatch = u.full_name?.toLowerCase().includes(query);
     const emailMatch = u.email?.toLowerCase().includes(query);
@@ -99,14 +83,14 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-lg font-bold text-white tracking-tight">
-                  {department?.name}
+                  {department.name}
                 </h2>
                 <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-950/80 border border-emerald-800 text-emerald-400 font-bold uppercase">
                   {selectedUserIds.length} {selectedUserIds.length === 1 ? 'Member' : 'Members'}
                 </span>
               </div>
               <p className="text-xs text-neutral-400 mt-0.5 line-clamp-1">
-                {department?.description || 'Assign members to this department. Team members can belong to multiple departments.'}
+                {department.description || 'Assign members to this department. Team members can belong to multiple departments.'}
               </p>
             </div>
           </div>
@@ -132,7 +116,7 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
               onClick={handleSelectAll}
               className="text-[11px] text-neutral-300 hover:text-white underline cursor-pointer"
             >
-              Select Visible
+              Select all shown
             </button>
             <span>•</span>
             <button
@@ -140,7 +124,7 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
               onClick={handleClearAll}
               className="text-[11px] text-neutral-300 hover:text-white underline cursor-pointer"
             >
-              Clear All
+              Clear all shown
             </button>
           </div>
         </div>
@@ -150,7 +134,8 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
           <div className="relative">
             <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search people"
               placeholder="Search team members by name, email, or role..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
@@ -161,28 +146,23 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
 
         {/* Members List */}
         <div className="p-4 overflow-y-auto flex-1 space-y-2">
-          {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center text-neutral-500 gap-3">
-              <Loader2 className="w-6 h-6 animate-spin text-neutral-400" />
-              <span className="text-xs">Loading team directory...</span>
-            </div>
-          ) : filteredUsers.length === 0 ? (
-            <div className="py-12 text-center text-neutral-500 text-xs">
-              No team members match your search criteria.
-            </div>
-          ) : (
-            filteredUsers.map((user) => {
+          <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<TableSkeleton label="the team" rows={4} />}>
+            {filteredUsers.length === 0 && <p className="py-12 text-center text-xs text-neutral-400">Nobody fits this search.</p>}
+            {filteredUsers.map((user) => {
               const isSelected = selectedUserIds.includes(user.id);
 
               // Find other departments this user is in
-              const otherDepts = Object.keys(allMemberships)
-                .filter(dId => dId !== department?.id && (allMemberships[dId] || []).some(m => m.id === user.id));
+              const otherDepts = Object.keys(memberships)
+                .filter(dId => dId !== department.id && (memberships[dId] || []).some(m => m.id === user.id));
 
               return (
-                <div
+                <button
                   key={user.id}
+                  type="button"
+                  role="checkbox"
+                  aria-checked={isSelected}
                   onClick={() => toggleUser(user.id)}
-                  className={`p-3 rounded-2xl border transition-all flex items-center justify-between cursor-pointer select-none ${
+                  className={`w-full p-3 text-left rounded-2xl border transition-all flex items-center justify-between cursor-pointer select-none ${
                     isSelected
                       ? 'bg-neutral-900/90 border-neutral-600 shadow-sm'
                       : 'bg-neutral-950 border-neutral-850 hover:border-neutral-750 hover:bg-neutral-900/40'
@@ -238,15 +218,15 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
                       </span>
                     </div>
                   )}
-                </div>
+                </button>
               );
-            })
-          )}
+            })}
+          </Loaded>
         </div>
 
         {/* Error message */}
         {error && (
-          <div className="px-6 py-2 bg-red-950/40 border-t border-red-800/60 text-xs text-red-300">
+          <div role="alert" className="px-6 py-2 bg-red-950/40 border-t border-red-800/60 text-xs text-red-300">
             {error}
           </div>
         )}
@@ -267,7 +247,7 @@ const DepartmentMembersModal = ({ department, onClose, onUpdated }) => {
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving}
+              disabled={saving || !changedIds}
               className="px-5 py-2.5 text-xs font-bold text-black bg-white hover:bg-neutral-200 rounded-xl transition shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
             >
               {saving ? (

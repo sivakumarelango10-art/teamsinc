@@ -6,7 +6,7 @@ import { useLoaded } from '../../hooks/useLoaded';
 import { showError } from '../../utils/notices';
 import ConfirmModal from '../common/ConfirmModal';
 import MarkdownRenderer from '../common/MarkdownRenderer';
-import { ActionButton, Chip, Facts, FileList, FilePicker, Heading, Person, PRIMARY, QUIET, RecordDialog, showTime } from '../workspace/ui';
+import { ActionButton, Chip, Facts, FileList, FilePicker, Heading, Person, PRIMARY, QUIET, RecordDialog, showTime, Loaded } from '../workspace/ui';
 import { IncidentDialog, StatusDialog, TextDialog, UpdateDialog } from './IncidentForms';
 import { SEVERITY_TONES, STATUS_LABELS, STATUS_TONES, TYPE_LABELS, UPDATE_KINDS } from './incidentText';
 
@@ -44,11 +44,12 @@ const Assistant = ({ incident, onDraft, onHypothesis }) => {
 export const IncidentDetails = ({ id, labels, canAssign, onChanged, onOpen, onClose }) => {
   const { isFounder } = useAuth();
   const load = useCallback(() => incidentsApi.getIncident(id), [id]);
-  const { data: incident, error, reload } = useLoaded(load, { tables: ['incidents', 'incident_updates'], failure: 'The incident could not be opened.' });
+  const { data: incident, ...loading } = useLoaded(load, { tables: ['incidents', 'incident_updates'], failure: 'The incident could not be opened.' });
+  const { reload } = loading;
   const [dialog, setDialog] = useState(null);
   const close = () => setDialog(null);
   const saved = async () => { onChanged(); await reload(); };
-  if (incident?.id !== id) return <RecordDialog wide title={error ? 'Incident' : 'Loading the incident'} onClose={onClose}>{error && <p role="alert" className="text-xs text-red-300">{error}</p>}</RecordDialog>;
+  if (incident?.id !== id) return <RecordDialog wide title="Incident" onClose={onClose}><Loaded {...loading} isEmpty /></RecordDialog>;
   const { canManage, canWrite } = incident;
 
   return (
@@ -63,7 +64,7 @@ export const IncidentDetails = ({ id, labels, canAssign, onChanged, onOpen, onCl
             {canManage && <button type="button" className={PRIMARY} onClick={() => setDialog({ type: 'status' })}>Change status</button>}
           </>
         )}>
-        {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+        <Loaded {...loading} />
         {incident.description && <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-neutral-200">{incident.description}</p>}
         <Facts items={[
           ['Kind', TYPE_LABELS[incident.type]], ['Affected', incident.impact], ['Service', incident.service], ['Looked after by', <Person key="o" person={incident.owner} />], ['Reported by', incident.source === 'SYSTEM' ? 'TeamSinc' : <Person key="r" person={incident.reporter} fallback="Former member" />],

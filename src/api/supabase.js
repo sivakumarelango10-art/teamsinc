@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { fetchInTime } from '../utils/fetchInTime.js';
 import { isSignInAnswer } from '../utils/signInAddress.js';
 
 const supabaseUrl =
@@ -30,6 +31,10 @@ export const onPageClose = (handler) => {
   return () => pageCloseHandlers.delete(handler);
 };
 
+const ANSWER_MS = 30_000;
+/** Files may take as long as the connection needs. Everything else has to answer in time. */
+const fetchFromSupabase = (url, init) => (String(url).startsWith(`${supabaseUrl}/storage/`) ? fetch(url, init) : fetchInTime(url, init, ANSWER_MS));
+
 export const supabase = isConfigured
-  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: isSignInAnswer } })
+  ? createClient(supabaseUrl, supabaseAnonKey, { auth: { detectSessionInUrl: isSignInAnswer }, global: { fetch: fetchFromSupabase } })
   : null;

@@ -121,4 +121,11 @@ describe('Dates of a recurring meeting', () => {
     assert.deepEqual(starts(monthly).map((day) => day.slice(0, 10)), ['2026-01-31', '2026-03-31', '2026-05-31']);
     assert.equal(expandRecurrence(rule({ frequency: 'DAILY', count: 5000 }), 'UTC').length, 30);
   });
+
+  it('refuses weekdays and time zones that do not exist', () => {
+    for (const daysOfWeek of [[7], ['1'], [1.5], [null], 'MON', [2, -1]]) {
+      assert.throws(() => expandRecurrence(rule({ frequency: 'WEEKLY', daysOfWeek }), 'UTC'), { statusCode: 400 }, JSON.stringify(daysOfWeek));
+    }
+    assert.throws(() => expandRecurrence(rule({ frequency: 'DAILY' }), 'Mars/Base'), { statusCode: 400 });
+  });
 });

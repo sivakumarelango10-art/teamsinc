@@ -36,12 +36,13 @@ const AnswerDialog = ({ suggestion, onSaved, onClose }) => {
 
 const Discussion = ({ suggestion, onChanged }) => {
   const [text, setText] = useState('');
+  const [isSending, setIsSending] = useState(false);
   return (
     <div className="space-y-3 rounded-xl border border-neutral-800 p-3 text-xs">
       {suggestion.comments.map((comment) => <div key={comment.id} className="space-y-1"><p className="flex flex-wrap items-center gap-2 text-neutral-400"><Person person={comment.author} fallback="Former member" /><Ago at={comment.at} /></p><p className="whitespace-pre-wrap break-words leading-relaxed text-neutral-200">{comment.body}</p></div>)}
       {suggestion.isAnonymous && <p className="text-neutral-400">The author stays unknown. A comment here shows your name.</p>}
-      <form className="flex gap-2" onSubmit={async (event) => { event.preventDefault(); try { await recognitionApi.comment(suggestion.id, text); setText(''); await onChanged(); } catch (err) { showError(err, 'The comment could not be saved.'); } }}>
-        <input value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} aria-label="Comment" placeholder="Write a comment" className={`${FIELD} text-xs`} /><button type="submit" disabled={!text.trim()} className={QUIET}>Send</button>
+      <form className="flex gap-2" onSubmit={async (event) => { event.preventDefault(); if (isSending) return; setIsSending(true); try { await recognitionApi.comment(suggestion.id, text); setText(''); await onChanged(); } catch (err) { showError(err, 'The comment could not be saved.'); } finally { setIsSending(false); } }}>
+        <input value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} aria-label="Comment" placeholder="Write a comment" className={`${FIELD} text-xs`} /><button type="submit" disabled={isSending || !text.trim()} className={QUIET}>Send</button>
       </form>
     </div>
   );

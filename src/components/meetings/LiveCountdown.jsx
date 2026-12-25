@@ -73,7 +73,7 @@ export const LiveCountdown = ({
     const elapsedMinutes = Math.floor(elapsedMs / (60 * 1000));
     return (
       <span
-        aria-live="polite"
+        role="timer"
         className={`inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-500/50 shadow-sm shadow-emerald-500/20 ${className}`}
       >
         <span className="relative flex h-2 w-2">
@@ -93,7 +93,7 @@ export const LiveCountdown = ({
   if (isStartingSoon) {
     return (
       <span
-        aria-live="polite"
+        role="timer"
         className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-950/60 text-amber-300 border border-amber-500/50 animate-pulse ${className}`}
       >
         {showIcon && <Radio className="w-3.5 h-3.5 text-amber-400 animate-spin" style={{ animationDuration: '3s' }} />}
@@ -106,7 +106,7 @@ export const LiveCountdown = ({
   // Future scheduled meeting
   return (
     <span
-      aria-live="off"
+      role="timer"
       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-neutral-900/90 text-neutral-300 border border-neutral-800 ${
         size === 'large' ? 'text-sm px-3.5 py-1.5' : ''
       } ${className}`}

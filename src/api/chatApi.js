@@ -45,6 +45,18 @@ export function getAttachmentType(file) {
   return 'document';
 }
 
+/** Stores a message once: sent again with the same id, because no answer arrived, it returns the stored one. */
+export async function insertMessage(table, columns, row) {
+  const { data, error } = await supabase.from(table).insert([row]).select(columns).single();
+  if (error?.code === '23505') {
+    const { data: stored, error: failure } = await supabase.from(table).select(columns).eq('id', row.id).single();
+    if (failure) throw failure;
+    return stored;
+  }
+  if (error) throw error;
+  return data;
+}
+
 export const chatApi = {
   /** Group messages use the same table: pass channel 'group' together with the group id. */
   async getMessages(limit = 100, before = null, channel = 'general', groupId = null) {
@@ -77,31 +89,26 @@ export const chatApi = {
   },
 
   /** The database fills in the sender from the signed-in profile. */
-  async sendMessage({ content = '', sender, attachment = null, channel = 'general', groupId = null, mentions = [], metadata = {} }) {
+  async sendMessage({ id, content = '', sender, attachment = null, channel = 'general', groupId = null, mentions = [], metadata = {} }) {
     const text = content.trim() || attachment?.name;
     if (!text) throw new Error('Type a message, or add a file or voice message.');
 
-    const { data, error } = await supabase
-      .from('messages')
-      .insert([{
-        content: text,
-        sender_id: sender.id,
-        sender_name: sender.full_name,
-        sender_email: sender.email,
-        sender_role: sender.role,
-        file_url: attachment?.url ?? null,
-        file_name: attachment?.name ?? null,
-        file_size: attachment?.size ?? null,
-        file_type: attachment?.type ?? null,
-        channel: groupId ? 'group' : channel,
-        group_id: groupId,
-        mentions,
-        metadata
-      }])
-      .select(MESSAGE_COLUMNS)
-      .single();
-    if (error) throw error;
-    return data;
+    return insertMessage('messages', MESSAGE_COLUMNS, {
+      id,
+      content: text,
+      sender_id: sender.id,
+      sender_name: sender.full_name,
+      sender_email: sender.email,
+      sender_role: sender.role,
+      file_url: attachment?.url ?? null,
+      file_name: attachment?.name ?? null,
+      file_size: attachment?.size ?? null,
+      file_type: attachment?.type ?? null,
+      channel: groupId ? 'group' : channel,
+      group_id: groupId,
+      mentions,
+      metadata
+    });
   },
 
   async deleteMessage(messageId) {

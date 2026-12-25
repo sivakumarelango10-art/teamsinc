@@ -9,6 +9,7 @@ import Avatar from '../common/Avatar';
 import GroupAvatar from './GroupAvatar';
 import GroupDetailsFields from './GroupDetailsFields';
 import MemberPicker from './MemberPicker';
+import { describeError } from '../../utils/notices';
 
 const ROLE_BADGES = {
   OWNER: { label: 'Owner', className: 'border-amber-800 bg-amber-950/60 text-amber-300' },
@@ -43,7 +44,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
     try {
       setMembers(await groupChatApi.getMembers(groupId));
     } catch (err) {
-      setError(err.message || 'Participants could not be loaded.');
+      setError(describeError(err, 'Participants could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -83,7 +84,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
       setNotice(successMessage);
       await Promise.all([loadMembers(), onChanged()]);
     } catch (err) {
-      setError(err.message || 'That did not work. Please try again.');
+      setError(describeError(err, 'That did not work.'));
     } finally {
       setBusy(false);
       setConfirming(null);
@@ -111,7 +112,7 @@ const GroupInfoPanel = ({ isOpen, onClose, group, currentUserId, users = [], mem
       await action(groupId);
       onClosed();
     } catch (err) {
-      setError(err.message || 'That did not work. Please try again.');
+      setError(describeError(err, 'That did not work.'));
       setConfirming(null);
     } finally {
       setBusy(false);

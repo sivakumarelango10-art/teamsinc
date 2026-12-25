@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { knowledgeApi } from '../../api/knowledgeApi';
 import { skillsApi } from '../../api/skillsApi';
 import { LEVELS, STEP_KINDS } from '../../utils/skills';
+import ConfirmModal from '../common/ConfirmModal';
 import { describeError } from '../../utils/notices';
 import { CheckField, FIELD, Field } from '../common/FormDialog';
 import { ActionButton, Heading, PANEL, PRIMARY, QUIET } from '../workspace/ui';
@@ -46,6 +47,9 @@ export const PathEditor = ({ path, skills, canShare, onSaved, onClose }) => {
   const [wish, setWish] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const [isLeaving, setIsLeaving] = useState(false);
+  const written = JSON.stringify([values, steps]);
+  const [opened] = useState(written);
   useEffect(() => { knowledgeApi.getArticles().then(setArticles).catch((err) => setError(describeError(err, 'The articles could not be loaded.'))); }, []);
   const on = (field) => (event) => setValues((prev) => ({ ...prev, [field]: event.target.value }));
   const change = (index, more) => setSteps((prev) => prev.map((step, i) => (i === index ? { ...step, ...more } : step)));
@@ -87,7 +91,8 @@ export const PathEditor = ({ path, skills, canShare, onSaved, onClose }) => {
       <button type="button" className={QUIET} disabled={steps.length >= 60} onClick={() => setSteps((prev) => [...prev, newStep()])}><Plus className="h-3.5 w-3.5" /> Step</button>
       {canShare ? <CheckField label="Offer it to everybody" hint="Otherwise only you, the people you give it to and Admins see it" checked={values.isShared} onChange={(isShared) => setValues((prev) => ({ ...prev, isShared }))} /> : <p className="text-xs text-neutral-400">Only you and Admins see this path. Managers can offer a path to everybody.</p>}
       {error && <p role="alert" className="text-xs font-medium text-red-300">{error}</p>}
-      <div className="flex gap-2"><button type="submit" disabled={saving || !steps.length} className={PRIMARY}>{saving ? 'Saving' : 'Save the path'}</button><button type="button" className={QUIET} onClick={onClose}>Cancel</button></div>
+      <div className="flex gap-2"><button type="submit" disabled={saving || !steps.length} className={PRIMARY}>{saving ? 'Saving' : 'Save the path'}</button><button type="button" className={QUIET} onClick={() => (written === opened ? onClose() : setIsLeaving(true))}>Cancel</button></div>
+      <ConfirmModal isOpen={isLeaving} title="Leave without saving?" message="What you changed in this path is lost." confirmText="Leave" onConfirm={onClose} onCancel={() => setIsLeaving(false)} />
     </form>
   );
 };

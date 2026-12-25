@@ -253,7 +253,7 @@ const MeetingCalendarView = ({ meetings = [], onSelectMeeting }) => {
                 >
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-xs font-bold text-white">{m.title}</span>
+                      <button type="button" onClick={(e) => { e.stopPropagation(); onSelectMeeting(m); }} className="text-left text-xs font-bold text-white hover:underline">{m.title}</button>
                       <span className="px-2 py-0.5 rounded text-[10px] bg-neutral-800 text-neutral-300 font-medium">
                         {m.meetingType.replace(/_/g, ' ')}
                       </span>

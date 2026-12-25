@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bell, X } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
@@ -8,11 +8,14 @@ import { notificationsApi } from '../../api/notificationsApi';
 import { tasksApi } from '../../api/tasksApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useDialog } from '../../hooks/useDialog';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { showError, showNotice } from '../../utils/notices';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import TaskTransferCard from '../collaboration/TaskTransferCard';
 import TaskDetailsModal from '../tasks/TaskDetailsModal';
 
+const NONE = [];
 const isTransfer = (notification) => notification.type.startsWith('TASK_TRANSFER');
 
 const TransferDialog = ({ transfer, onClose }) => {
@@ -30,7 +33,6 @@ const TransferDialog = ({ transfer, onClose }) => {
 
 /** The bell: tasks, handovers, requests and everything else that concerns you. */
 export const NotificationsMenu = () => {
-  const [notifications, setNotifications] = useState([]);
   const [isOpen, setIsOpen] = useState(false);
   const [opened, setOpened] = useState(null); // { task } or { transfer }
   const { profile } = useAuth();
@@ -38,26 +40,22 @@ export const NotificationsMenu = () => {
   const knownIds = useRef(null);
   const close = useCallback(() => setIsOpen(false), []);
   const panelRef = useDialog(isOpen, close);
-  const unread = notifications.filter((notification) => !notification.is_read);
 
   const load = useCallback(async () => {
-    try {
-      const rows = await notificationsApi.getNotifications();
-      if (knownIds.current) rows.filter((row) => !row.is_read && !knownIds.current.has(row.id)).forEach((row) => showNotice(row.message));
-      knownIds.current = new Set(rows.map((row) => row.id));
-      setNotifications(rows);
-    } catch (error) {
-      console.error('Notifications could not be loaded:', error);
-    }
+    const rows = await notificationsApi.getNotifications();
+    if (knownIds.current) rows.filter((row) => !row.is_read && !knownIds.current.has(row.id)).forEach((row) => showNotice(row.message));
+    knownIds.current = new Set(rows.map((row) => row.id));
+    return rows;
   }, []);
-  useEffect(() => { load(); }, [load]);
-  useRealtime(`collaboration_notifications?recipient_id=eq.${profile?.id}`, load, { enabled: Boolean(profile?.id) });
+  const list = useLoaded(load, { tables: [`collaboration_notifications?recipient_id=eq.${profile.id}`], failure: 'The notifications could not be loaded.' });
+  const notifications = list.data || NONE;
+  const unread = notifications.filter((notification) => !notification.is_read);
 
   const markAsRead = async (ids) => {
     if (!ids.length) return;
     try {
       await notificationsApi.markAsRead(ids);
-      setNotifications((prev) => prev.map((row) => (ids.includes(row.id) ? { ...row, is_read: true } : row)));
+      list.setData((prev) => prev.map((row) => (ids.includes(row.id) ? { ...row, is_read: true } : row)));
     } catch (error) {
       showError(error, 'The notifications could not be marked as read.');
     }
@@ -95,7 +93,9 @@ export const NotificationsMenu = () => {
               <h2 className="text-sm font-bold text-white">Notifications</h2>
               {unread.length > 0 && <button type="button" onClick={() => markAsRead(unread.map((row) => row.id))} className="rounded-lg px-2 py-1 text-xs font-semibold text-neutral-300 transition hover:bg-neutral-900 hover:text-white">Mark all as read</button>}
             </header>
-            <ul className="min-h-0 overflow-y-auto p-2">
+            <div className="min-h-0 overflow-y-auto p-2">
+            <Loaded {...list} isEmpty={!notifications.length} skeleton={<TableSkeleton label="the notifications" rows={3} />} empty={<p className="px-4 py-8 text-center text-sm text-neutral-400">Tasks, requests and decisions that concern you show up here.</p>}>
+            <ul>
               {notifications.map((notification) => (
                 <li key={notification.id}>
                   <button type="button" onClick={() => open(notification)} className="flex w-full gap-3 rounded-xl p-3 text-left transition hover:bg-neutral-900">
@@ -107,8 +107,9 @@ export const NotificationsMenu = () => {
                   </button>
                 </li>
               ))}
-              {!notifications.length && <li className="px-4 py-8 text-center text-sm text-neutral-400">Tasks, requests and decisions that concern you show up here.</li>}
             </ul>
+            </Loaded>
+            </div>
           </div>
         </div>,
         document.body

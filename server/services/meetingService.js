@@ -1,4 +1,5 @@
 import { query, transaction } from '../db.js';
+import { isTimeZone } from '../../src/utils/schedule.js';
 import { httpError } from '../utils/httpError.js';
 
 const MAX_LISTED = 300;
@@ -188,6 +189,10 @@ function zoneOffset(date, timeZone) {
   return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second) - Math.floor(date.getTime() / 1000) * 1000;
 }
 
+/** Whether this is a time such as '2026-01-31T16:00' on a day that exists. */
+export const isLocalTime = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) &&
+  !Number.isNaN(Date.parse(`${value}Z`)) && new Date(`${value}Z`).toISOString().startsWith(value);
+
 /** The moment a clock in a time zone shows this time, e.g. '2026-01-31T16:00'. */
 export function atLocalTime(local, timeZone) {
   const wall = new Date(`${local}Z`);
@@ -199,6 +204,10 @@ export function atLocalTime(local, timeZone) {
 export function expandRecurrence({ frequency, daysOfWeek, count, initialStartTime, initialEndTime }, timeZone = 'UTC') {
   const [start, end] = [initialStartTime, initialEndTime].map((time) => new Date(time ?? NaN));
   if (!(end > start)) throw httpError(400, 'Meeting end time must be later than start time.');
+  if (!isTimeZone(timeZone)) throw httpError(400, 'This time zone does not exist.');
+  if (frequency === 'WEEKLY' && daysOfWeek != null && !(Array.isArray(daysOfWeek) && daysOfWeek.every((day) => Number.isInteger(day) && day >= 0 && day <= 6))) {
+    throw httpError(400, 'Weekdays are numbers from 0 (Sunday) to 6 (Saturday).');
+  }
   const wanted = Math.min(MAX_SESSIONS, Math.max(1, Number(count) || 1));
 
   // Wall-clock times, kept in the UTC fields of a date.

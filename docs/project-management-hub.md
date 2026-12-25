@@ -22,7 +22,7 @@ The Project Management Hub adds a project portfolio to TeamSinc while reusing th
 ## Database deployment
 
 1. Back up the Supabase database.
-2. Apply supabase/migrations/010_project_management_hub.sql after migrations 001 through 009.
+2. Apply supabase/migrations/010_project_management_hub.sql after migrations 001 through 009, without 008 (see the README).
 3. Apply 011, 012 and 027. 027 moves the single department of each project to `project_departments` and adds `save_project`, which saves a project, its departments and its team in one step.
 4. Apply 029: project visibility, task assignment rules and project chats. It also creates the chat of every existing project.
 5. Apply 030: the showcase, its private `project-showcase` bucket and the file rules.

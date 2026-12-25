@@ -31,22 +31,22 @@ const Navbar = ({ onToggleSidebar, onToggleCopilot, title = 'Dashboard' }) => {
   const { profile, role } = useAuth();
 
   return (
-    <header className="h-16 px-4 md:px-8 bg-black/90 backdrop-blur-md border-b border-neutral-800 sticky top-0 z-30 flex items-center justify-between">
-      <div className="flex items-center gap-3">
+    <header className="h-16 px-3 sm:px-4 md:px-8 bg-black/90 backdrop-blur-md border-b border-neutral-800 sticky top-0 z-30 flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
         <button
           type="button"
           aria-label="Open menu"
           onClick={onToggleSidebar}
-          className="p-2 text-neutral-400 hover:text-white hover:bg-neutral-900 rounded-lg transition lg:hidden"
+          className="shrink-0 p-2 text-neutral-400 hover:text-white hover:bg-neutral-900 rounded-lg transition lg:hidden"
         >
           <Menu className="w-5 h-5" />
         </button>
-        <h2 className="line-clamp-2 pr-2 text-sm font-bold leading-tight tracking-tight text-white sm:text-base md:text-lg">
+        <h2 className="line-clamp-2 min-w-0 break-words text-xs min-[360px]:text-sm font-bold leading-tight tracking-tight text-white sm:text-base md:text-lg">
           {title}
         </h2>
       </div>
 
-      <div className="flex items-center gap-3 md:gap-4">
+      <div className="flex shrink-0 items-center gap-1.5 sm:gap-3 md:gap-4">
         {/* Real-time Live Date & Clock indicator */}
         <LiveClock />
 

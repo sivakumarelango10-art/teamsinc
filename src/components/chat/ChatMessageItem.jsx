@@ -18,6 +18,7 @@ import ProgressReportCard from '../collaboration/ProgressReportCard';
 import TaskTransferCard from '../collaboration/TaskTransferCard';
 import { linkMentions } from '../../utils/mentions';
 import { formatFileSize } from '../../utils/fileSize';
+import { webAddress } from '../../utils/webAddress';
 
 const formatMessageTime = (isoString) => {
   if (!isoString) return '';
@@ -119,6 +120,7 @@ const ChatMessageItemComponent = ({
     (msg.content && /^Voice message/i.test(msg.content) && msg.file_url)
   );
 
+  const fileUrl = webAddress(msg.file_url);
   const isPureVideo = msg.file_type === 'video' && !isAudioNote;
 
   return (
@@ -198,21 +200,21 @@ const ChatMessageItemComponent = ({
           <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
 
           {/* Attachment Preview (Image, Video, or Document) */}
-          {msg.file_url && (
+          {fileUrl && (
             <div className="mb-1.5 mt-0.5">
               {msg.file_type === 'image' ? (
                 <div className="rounded-xl overflow-hidden border border-neutral-800 bg-black/40">
                   <img
-                    src={msg.file_url}
+                    src={fileUrl}
                     alt={msg.file_name || 'Attached image'}
                     loading="lazy"
                     className="max-h-64 w-full object-cover cursor-pointer hover:opacity-95 transition"
-                    onClick={() => window.open(msg.file_url, '_blank', 'noopener')}
+                    onClick={() => window.open(fileUrl, '_blank', 'noopener')}
                   />
                   <div className="p-1.5 bg-neutral-950 flex items-center justify-between text-[11px] text-neutral-400">
                     <span className="truncate max-w-[180px]">{msg.file_name}</span>
                     <a
-                      href={msg.file_url}
+                      href={fileUrl}
                       download={msg.file_name || 'image'}
                       target="_blank"
                       rel="noreferrer"
@@ -226,7 +228,7 @@ const ChatMessageItemComponent = ({
               ) : isPureVideo ? (
                 <div className="rounded-xl overflow-hidden border border-neutral-800 bg-black">
                   <video
-                    src={msg.file_url}
+                    src={fileUrl}
                     controls
                     preload="metadata"
                     className="max-h-64 w-full rounded-t-xl bg-black"
@@ -234,7 +236,7 @@ const ChatMessageItemComponent = ({
                   <div className="p-1.5 bg-neutral-950 flex items-center justify-between text-[11px] text-neutral-400">
                     <span className="truncate max-w-[180px]">{msg.file_name}</span>
                     <a
-                      href={msg.file_url}
+                      href={fileUrl}
                       download={msg.file_name || 'video'}
                       target="_blank"
                       rel="noreferrer"
@@ -259,7 +261,7 @@ const ChatMessageItemComponent = ({
                     </p>
                   </div>
                   <a
-                    href={msg.file_url}
+                    href={fileUrl}
                     download={msg.file_name || 'document'}
                     target="_blank"
                     rel="noreferrer"

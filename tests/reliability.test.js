@@ -96,6 +96,21 @@ describe('The sign-in service', () => {
     for (const status of [401, 403, 404]) assert.equal((await askWhile(status)).status, 401, `the service answered ${status}`);
     assert.equal((await api.request(member, 'GET', '/api/v1/time/timer')).status, 200);
   });
+
+  it('records it when the account cannot be looked up, and does not say that the session ended', async () => {
+    const answers = [];
+    setTestDatabasePool({
+      query: async (sql, values) => {
+        if (/FROM public\.profiles WHERE auth_user_id/.test(sql)) throw new Error('connection lost');
+        answers.push([sql, values]);
+        return { rows: [] };
+      }
+    });
+    const { status, body } = await api.request(member, 'GET', '/api/v1/time/timer');
+    assert.equal(status, 500);
+    assert.doesNotMatch(body.error, /expired|sign in again/i);
+    assert.ok(answers.some(([sql, values]) => /page_errors|system_issues|issues/i.test(sql) && JSON.stringify(values).includes('api_error')), 'the error is recorded for the people who run the workspace');
+  });
 });
 
 describe('Meeting Hub', () => {

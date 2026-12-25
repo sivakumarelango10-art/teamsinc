@@ -1,6 +1,7 @@
 import express from 'express';
 import { requireUserAuth } from '../middleware/auth.js';
 import * as meetings from '../services/meetingService.js';
+import { withBody } from '../utils/answer.js';
 import { httpError } from '../utils/httpError.js';
 
 const router = express.Router();
@@ -10,7 +11,7 @@ function requireFounderOrAdmin(req, res, next) {
   next();
 }
 
-router.use(requireUserAuth);
+router.use(requireUserAuth, withBody);
 
 // The named paths come before /:id.
 /** Everything the Meeting Hub shows, in one request. */

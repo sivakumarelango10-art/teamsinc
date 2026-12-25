@@ -3,6 +3,7 @@ import { eachDayOfInterval, format, parseISO, subDays } from 'date-fns';
 import { Loader2, RefreshCw } from 'lucide-react';
 import { aiKeysApi } from '../../api/aiKeysApi';
 import { outcomeLabel } from '../../utils/aiKeys';
+import { InlineLoader } from '../common/loading';
 import { describeError } from '../../utils/notices';
 
 const PROVIDERS = { gemini: 'Google Gemini', groq: 'Groq', openrouter: 'OpenRouter' };
@@ -96,6 +97,7 @@ export const AiUsage = () => {
         </button>
       </div>
       <p className="mt-1 text-xs leading-relaxed text-neutral-400">Requests that TeamSinc sent for you. Tokens and costs are the numbers the providers reported, never estimates. What you use outside TeamSinc is not included.</p>
+      {isLoading && !usage && <p className="mt-4"><InlineLoader>Loading your AI usage</InlineLoader></p>}
       {error && <p role="alert" className="mt-4 text-xs text-red-300">{error}</p>}
       {usage && !usage.totals.requests && <p className="mt-4 text-xs text-neutral-400">No requests yet.</p>}
       {usage && usage.totals.requests > 0 && (

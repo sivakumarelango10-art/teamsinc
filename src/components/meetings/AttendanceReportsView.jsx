@@ -1,13 +1,13 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { ChevronDown, ChevronRight, Download } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { downloadCsv } from '../../utils/downloadCsv';
-import { describeError } from '../../utils/notices';
 import { toDayString } from '../../utils/projectMetrics';
 import Avatar from '../common/Avatar';
-import LoadingSpinner from '../common/LoadingSpinner';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import { AttendanceCounts, AttendanceStatus, describeMethod, getStatusLabel } from './AttendanceStatus';
 
 const FIELD = 'rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-xs text-white outline-none focus:border-white';
@@ -23,24 +23,14 @@ const Tally = ({ present, absent, unmarked, rate }) => (
 /** Attendance over all meetings. onOpenMeeting(id) shows the people and photos of one meeting. */
 const AttendanceReportsView = ({ onOpenMeeting }) => {
   const [period, setPeriod] = useState({ fromDay: '', toDay: '' });
-  const [report, setReport] = useState(null);
-  const [error, setError] = useState('');
   const [tab, setTab] = useState('meetings');
   const [openPersonId, setOpenPersonId] = useState(null);
 
-  const load = useCallback(async () => {
-    try {
-      setReport(await attendanceApi.getReports(period));
-      setError('');
-    } catch (err) {
-      setError(describeError(err, 'The attendance report could not be loaded.'));
-    }
-  }, [period]);
-  useEffect(() => { load(); }, [load]);
-  useRealtime('meeting_attendance', load, { debounceMs: 500 });
+  const load = useCallback(() => attendanceApi.getReports(period), [period]);
+  const report = useLoaded(load, { tables: ['meeting_attendance'], failure: 'The attendance report could not be loaded.' });
 
-  if (!report) return error ? <p role="alert" className="py-10 text-center text-sm text-red-300">{error}</p> : <LoadingSpinner text="Loading the report..." />;
-  const { totals, meetings, people, records } = report;
+  if (!report.data) return <Loaded {...report} isEmpty skeleton={<TableSkeleton label="the attendance report" />} />;
+  const { totals, meetings, people, records } = report.data;
 
   const exportCsv = () => downloadCsv(`attendance-${toDayString(new Date())}.csv`,
     ['Meeting', 'Started', 'Name', 'Email', 'Status', 'Recorded', 'How', 'Note'],
@@ -48,7 +38,7 @@ const AttendanceReportsView = ({ onOpenMeeting }) => {
 
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+      <Loaded {...report} />
       <div className="flex flex-wrap items-end gap-3">
         {[['fromDay', 'From'], ['toDay', 'To']].map(([key, label]) => (
           <label key={key} className="text-xs text-neutral-400">

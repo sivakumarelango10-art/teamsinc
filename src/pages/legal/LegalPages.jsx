@@ -115,6 +115,7 @@ const STORED = [
   ['Notification device', 'Local storage, “teamsync_device_id” and “teamsync_push_sub_endpoint”', 'Sends push messages to this browser once.', 'The address goes when you sign out, the id when you clear it'],
   ['Closed notification question', 'Local storage, “teamsync_push_prompt_dismissed”', 'Does not ask you again.', 'Until you clear it'],
   ['Cookie choice', 'Local storage, “teamsync_cookie_choice”', 'Remembers what you chose here, and when.', 'Until you clear it, or this page changes'],
+  ['Page you wanted', 'Session storage, “teamsync_wanted_path”', 'Opens the page you wanted once you have signed in.', 'Until you are signed in, or close the tab'],
   ['Reload marker', 'Session storage, “teamsync_reload_…” and “teamsync_preload_reload”', 'Stops the page from reloading again and again after an update.', 'Up to 30 seconds']
 ];
 

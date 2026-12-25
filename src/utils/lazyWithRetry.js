@@ -21,6 +21,15 @@ export function isChunkLoadError(error) {
   );
 }
 
+/** Lets the page load itself again when a part is missing, also when it did so a moment ago. */
+export function forgetReloads() {
+  try {
+    for (const key of Object.keys(sessionStorage)) if (/^teamsync_(reload|preload)_/.test(key)) sessionStorage.removeItem(key);
+  } catch {
+    // Storage is blocked, so there are no markers.
+  }
+}
+
 /**
  * Wraps React.lazy() with automated chunk-loading error recovery.
  *
@@ -53,7 +62,7 @@ export function lazyWithRetry(componentImport, componentName = 'chunk') {
     } catch (error) {
       console.warn(`[TeamSync] Dynamic import failure detected for ${componentName}:`, error);
 
-      if (typeof window !== 'undefined' && isChunkLoadError(error)) {
+      if (typeof window !== 'undefined' && isChunkLoadError(error) && navigator.onLine !== false) {
         try {
           const lastReload = parseInt(sessionStorage.getItem(reloadKey) || '0', 10);
           const now = Date.now();

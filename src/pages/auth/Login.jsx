@@ -1,6 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { AlertCircle } from 'lucide-react';
+import { describeError } from '../../utils/notices';
+import { rememberWantedPath } from '../../utils/wantedPath';
 import { GoogleMark, SIGN_IN_BUTTON, SignInScreen } from '../../components/common/SignInScreen';
 
 const Login = () => {
@@ -8,19 +11,28 @@ const Login = () => {
   const [localError, setLocalError] = useState('');
 
   const { signInWithGoogle, error: authError } = useAuth();
+  const { state } = useLocation();
 
   const activeError = localError || authError;
 
   const handleGoogleSignIn = async () => {
     setLocalError('');
     setLoading(true);
+    rememberWantedPath(state?.from);
     try {
       await signInWithGoogle();
     } catch (err) {
-      setLocalError(err.message || 'Google sign-in failed. Please try again.');
+      setLocalError(describeError(err, 'Google sign-in failed. Please try again.'));
       setLoading(false);
     }
   };
+
+  // The browser shows this page as it was left when somebody comes back from Google.
+  useEffect(() => {
+    const release = () => setLoading(false);
+    window.addEventListener('pageshow', release);
+    return () => window.removeEventListener('pageshow', release);
+  }, []);
 
   // Somebody who pressed the button on the start page does not have to press it again here.
   // The mark goes first, so that coming back from Google does not start the sign-in once more.
@@ -34,7 +46,7 @@ const Login = () => {
   return (
     <SignInScreen>
       {activeError && (
-        <div className="mb-6 p-4 rounded-xl bg-neutral-900 border border-neutral-700 text-neutral-200 text-xs flex items-start gap-3">
+        <div role="alert" className="mb-6 p-4 rounded-xl bg-neutral-900 border border-neutral-700 text-neutral-200 text-xs flex items-start gap-3">
           <AlertCircle className="w-4 h-4 text-white shrink-0 mt-0.5" />
           <div className="space-y-1">
             <span className="font-semibold text-white block">You are not signed in</span>

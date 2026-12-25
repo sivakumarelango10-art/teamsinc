@@ -226,6 +226,17 @@ describe('Public pages', () => {
     assert.match(pages['app.html'], /type="module"/);
   });
 
+  it('show the start screen of the app before anything from outside has answered, and only in the app', () => {
+    const app = pages['app.html'];
+    assert.ok(app.indexOf('class="app-loader"') > 0);
+    assert.ok(app.indexOf('class="app-loader"') < app.search(/<link [^>]*rel="stylesheet"/));
+    // The browser waits with the code of the app for every stylesheet that counts for the screen.
+    for (const { file, needsApp } of [{ file: 'app.html', needsApp: true }, ...PUBLIC_PAGES]) assert.equal(/<link [^>]*googleapis[^>]*media="print"/.test(pages[file]), Boolean(needsApp), file);
+    // The empty root fills the window and would push the start screen out of it.
+    assert.match(read('src/index.css'), /#root:empty { display: none; }/);
+    for (const { file } of PUBLIC_PAGES) assert.doesNotMatch(pages[file], /class="app-loader"/, file);
+  });
+
   it('do not name what is still missing in the legal details as if it were a fact', () => {
     for (const { file, needsApp } of PUBLIC_PAGES) if (!needsApp) assert.doesNotMatch(pages[file], /\[(Legal|Contact|Governing|How long)/, file);
   });

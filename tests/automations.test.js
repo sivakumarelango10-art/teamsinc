@@ -311,6 +311,9 @@ describe('Automations', () => {
     const { result } = (await send(admin, 'POST', '/try', { name: 'Trial', trigger: 'TASK_COMPLETED', conditions: only('status', 'is', 'COMPLETED'), actions: [notify()], otherwise: [notify(['ref:person'], '{{name}} is not done')] })).body;
     assert.deepEqual([result.subject, result.steps.map(({ way }) => way), result.steps[1].text], ['Fix login', ['else', 'then'], 'Fix login is not done']);
     assert.equal((await told(asha)).length, 0);
+    await t.query("INSERT INTO public.expenses (profile_id, category_id, title, amount, currency, spent_on) SELECT $1, id, 'Train to Pune', 100, 'INR', $2 FROM public.expense_categories LIMIT 1", [admin.id, today]);
+    const expense = (await send(admin, 'POST', '/try', { name: 'Costs', trigger: 'EXPENSE_SUBMITTED', actions: [notify(['ref:person'], '{{name}}')] })).body.result;
+    assert.equal(expense.subject, 'Train to Pune', 'an expense can be tried out like every other start');
     const draft = (await send(admin, 'POST', '', { name: 'Not finished', trigger: 'TASK_CREATED', actions: [{ type: 'notify', config: {} }] })).body.workflow;
     assert.equal((await send(admin, 'PUT', `/${draft.id}/status`, { status: 'ACTIVE' })).status, 400, 'a draft with gaps cannot be switched on');
     const copy = (await send(admin, 'POST', `/${draft.id}/copy`)).body.workflow;

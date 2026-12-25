@@ -1,68 +1,64 @@
-import React, { Suspense } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { getRolePath } from '../utils/roles';
+import { forgetWantedPath, readWantedPath } from '../utils/wantedPath';
 import ChunkErrorBoundary from '../components/common/ChunkErrorBoundary';
 
 // Layout
 import DashboardLayout from '../components/layout/DashboardLayout';
 import ProtectedRoute from '../components/common/ProtectedRoute';
-import LoadingSpinner from '../components/common/LoadingSpinner';
+import { AppLoader, RouteLoader } from '../components/common/loading';
+import { StatusPage } from '../pages/common/StatusPage';
+import { lazyPage } from './lazyPage';
 import Legal from '../pages/legal/LegalPages'; // not loaded later: its HTML is already on the screen when the app starts
 
-// Lightweight fallback for fast page transitions
-const PageLoadingFallback = () => (
-  <div className="flex-1 flex items-center justify-center min-h-[360px]">
-    <LoadingSpinner text="Loading view..." size="medium" />
-  </div>
-);
-
 // Route-level code-splitting with automated stale-chunk loading recovery
-const Login = lazyWithRetry(() => import('../pages/auth/Login'), 'Login');
-const FounderDashboard = lazyWithRetry(() => import('../pages/founder/FounderDashboard'), 'FounderDashboard');
-const Users = lazyWithRetry(() => import('../pages/founder/Users'), 'Users');
-const Departments = lazyWithRetry(() => import('../pages/founder/Departments'), 'Departments');
-const Reports = lazyWithRetry(() => import('../pages/founder/Reports'), 'Reports');
+const Login = lazyPage(() => import('../pages/auth/Login'), 'Login');
+const FounderDashboard = lazyPage(() => import('../pages/founder/FounderDashboard'), 'FounderDashboard');
+const Users = lazyPage(() => import('../pages/founder/Users'), 'Users');
+const Departments = lazyPage(() => import('../pages/founder/Departments'), 'Departments');
+const Reports = lazyPage(() => import('../pages/founder/Reports'), 'Reports');
 
-const AdminDashboard = lazyWithRetry(() => import('../pages/admin/AdminDashboard'), 'AdminDashboard');
-const Automation = lazyWithRetry(() => import('../pages/automation/Automation'), 'Automation');
-const Integrations = lazyWithRetry(() => import('../pages/integrations/Integrations'), 'Integrations');
-const SignInReturn = lazyWithRetry(() => import('../pages/integrations/SignInReturn'), 'SignInReturn');
-const TaskPage = lazyWithRetry(() => import('../pages/tasks/TaskPage'), 'TaskPage');
-const Tasks = lazyWithRetry(() => import('../pages/admin/Tasks'), 'Tasks');
-const DailyPlanning = lazyWithRetry(() => import('../pages/admin/DailyPlanning'), 'DailyPlanning');
+const AdminDashboard = lazyPage(() => import('../pages/admin/AdminDashboard'), 'AdminDashboard');
+const Automation = lazyPage(() => import('../pages/automation/Automation'), 'Automation');
+const Integrations = lazyPage(() => import('../pages/integrations/Integrations'), 'Integrations');
+const SignInReturn = lazyPage(() => import('../pages/integrations/SignInReturn'), 'SignInReturn');
+const TaskPage = lazyPage(() => import('../pages/tasks/TaskPage'), 'TaskPage');
+const Tasks = lazyPage(() => import('../pages/admin/Tasks'), 'Tasks');
+const DailyPlanning = lazyPage(() => import('../pages/admin/DailyPlanning'), 'DailyPlanning');
 
-const MemberDashboard = lazyWithRetry(() => import('../pages/member/MemberDashboard'), 'MemberDashboard');
-const MyTasks = lazyWithRetry(() => import('../pages/member/MyTasks'), 'MyTasks');
-const MyDailyPlan = lazyWithRetry(() => import('../pages/member/MyDailyPlan'), 'MyDailyPlan');
+const MemberDashboard = lazyPage(() => import('../pages/member/MemberDashboard'), 'MemberDashboard');
+const MyTasks = lazyPage(() => import('../pages/member/MyTasks'), 'MyTasks');
+const MyDailyPlan = lazyPage(() => import('../pages/member/MyDailyPlan'), 'MyDailyPlan');
 const TeamChat = lazyWithRetry(() => import('../pages/chat/TeamChat'), 'TeamChat');
-const AdvisorDashboard = lazyWithRetry(() => import('../pages/advisor/AdvisorDashboard'), 'AdvisorDashboard');
-const AdvisorTasks = lazyWithRetry(() => import('../pages/advisor/AdvisorTasks'), 'AdvisorTasks');
+const AdvisorDashboard = lazyPage(() => import('../pages/advisor/AdvisorDashboard'), 'AdvisorDashboard');
+const AdvisorTasks = lazyPage(() => import('../pages/advisor/AdvisorTasks'), 'AdvisorTasks');
 
-const BugManagement = lazyWithRetry(() => import('../pages/bugs/BugManagement'), 'BugManagement');
-const MyReportedBugs = lazyWithRetry(() => import('../pages/bugs/MyReportedBugs'), 'MyReportedBugs');
-const MeetingHub = lazyWithRetry(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
-const Profile = lazyWithRetry(() => import('../pages/profile/Profile'), 'Profile');
-const Settings = lazyWithRetry(() => import('../pages/settings/Settings'), 'Settings');
-const PublicPage = lazyWithRetry(() => import('../pages/public/PublicPage'), 'PublicPage');
-const NotFound = lazyWithRetry(() => import('../pages/common/NotFound'), 'NotFound');
-const Requests = lazyWithRetry(() => import('../pages/requests/Requests'), 'Requests');
-const Leave = lazyWithRetry(() => import('../pages/leave/Leave'), 'Leave');
-const Lifecycle = lazyWithRetry(() => import('../pages/lifecycle/Lifecycle'), 'Lifecycle');
-const Time = lazyWithRetry(() => import('../pages/time/Time'), 'Time');
-const Expenses = lazyWithRetry(() => import('../pages/expenses/Expenses'), 'Expenses');
-const Insights = lazyWithRetry(() => import('../pages/insights/Insights'), 'Insights');
-const Skills = lazyWithRetry(() => import('../pages/skills/Skills'), 'Skills');
-const Clients = lazyWithRetry(() => import('../pages/clients/Clients'), 'Clients');
-const Portal = lazyWithRetry(() => import('../pages/portal/Portal'), 'Portal');
-const Capacity = lazyWithRetry(() => import('../pages/capacity/Capacity'), 'Capacity');
-const Knowledge = lazyWithRetry(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
-const Goals = lazyWithRetry(() => import('../pages/goals/Goals'), 'Goals');
-const MeetingRoom = lazyWithRetry(() => import('../pages/meetings/MeetingRoom'), 'MeetingRoom');
-const Incidents = lazyWithRetry(() => import('../pages/incidents/Incidents'), 'Incidents');
-const Recognition = lazyWithRetry(() => import('../pages/recognition/Recognition'), 'Recognition');
-const ProjectHub = lazyWithRetry(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
+const BugManagement = lazyPage(() => import('../pages/bugs/BugManagement'), 'BugManagement');
+const MyReportedBugs = lazyPage(() => import('../pages/bugs/MyReportedBugs'), 'MyReportedBugs');
+const MeetingHub = lazyPage(() => import('../pages/meetings/MeetingHub'), 'MeetingHub');
+const Profile = lazyPage(() => import('../pages/profile/Profile'), 'Profile');
+const Settings = lazyPage(() => import('../pages/settings/Settings'), 'Settings');
+const PublicPage = lazyPage(() => import('../pages/public/PublicPage'), 'PublicPage');
+const NotFound = lazyPage(() => import('../pages/common/NotFound'), 'NotFound');
+const Requests = lazyPage(() => import('../pages/requests/Requests'), 'Requests');
+const Leave = lazyPage(() => import('../pages/leave/Leave'), 'Leave');
+const Lifecycle = lazyPage(() => import('../pages/lifecycle/Lifecycle'), 'Lifecycle');
+const Time = lazyPage(() => import('../pages/time/Time'), 'Time');
+const Expenses = lazyPage(() => import('../pages/expenses/Expenses'), 'Expenses');
+const Insights = lazyPage(() => import('../pages/insights/Insights'), 'Insights');
+const Skills = lazyPage(() => import('../pages/skills/Skills'), 'Skills');
+const Clients = lazyPage(() => import('../pages/clients/Clients'), 'Clients');
+const Portal = lazyPage(() => import('../pages/portal/Portal'), 'Portal');
+const Capacity = lazyPage(() => import('../pages/capacity/Capacity'), 'Capacity');
+const Knowledge = lazyPage(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
+const Goals = lazyPage(() => import('../pages/goals/Goals'), 'Goals');
+const MeetingRoom = lazyPage(() => import('../pages/meetings/MeetingRoom'), 'MeetingRoom');
+const Incidents = lazyPage(() => import('../pages/incidents/Incidents'), 'Incidents');
+const Recognition = lazyPage(() => import('../pages/recognition/Recognition'), 'Recognition');
+const ProjectHub = lazyPage(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
 
 /** Pages with one address for every role. What a person sees there is decided by the server. */
 const SHARED_PAGES = [
@@ -88,39 +84,40 @@ const SHARED_PAGES = [
 
 const OPEN_TO_ALL = ['/terms', '/privacy', '/cookies'];
 
+/** Signed in: on to the page that was wanted before, once. */
+const AfterSignIn = ({ role }) => {
+  const [path] = useState(() => readWantedPath(role));
+  useEffect(forgetWantedPath, []);
+  return <Navigate to={path} replace />;
+};
+
 export const AppRoutes = () => {
-  const { profile, isClient, loading, error } = useAuth();
+  const { profile, isClient, loading, error, isUnreachable, retry } = useAuth();
   const { pathname } = useLocation();
 
-  if (loading && !OPEN_TO_ALL.includes(pathname)) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-black">
-        <LoadingSpinner text="Starting TeamSinc..." size="large" />
-      </div>
-    );
-  }
+  const isOpenPage = OPEN_TO_ALL.includes(pathname);
+  if (loading && !isOpenPage) return <AppLoader />;
+  // Signed in, but the profile could not be loaded: signing in again would not help.
+  if (isUnreachable && !isOpenPage) return <StatusPage kind="unavailable" onRetry={retry} />;
 
   // A client gets the portal and the open pages. None of the pages of the workspace exists for them.
   if (isClient) {
     return (
-      <Suspense fallback={<PageLoadingFallback />}>
-        <Routes>
+      <Routes>
           {OPEN_TO_ALL.map((path) => <Route key={path} path={path} element={<Legal page={path.slice(1)} />} />)}
           {['/features', '/help', '/about'].map((path) => <Route key={path} path={path} element={<PublicPage path={path} />} />)}
           <Route path="/portal" element={<Portal />} />
           <Route path="*" element={<Navigate to="/portal" replace />} />
-        </Routes>
-      </Suspense>
+      </Routes>
     );
   }
 
   const goTo = (page) => <Navigate to={profile ? getRolePath(profile.role, page) : '/login'} replace />;
 
   return (
-    <Suspense fallback={<PageLoadingFallback />}>
-      <Routes>
+    <Routes>
       {/* Root Route Redirect */}
-      <Route path="/" element={profile || error ? goTo('dashboard') : <PublicPage path="/" />} />
+      <Route path="/" element={profile ? <AfterSignIn role={profile.role} /> : error ? goTo('dashboard') : <PublicPage path="/" />} />
 
       {/* Top-Level User Directory Redirect for all roles */}
       <Route path="/users" element={goTo('users')} />
@@ -128,7 +125,7 @@ export const AppRoutes = () => {
       {/* Public Route */}
       <Route
         path="/login"
-        element={profile ? goTo('dashboard') : <Login />}
+        element={profile ? <AfterSignIn role={profile.role} /> : <Login />}
       />
 
       {/* Clients are handled above, so whoever comes here has to sign in or is a member */}
@@ -230,7 +227,7 @@ export const AppRoutes = () => {
           <ProtectedRoute>
             <DashboardLayout title="Chats">
               <ChunkErrorBoundary routeName="Chats">
-                <TeamChat />
+                <Suspense fallback={<RouteLoader />}><TeamChat /></Suspense>
               </ChunkErrorBoundary>
             </DashboardLayout>
           </ProtectedRoute>
@@ -293,7 +290,6 @@ export const AppRoutes = () => {
       {/* Fallback Catch-all Route for any unmatched URL */}
       <Route path="*" element={<NotFound />} />
     </Routes>
-    </Suspense>
   );
 };
 

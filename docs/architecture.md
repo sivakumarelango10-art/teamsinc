@@ -29,6 +29,14 @@ Clients are none of these. They sign in to `/portal` with an entry in `client_ac
 - Files are in private storage. `workspace_files` says which record a file belongs to, and `private.can_see_record()` who may open it. Deleting a record puts its files on the list that `cleanUpDeletedFiles()` works through.
 - Migrations only go forward. Trying them inside a transaction that is rolled back shows problems before they reach production.
 
+## Loading and failures in the page
+
+- `useLoaded()` loads the data of a page, and `<Loaded>` shows a shape while it loads, the reason and "Try again" when it fails, or the content. After the first time the old content stays while new data arrives.
+- `src/components/common/loading.jsx` holds what people see: `AppLoader` (also written into `index.html`, so that there is no blank page before the code arrives), `RouteLoader`, the skeletons, `InlineLoader` and `RefreshLine`. The fonts from outside are loaded beside the app, never before it. None of them shows a percentage. They appear a moment late, so a fast answer does not flicker, and respect reduced motion.
+- `failureKind()` in `src/utils/failures.js` tells no internet, no answer in time, no session, not allowed, not found and a failure of the server apart. `ErrorState` has the words for each.
+- Every request has a time limit (`fetchInTime.js`; the AI gets longer). A change that ran into it is never sent again by itself, because it may have been saved.
+- `src/api/chatOutbox.js` sends chat messages one after the other. The page chooses the id of a message, so a repeated one is stored once.
+
 ## Events and background work
 
 A change that an automation may wait for writes a row to `workflow_events` in the same transaction, so an event is never lost and never invented. The database then wakes the server, and every five minutes in any case. A run is taken with a lock and a unique key for each event, so two servers never do the same work twice. Details: [operations.md](operations.md), "Background work".

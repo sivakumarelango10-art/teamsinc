@@ -3,6 +3,7 @@ import { DepartmentPicker, ProjectTeamFields } from './ProjectTeamFields';
 import { EMPTY_TEAM, teamToSave } from '../../utils/projectTeam';
 import { AwayHint } from '../leave/AwayHint';
 import { TASK_STATUSES, toDayString } from '../../utils/projectMetrics';
+import { describeError } from '../../utils/notices';
 import { inputClass, labelClass, MILESTONE_STATUSES, Options, primaryButton, PRIORITIES, PROJECT_STATUSES, quietButton } from './ui';
 
 function Field({ label, className, children }) {
@@ -22,7 +23,7 @@ function useForm(initial, validate, onSubmit) {
     try {
       await onSubmit(form);
     } catch (err) {
-      setError(err.message || 'This could not be saved. Please try again.');
+      setError(describeError(err, 'This could not be saved.'));
     }
   };
   return { form, bind, submit, error };

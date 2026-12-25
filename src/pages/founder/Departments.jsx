@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { departmentsApi } from '../../api/departmentsApi';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { Building2, Plus, Edit2, Trash2, X, UserPlus, Users, Bot } from 'lucide-react';
 import ConfirmModal from '../../components/common/ConfirmModal';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { CardsSkeleton } from '../../components/common/loading';
 import AIDepartmentModal from '../../components/departments/AIDepartmentModal';
 import DepartmentMembersModal from '../../components/departments/DepartmentMembersModal';
 import { FIELD, Field, FormDialog } from '../../components/common/FormDialog';
@@ -31,10 +32,16 @@ const DepartmentForm = ({ department, members, onSave, onClose }) => {
   );
 };
 
+const NOTHING = { departments: [], memberships: {} };
+
+async function loadData() {
+  const [departments, memberships] = await Promise.all([departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()]);
+  return { departments, memberships };
+}
+
 const Departments = () => {
-  const [departments, setDepartments] = useState([]);
-  const [memberships, setMemberships] = useState({});
-  const [loading, setLoading] = useState(true);
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['departments', 'department_members'], failure: 'Departments could not be loaded.' });
+  const { departments, memberships } = data || NOTHING;
 
   // Modals state
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -42,33 +49,7 @@ const Departments = () => {
   const [managingDeptMembers, setManagingDeptMembers] = useState(null);
   const [editingDept, setEditingDept] = useState(null);
   const [deleteConfirmDept, setDeleteConfirmDept] = useState(null);
-  const [saving, setSaving] = useState(false);
-
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [deptList, memberMap] = await Promise.all([
-        departmentsApi.getDepartments(),
-        departmentsApi.getAllDepartmentMemberships()
-      ]);
-      setDepartments(deptList);
-      setMemberships(memberMap);
-    } catch (err) {
-      showError(err, 'Departments could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization for departments and memberships
-  useRealtime(
-    ['departments', 'department_members'],
-    () => loadData(true)
-  );
+  const [removing, setRemoving] = useState(null); // { department, person }
 
   const handleOpenCreate = () => {
     setEditingDept(null);
@@ -83,27 +64,24 @@ const Departments = () => {
   const handleSave = async (values) => {
     if (editingDept) await departmentsApi.updateDepartment(editingDept.id, values);
     else await departmentsApi.createDepartment(values);
-    await loadData(true);
+    await reload();
   };
 
   const handleDelete = async () => {
-    if (!deleteConfirmDept) return;
     try {
-      setSaving(true);
       await departmentsApi.deleteDepartment(deleteConfirmDept.id);
       setDeleteConfirmDept(null);
-      await loadData(true);
+      await reload();
     } catch (err) {
       showError(err, 'The department could not be deleted.');
-    } finally {
-      setSaving(false);
     }
   };
 
-  const handleQuickRemoveMember = async (deptId, userId) => {
+  const handleRemoveMember = async () => {
     try {
-      await departmentsApi.removeMemberFromDepartment(deptId, userId);
-      await loadData(true);
+      await departmentsApi.removeMemberFromDepartment(removing.department.id, removing.person.id);
+      setRemoving(null);
+      await reload();
     } catch (err) {
       showError(err, 'The member could not be removed.');
     }
@@ -143,9 +121,8 @@ const Departments = () => {
         </div>
       </div>
 
-      {loading ? (
-        <LoadingSpinner text="Loading departments..." />
-      ) : departments.length === 0 ? (
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<CardsSkeleton label="the departments" />}>
+      {departments.length === 0 ? (
         <div className="p-12 text-center border border-dashed border-neutral-800 rounded-3xl bg-neutral-950 flex flex-col items-center justify-center">
           <Building2 className="w-12 h-12 text-neutral-600 mb-3" />
           <h3 className="text-base font-bold text-white mb-1">No Departments Found</h3>
@@ -253,8 +230,9 @@ const Departments = () => {
                             </span>
                             <button
                               type="button"
-                              onClick={() => handleQuickRemoveMember(dept.id, m.id)}
-                              className="opacity-0 group-hover:opacity-100 p-1 text-neutral-500 hover:text-red-400 rounded-md transition cursor-pointer"
+                              onClick={() => setRemoving({ department: dept, person: m })}
+                              aria-label={`Remove ${m.full_name} from ${dept.name}`}
+                              className="p-1 text-neutral-500 hover:text-red-400 rounded-md transition cursor-pointer"
                               title="Remove from department"
                             >
                               <X className="w-3 h-3" />
@@ -264,15 +242,16 @@ const Departments = () => {
                       ))}
                     </div>
                   ) : (
-                    <div
+                    <button
+                      type="button"
                       onClick={() => setManagingDeptMembers(dept)}
-                      className="p-3 rounded-xl border border-dashed border-neutral-850 hover:border-neutral-750 bg-neutral-900/30 text-center cursor-pointer transition"
+                      className="w-full p-3 rounded-xl border border-dashed border-neutral-850 hover:border-neutral-750 bg-neutral-900/30 text-center cursor-pointer transition"
                     >
                       <p className="text-[11px] text-neutral-500 hover:text-neutral-300 flex items-center justify-center gap-1.5 font-medium">
                         <Plus className="w-3.5 h-3.5 text-neutral-400" />
                         <span>Assign team members</span>
                       </p>
-                    </div>
+                    </button>
                   )}
                 </div>
               </div>
@@ -280,6 +259,7 @@ const Departments = () => {
           })}
         </div>
       )}
+      </Loaded>
 
       {isModalOpen && <DepartmentForm department={editingDept} members={(memberships[editingDept?.id] || []).filter((person) => person.is_active)} onSave={handleSave} onClose={() => setIsModalOpen(false)} />}
 
@@ -288,7 +268,7 @@ const Departments = () => {
         <DepartmentMembersModal
           department={managingDeptMembers}
           onClose={() => setManagingDeptMembers(null)}
-          onUpdated={loadData}
+          onUpdated={reload}
         />
       )}
 
@@ -298,9 +278,17 @@ const Departments = () => {
         title="Delete Department"
         message={`Are you sure you want to delete "${deleteConfirmDept?.name}"? Tasks and assignments linked to this department will be unassigned.`}
         confirmText="Delete Department"
-        loading={saving}
         onConfirm={handleDelete}
         onCancel={() => setDeleteConfirmDept(null)}
+      />
+
+      <ConfirmModal
+        isOpen={Boolean(removing)}
+        title={`Remove ${removing?.person.full_name}?`}
+        message={`They leave ${removing?.department.name} and no longer see what belongs to it. Their tasks stay.`}
+        confirmText="Remove"
+        onConfirm={handleRemoveMember}
+        onCancel={() => setRemoving(null)}
       />
 
       {/* AI Department Architect Modal */}
@@ -308,7 +296,7 @@ const Departments = () => {
         isOpen={isAiModalOpen}
         onClose={() => setIsAiModalOpen(false)}
         currentDepartments={departments}
-        onCreated={loadData}
+        onCreated={reload}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   CheckSquare,
@@ -19,71 +19,43 @@ import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import StatCard from '../../components/common/StatCard';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import TaskForm from '../../components/tasks/TaskForm';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import { TaskStatusBadge, TaskPriorityBadge } from '../../components/tasks/TaskStatusBadge';
-import { showError } from '../../utils/notices';
 import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
+
+async function loadData() {
+  const [tasks, departments, users] = await Promise.all([tasksApi.getTasks(), departmentsApi.getDepartments(), usersApi.getUsers(true)]);
+  return { tasks, departments, members: users.filter((user) => user.role === 'MEMBER' && user.is_active) };
+}
 
 const AdminDashboard = () => {
   const { profile } = useAuth();
   const navigate = useNavigate();
 
-  const [loading, setLoading] = useState(true);
-  const [tasks, setTasks] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [members, setMembers] = useState([]);
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
   const [taskModalInitialData, setTaskModalInitialData] = useState(null);
   const [selectedTask, setSelectedTask] = useState(null);
 
-
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allTasks, allDepts, allUsers] = await Promise.all([
-        tasksApi.getTasks(),
-        departmentsApi.getDepartments(),
-        usersApi.getUsers(isSilent)
-      ]);
-
-      setTasks(allTasks);
-      setDepartments(allDepts);
-      setMembers(allUsers.filter(u => u.role === 'MEMBER' && u.is_active));
-    } catch (err) {
-      showError(err, 'The dashboard could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization across tasks, schedules, members, and departments
-  useRealtime(
-    ['tasks', 'profiles', 'departments', 'department_members'],
-    () => loadData(true)
-  );
-
-  const myCreatedTasks = tasks.filter(t => t.assigned_by === profile.id);
-  const summary = summarizeTasks(tasks);
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['tasks', 'profiles', 'departments', 'department_members'], failure: 'The dashboard could not be loaded.' });
 
   const handleCreateTask = async (taskData) => {
     await tasksApi.createTask(taskData);
-    await loadData(true);
+    await reload();
   };
 
-  if (loading) {
-    return <LoadingSpinner text="Loading Admin console..." size="large" />;
-  }
+  if (!data) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton />} />;
+  const { tasks, departments, members } = data;
+  const myCreatedTasks = tasks.filter(t => t.assigned_by === profile.id);
+  const summary = summarizeTasks(tasks);
 
   return (
     <div className="space-y-8">
+      <Loaded {...state} reload={reload} />
       {/* Welcome & Quick Actions */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -218,10 +190,11 @@ const AdminDashboard = () => {
             {tasks.slice(0, 6).map((t) => {
               const isOverdue = isOverdueTask(t);
               return (
-                <div
+                <button
                   key={t.id}
+                  type="button"
                   onClick={() => setSelectedTask(t)}
-                  className="p-4 rounded-2xl bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex flex-col justify-between space-y-3 cursor-pointer group shadow-sm"
+                  className="p-4 rounded-2xl bg-neutral-950 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700 transition flex w-full flex-col justify-between space-y-3 text-left cursor-pointer group shadow-sm"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
@@ -238,7 +211,7 @@ const AdminDashboard = () => {
                     </h4>
                   </div>
 
-                  <div className="pt-2 border-t border-neutral-850 flex items-center justify-between text-[11px] text-neutral-400">
+                  <div className="w-full pt-2 border-t border-neutral-850 flex items-center justify-between text-[11px] text-neutral-400">
                     <span className="truncate max-w-[130px] text-neutral-300">
                       {t.assignee?.full_name || 'Unassigned'}
                     </span>
@@ -251,7 +224,7 @@ const AdminDashboard = () => {
                       <TaskStatusBadge status={t.status} />
                     </div>
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>

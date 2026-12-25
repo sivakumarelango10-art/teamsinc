@@ -222,7 +222,7 @@ describe('TeamSync Realtime Channel Lifecycle Regression Tests', () => {
     assert.ok(content.includes('const requestId = ++loadMessagesRequestRef.current'));
     assert.ok(content.includes('if (requestId !== loadMessagesRequestRef.current) return;'));
     assert.ok(
-      content.includes('if (requestId === loadMessagesRequestRef.current) {\n        setLoading(false);'),
+      content.includes('if (requestId === loadMessagesRequestRef.current) setLoading(false);'),
       'Only the latest request may clear the active conversation loading state'
     );
 
@@ -231,7 +231,7 @@ describe('TeamSync Realtime Channel Lifecycle Regression Tests', () => {
     assert.ok(content.includes('if (requestId === loadOlderRequestRef.current) {'));
 
     assert.ok(content.includes('const loadDirectConversationsRequestRef = useRef(0)'));
-    assert.ok(content.includes('if (requestId !== loadDirectConversationsRequestRef.current) return []'));
+    assert.ok(content.includes('if (requestId !== loadDirectConversationsRequestRef.current) return;'));
     assert.ok(content.includes('if (requestId === loadDirectConversationsRequestRef.current)'));
   });
 

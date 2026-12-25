@@ -224,7 +224,7 @@ export async function receiveHook(token, body, key) {
 const NEWEST = {
   TASK: 'SELECT id FROM public.tasks ORDER BY updated_at DESC LIMIT 1', PROJECT: 'SELECT id FROM public.projects ORDER BY updated_at DESC LIMIT 1', PERSON: 'SELECT id FROM public.profiles WHERE is_active ORDER BY created_at DESC LIMIT 1', MEETING: 'SELECT id FROM public.meetings ORDER BY start_time DESC LIMIT 1', REQUEST: 'SELECT id FROM public.requests ORDER BY submitted_at DESC LIMIT 1',
   BUG: 'SELECT id FROM public.bug_reports ORDER BY created_at DESC LIMIT 1', INCIDENT: 'SELECT id FROM public.incidents ORDER BY created_at DESC LIMIT 1', ARTICLE: 'SELECT id FROM public.kb_articles WHERE published_at IS NOT NULL ORDER BY published_at DESC LIMIT 1', LEAVE: 'SELECT id FROM public.leaves ORDER BY created_at DESC LIMIT 1', TIMESHEET: 'SELECT id FROM public.timesheets ORDER BY submitted_at DESC LIMIT 1',
-  GOAL: 'SELECT id FROM public.goals ORDER BY created_at DESC LIMIT 1'
+  GOAL: 'SELECT id FROM public.goals ORDER BY created_at DESC LIMIT 1', EXPENSE: 'SELECT id FROM public.expenses ORDER BY created_at DESC LIMIT 1'
 };
 /** Walks through the draft with the newest record of its kind and tells what would happen. Changes nothing and asks no other service. */
 export async function tryWorkflow(user, input) {

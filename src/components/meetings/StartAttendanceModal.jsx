@@ -1,18 +1,23 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
 import { canBeMarked, choosePeople } from '../../utils/attendanceAudience';
-import { describeError } from '../../utils/notices';
 import { ROLE_LABELS } from '../../utils/roles';
 import MemberPicker from '../chat/MemberPicker';
+import { useLoaded } from '../../hooks/useLoaded';
 import Avatar from '../common/Avatar';
 import { Field, FIELD, FormDialog } from '../common/FormDialog';
-import LoadingSpinner from '../common/LoadingSpinner';
+import { Loaded } from '../common/Loaded';
+import { SectionSkeleton } from '../common/loading';
 import { DepartmentPicker } from './DepartmentPicker';
 import FounderAttendanceVerificationModal from './FounderAttendanceVerificationModal';
 
+const loadTeam = async () => {
+  const [people, departments, memberships] = await Promise.all([usersApi.getUsers(true), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()]);
+  return { people, departments, memberships };
+};
 const countPeople = (number) => (number === 1 ? '1 person' : `${number} people`);
 
 /**
@@ -22,8 +27,8 @@ const countPeople = (number) => (number === 1 ? '1 person' : `${number} people`)
 export const StartAttendanceModal = ({ meeting = null, onClose, onStarted }) => {
   const [isVerifying, setIsVerifying] = useState(true);
   const [isVerified, setIsVerified] = useState(false);
-  const [team, setTeam] = useState(null); // { people, departments, memberships }
-  const [loadError, setLoadError] = useState('');
+  const loadedTeam = useLoaded(loadTeam, { failure: 'The team could not be loaded.' });
+  const team = loadedTeam.data;
   const [title, setTitle] = useState('');
   const [type, setType] = useState(meeting ? 'MEETING' : 'ALL');
   const [memberIds, setMemberIds] = useState([]);
@@ -31,14 +36,6 @@ export const StartAttendanceModal = ({ meeting = null, onClose, onStarted }) => 
   const [removedIds, setRemovedIds] = useState([]);
   const [isReviewing, setIsReviewing] = useState(false);
   const verifiedAgain = useRef(null);
-
-  const load = () => {
-    setLoadError('');
-    Promise.all([usersApi.getUsers(true), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()])
-      .then(([people, departments, memberships]) => setTeam({ people, departments, memberships }))
-      .catch((error) => setLoadError(describeError(error, 'The team could not be loaded.')));
-  };
-  useEffect(load, []);
 
   const audience = { type, ids: type === 'MEMBERS' ? memberIds : type === 'DEPARTMENTS' ? departmentIds : [] };
   const chosen = !team ? [] : type === 'MEETING' ? meeting.people : choosePeople(audience, team.people, team.memberships);
@@ -121,9 +118,7 @@ export const StartAttendanceModal = ({ meeting = null, onClose, onStarted }) => 
               ))}
             </ul>
           </>
-        ) : loadError ? (
-          <div role="alert" className="space-y-3 py-6 text-center text-sm text-red-300">{loadError} <button type="button" onClick={load} className="font-semibold text-white underline">Try again</button></div>
-        ) : !team ? <LoadingSpinner text="Loading the team..." /> : (
+        ) : !team ? <Loaded {...loadedTeam} isEmpty skeleton={<SectionSkeleton label="the team" />} /> : (
           <>
             {!meeting && <Field label="What is it about?"><input data-autofocus autoFocus required maxLength={120} value={title} onChange={(e) => setTitle(e.target.value)} placeholder="For example: Launch planning" className={FIELD} /></Field>}
             <div role="radiogroup" aria-label="Who is expected?" className={`grid gap-2 ${meeting ? 'grid-cols-2' : 'grid-cols-3'}`}>

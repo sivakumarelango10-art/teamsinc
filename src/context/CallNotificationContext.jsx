@@ -1,14 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Phone, PhoneOff, Video } from 'lucide-react';
+import { RefreshLine } from '../components/common/loading';
 import { useAuth } from '../hooks/useAuth';
 import { useDialog } from '../hooks/useDialog';
 import { callApi, isDirectRoom } from '../api/callApi';
 import { supabase } from '../api/supabase';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { showNotice } from '../utils/notices';
 import notificationService from '../utils/notificationService';
 
-const VideoCallModal = React.lazy(() => import('../components/call/VideoCallModal'));
+const VideoCallModal = lazyWithRetry(() => import('../components/call/VideoCallModal'), 'VideoCallModal');
 
 const RING_MS = 45_000;
 const REFRESH_MS = 60_000;
@@ -212,7 +214,7 @@ export const CallNotificationProvider = ({ children }) => {
       )}
 
       {activeCall && (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<RefreshLine />}>
           <VideoCallModal
             key={activeCall.id}
             call={activeCall}

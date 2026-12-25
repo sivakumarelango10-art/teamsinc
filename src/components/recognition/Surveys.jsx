@@ -79,10 +79,11 @@ const Results = ({ survey }) => {
 
 const SurveyDetails = ({ id, onChanged, onClose }) => {
   const load = useCallback(() => recognitionApi.getSurvey(id), [id]);
-  const { data: survey, error, reload } = useLoaded(load, { tables: ['surveys'], failure: 'The survey could not be opened.' });
+  const { data: survey, ...loading } = useLoaded(load, { tables: ['surveys'], failure: 'The survey could not be opened.' });
+  const { reload } = loading;
   const [answers, setAnswers] = useState({});
   const [question, setQuestion] = useState('');
-  if (survey?.id !== id) return <RecordDialog title={error ? 'Survey' : 'Loading the survey'} onClose={onClose}>{error && <p role="alert" className="text-xs text-red-300">{error}</p>}</RecordDialog>;
+  if (survey?.id !== id) return <RecordDialog title="Survey" onClose={onClose}><Loaded {...loading} isEmpty /></RecordDialog>;
   const canAnswer = survey.isOpen && survey.isAsked && !survey.hasAnswered;
   const run = async (action, failure) => { try { await action(); onChanged(); } catch (err) { showError(err, failure); } setQuestion(''); };
   return (

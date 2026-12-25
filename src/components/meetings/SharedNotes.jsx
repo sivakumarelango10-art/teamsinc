@@ -6,6 +6,7 @@ import MarkdownRenderer from '../common/MarkdownRenderer';
 import { Ago, PANEL, QUIET } from '../workspace/ui';
 
 const SAVE_AFTER_MS = 1200;
+const MAX_WAIT_MS = 60_000;
 const STATES = { idle: '', waiting: 'Not saved yet', saving: 'Saving', saved: 'Saved for everybody' };
 
 /** Notes that several people write at once. Changes of others are joined with what is typed here, line by line. */
@@ -17,6 +18,7 @@ export const SharedNotes = ({ room, onSaved }) => {
   const known = useRef({ notes: room.notes, version: room.notesVersion }); // what the server had last
   const typed = useRef(room.notes);
   const isSaving = useRef(false);
+  const failures = useRef(0); // in a row; each one doubles the pause before the next attempt
   const area = useRef(null);
 
   const show = useCallback((next) => {
@@ -44,11 +46,13 @@ export const SharedNotes = ({ room, onSaved }) => {
     try {
       const saved = await meetingRoomApi.saveNotes(id, { base: known.current.notes, text: sent, version: known.current.version });
       const later = typed.current;
+      failures.current = 0;
       known.current = saved;
       show(mergeText(sent, later, saved.notes));
       setState(typed.current === saved.notes ? 'saved' : 'waiting');
       onSaved?.();
     } catch (err) {
+      failures.current += 1;
       setState(describeError(err, 'The notes could not be saved. They are still on this page.'));
     } finally {
       isSaving.current = false;
@@ -58,7 +62,7 @@ export const SharedNotes = ({ room, onSaved }) => {
   useEffect(() => { if (!isSaving.current) take({ notes: room.notes, version: room.notesVersion }); }, [room.notes, room.notesVersion, take]);
   useEffect(() => {
     if (text === known.current.notes) return undefined;
-    const timer = setTimeout(save, SAVE_AFTER_MS);
+    const timer = setTimeout(save, Math.min(MAX_WAIT_MS, SAVE_AFTER_MS * 2 ** failures.current));
     return () => clearTimeout(timer);
   }, [text, save, state]);
   useEffect(() => {

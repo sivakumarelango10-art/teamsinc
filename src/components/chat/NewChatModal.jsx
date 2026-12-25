@@ -3,13 +3,15 @@ import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
 import { X, Search, MessageSquare, UserCheck } from 'lucide-react';
 import Avatar from '../common/Avatar';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import { usePresence } from '../../context/PresenceContext';
 
 const NewChatModal = ({
   isOpen,
   onClose,
   onSelectMember,
-  members = [],
+  people, // from useLoaded
   currentUserId
 }) => {
   const [search, setSearch] = useState('');
@@ -22,9 +24,10 @@ const NewChatModal = ({
 
   const dialogRef = useDialog(isOpen, onClose);
 
+  const { data: members } = people;
   const filteredMembers = useMemo(() => {
     const query = search.trim().toLowerCase();
-    return members
+    return (members || [])
       .filter((m) => {
         // Exclude current user and non-active members
         if (m.id === currentUserId) return false;
@@ -121,10 +124,11 @@ const NewChatModal = ({
 
         {/* Members List */}
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
+          <Loaded {...people} isEmpty={!members} skeleton={<TableSkeleton label="the people" rows={4} />}>
           {filteredMembers.length === 0 ? (
             <div className="py-12 text-center text-neutral-500 space-y-2">
               <UserCheck className="w-8 h-8 mx-auto text-neutral-600 opacity-60" />
-              <p className="text-xs">No team members match "{search}"</p>
+              <p className="text-xs">{search ? `Nobody fits “${search}”` : 'Nobody else is here yet'}</p>
             </div>
           ) : (
             filteredMembers.map((member) => {
@@ -180,6 +184,7 @@ const NewChatModal = ({
               );
             })
           )}
+          </Loaded>
         </div>
       </div>
     </div>,

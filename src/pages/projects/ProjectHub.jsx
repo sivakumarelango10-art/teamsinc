@@ -10,7 +10,8 @@ import { useRealtime } from '../../hooks/useRealtime';
 import { projectsApi } from '../../api/projectsApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { ErrorState } from '../../components/common/ErrorState';
+import { CardsSkeleton, ChatSkeleton, SectionSkeleton } from '../../components/common/loading';
 import Avatar from '../../components/common/Avatar';
 import MemberPicker from '../../components/chat/MemberPicker';
 import { MilestoneForm, ProjectForm, TaskForm } from '../../components/projects/ProjectForms';
@@ -21,6 +22,8 @@ import {
   Badge, EmptyState, formatDate, inputClass, MILESTONE_STATUSES, Modal, Options, panelClass, primaryButton,
   PRIORITIES, ProgressBar, PROJECT_STATUSES, quietButton, selectClass, StatCard
 } from '../../components/projects/ui';
+import { failureKind } from '../../utils/failures';
+import { describeError } from '../../utils/notices';
 import { downloadCsv } from '../../utils/downloadCsv';
 import { buildPortfolio, isOpenTask, isOverdueTask, isPastDue, selectProjects, toDayString } from '../../utils/projectMetrics';
 import PersonLink from '../../components/common/PersonLink';
@@ -71,13 +74,13 @@ export default function ProjectHub() {
   // The open project and tab live in the URL, so they can be shared, reloaded and undone with Back.
   const selectedProjectId = searchParams.get('project');
 
-  const [projects, setProjects] = useState([]);
+  const [projects, setProjects] = useState(null); // null until they are loaded
   const [overviews, setOverviews] = useState([]);
   const [departments, setDepartments] = useState([]); // each with its active members
   const [users, setUsers] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState('');
+  const [failure, setFailure] = useState(null); // the kind of the last failed load
   const [notice, setNotice] = useState('');
   const [filters, setFilters] = useState(DEFAULT_FILTERS);
   const [portfolioView, setPortfolioView] = useState('cards');
@@ -88,7 +91,7 @@ export default function ProjectHub() {
   const detailsRequestRef = useRef(0);
   const deferredSearch = useDeferredValue(filters.search);
 
-  const portfolio = useMemo(() => buildPortfolio(projects, overviews), [projects, overviews]);
+  const portfolio = useMemo(() => buildPortfolio(projects || [], overviews), [projects, overviews]);
   const activeProject = portfolio.find((project) => project.id === selectedProjectId) || null;
   const detailLoading = Boolean(selectedProjectId) && details.projectId !== selectedProjectId;
   const { tasks, members, milestones } = detailLoading ? EMPTY_DETAILS : details;
@@ -114,11 +117,12 @@ export default function ProjectHub() {
   }, []);
   const report = useCallback((err) => {
     console.error('Project hub request failed:', err);
-    setError(err.message || 'Something went wrong. Please try again.');
+    setError(describeError(err, 'The projects could not be loaded or changed.'));
+    setFailure(failureKind(err));
   }, []);
 
   useEffect(() => {
-    Promise.all([loadProjects(), loadOverviews()]).catch(report).finally(() => setLoading(false));
+    Promise.all([loadProjects(), loadOverviews()]).catch(report);
   }, [loadProjects, loadOverviews, report]);
 
   // Only the management forms need these, so they neither delay the page nor reload with it.
@@ -133,7 +137,7 @@ export default function ProjectHub() {
   useEffect(() => {
     loadDetails(selectedProjectId).catch((err) => {
       report(err);
-      setDetails({ ...EMPTY_DETAILS, projectId: selectedProjectId });
+      setDetails({ ...EMPTY_DETAILS, projectId: selectedProjectId, hasFailed: true });
     });
   }, [selectedProjectId, loadDetails, report]);
 
@@ -294,7 +298,7 @@ export default function ProjectHub() {
     return users.filter((u) => !present.has(u.id));
   }, [users, members, activeProject?.owner_id]);
 
-  if (loading) return <LoadingSpinner text="Loading project workspace..." size="large" />;
+  if (!projects) return error ? <ErrorState kind={failure} onRetry={refreshAll}>{error}</ErrorState> : <CardsSkeleton label="the projects" />;
 
   return (
     <div className="mx-auto w-full max-w-[1500px] space-y-6 pb-10">
@@ -400,7 +404,7 @@ export default function ProjectHub() {
             )}
           </div>
 
-          {detailLoading ? <LoadingSpinner text="Loading project details..." /> : (
+          {detailLoading ? <SectionSkeleton label="the project" /> : details.hasFailed ? <ErrorState kind={failure || undefined} onRetry={refreshAll}>The tasks, the team and the milestones of this project could not be loaded.</ErrorState> : (
             <>
               {!canOpen && (
                 <p className={panelClass + ' flex items-start gap-2.5 p-4 text-xs leading-relaxed text-neutral-400'}>
@@ -457,7 +461,7 @@ export default function ProjectHub() {
               )}
 
               {activeTab === 'chat' && (
-                <React.Suspense fallback={<LoadingSpinner text="Opening the chat..." />}>
+                <React.Suspense fallback={<ChatSkeleton label="the chat" />}>
                   <TeamChat key={activeProject.chatGroupId} groupId={activeProject.chatGroupId} />
                 </React.Suspense>
               )}

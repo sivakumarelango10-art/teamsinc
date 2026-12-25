@@ -8,7 +8,8 @@ import { profileApi, RESUME_ACCEPT } from '../../api/profileApi';
 import { AiChoice } from '../../components/ai/AiPicker';
 import Avatar from '../../components/common/Avatar';
 import ConfirmModal from '../../components/common/ConfirmModal';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { ErrorState } from '../../components/common/ErrorState';
+import { SectionSkeleton } from '../../components/common/loading';
 import { EditProfileModal } from '../../components/profile/EditProfileModal';
 import ImageCropperModal from '../../components/profile/ImageCropperModal';
 import { MediaViewer } from '../../components/profile/MediaViewer';
@@ -16,6 +17,7 @@ import { ProfileBackground } from '../../components/profile/ProfileBackground';
 import { ResumeReviewModal } from '../../components/profile/ResumeReviewModal';
 import { usePresence } from '../../context/PresenceContext';
 import { useAuth } from '../../hooks/useAuth';
+import { failureKind } from '../../utils/failures';
 import { describeError, showError, showNotice } from '../../utils/notices';
 import { NETWORKS, profileLink } from '../../utils/profileFields';
 import { formatPhone } from '../../utils/phone';
@@ -56,7 +58,8 @@ const Profile = () => {
 
   const [person, setPerson] = useState(null);
   const [departments, setDepartments] = useState([]);
-  const [status, setStatus] = useState('loading'); // loading | ready | missing | the reason it failed
+  const [status, setStatus] = useState('loading'); // loading | ready | missing | failed
+  const [failure, setFailure] = useState(null); // { text, kind }
   const [busy, setBusy] = useState(''); // what is being saved
   const [isEditing, setIsEditing] = useState(false);
   const [cropSource, setCropSource] = useState(null);
@@ -75,21 +78,30 @@ const Profile = () => {
     setStatus(found ? 'ready' : 'missing');
   }, [profileId]);
 
-  useEffect(() => {
+  const open = useCallback(() => {
     setStatus('loading');
+    return load().catch((err) => {
+      if (shownIdRef.current !== profileId) return;
+      setFailure({ text: describeError(err, 'The profile could not be loaded.'), kind: failureKind(err) });
+      setStatus('failed');
+    });
+  }, [load, profileId]);
+
+  useEffect(() => {
     setIsPictureOpen(false);
     setReadProblem('');
-    load().catch((err) => setStatus(describeError(err, 'The profile could not be loaded.')));
-  }, [load]);
+    open();
+  }, [open]);
 
   useEffect(() => () => { if (cropSource) URL.revokeObjectURL(cropSource); }, [cropSource]);
 
-  if (status === 'loading') return <LoadingSpinner text="Loading profile..." size="large" />;
-  if (status !== 'ready') {
+  if (status === 'loading') return <SectionSkeleton label="the profile" rows={5} />;
+  if (status === 'failed') return <ErrorState kind={failure.kind} onRetry={open}>{failure.text}</ErrorState>;
+  if (status === 'missing') {
     return (
       <div className="mx-auto max-w-md py-20 text-center">
-        <h1 className="text-lg font-bold text-white">{status === 'missing' ? 'This profile does not exist' : 'Something went wrong'}</h1>
-        <p className="mt-1 text-sm text-neutral-400">{status === 'missing' ? 'The person may have left the team.' : status}</p>
+        <h1 className="text-lg font-bold text-white">This profile does not exist</h1>
+        <p className="mt-1 text-sm text-neutral-400">The person may have left the team.</p>
         <Link to="/chat" className={`${BUTTON} mt-5`}>Go to chats</Link>
       </div>
     );

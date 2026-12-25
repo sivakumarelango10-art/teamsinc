@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { integrationsApi } from '../../api/integrationsApi';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { InlineLoader } from '../../components/common/loading';
 import { Page, PRIMARY } from '../../components/workspace/ui';
 import { describeError, showNotice } from '../../utils/notices';
 
@@ -31,7 +31,7 @@ const SignInReturn = () => {
     }).catch((err) => { if (isCurrent) setError(describeError(err, 'The connection could not be completed.')); });
     return () => { isCurrent = false; };
   }, [navigate]);
-  if (!error) return <div className="flex min-h-[360px] items-center justify-center"><LoadingSpinner text="Completing the connection..." /></div>;
+  if (!error) return <div className="flex min-h-[360px] items-center justify-center"><InlineLoader>Completing the connection</InlineLoader></div>;
   return <Page title="Nothing was connected"><p role="alert" className="text-sm text-neutral-300">{error}</p><Link to="/integrations" className={PRIMARY}>Back to Integrations</Link></Page>;
 };
 

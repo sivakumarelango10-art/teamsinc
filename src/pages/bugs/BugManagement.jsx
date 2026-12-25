@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Bug,
   CheckCircle2,
@@ -15,69 +15,50 @@ import {
 import { format, parseISO } from 'date-fns';
 import { bugsApi } from '../../api/bugsApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { useLoaded } from '../../hooks/useLoaded';
+import ConfirmModal from '../../components/common/ConfirmModal';
+import { Loaded } from '../../components/common/Loaded';
+import { TableSkeleton } from '../../components/common/loading';
+import { ActionButton } from '../../components/workspace/ui';
 import ConvertBugToTaskModal from '../../components/bugs/ConvertBugToTaskModal';
 import { showError } from '../../utils/notices';
+import { webAddress } from '../../utils/webAddress';
+
+const NO_BUGS = [];
+const loadBugs = () => bugsApi.getBugs();
 
 const BugManagement = () => {
   const { isFounder } = useAuth();
 
-  const [bugs, setBugs] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data, reload, setData: setBugs, ...state } = useLoaded(loadBugs, { tables: ['bug_reports'], failure: 'Bug reports could not be loaded.' });
+  const bugs = data || NO_BUGS;
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [severityFilter, setSeverityFilter] = useState('ALL');
 
   // Modals state
   const [convertingBug, setConvertingBug] = useState(null);
+  const [deletingBug, setDeletingBug] = useState(null);
 
-  const fetchBugs = useCallback(async (isSilent = false) => {
+  const handleUpdateStatus = async (bug, status) => {
+    // Shown at once, and taken back when it was refused.
+    const show = (shown) => setBugs((current) => current.map((row) => (row.id === bug.id ? { ...row, status: shown } : row)));
+    show(status);
     try {
-      if (!isSilent) setLoading(true);
-      const data = await bugsApi.getBugs({
-        status: statusFilter,
-        severity: severityFilter
-      });
-      setBugs(data);
+      await bugsApi.updateBug(bug.id, { status });
+      await reload();
     } catch (err) {
-      showError(err, 'Bug reports could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, [statusFilter, severityFilter]);
-
-  useEffect(() => {
-    fetchBugs(false);
-  }, [fetchBugs]);
-
-  // Realtime subscription for incoming bug reports
-  useRealtime(
-    'bug_reports',
-    () => fetchBugs(true)
-  );
-
-  const handleUpdateStatus = async (bugId, newStatus) => {
-    const prevBugs = [...bugs];
-    setBugs(prev => prev.map(b => (b.id === bugId ? { ...b, status: newStatus } : b)));
-    try {
-      await bugsApi.updateBug(bugId, { status: newStatus });
-      fetchBugs(true);
-    } catch (err) {
-      setBugs(prevBugs);
+      show(bug.status);
       showError(err, 'The status could not be changed.');
     }
   };
 
-  const handleDeleteBug = async (bugId) => {
-    if (!window.confirm('Are you sure you want to delete this bug report?')) return;
-    const prevBugs = [...bugs];
-    setBugs(prev => prev.filter(b => b.id !== bugId));
+  const handleDeleteBug = async () => {
     try {
-      await bugsApi.deleteBug(bugId);
-      fetchBugs(true);
+      await bugsApi.deleteBug(deletingBug.id);
+      setDeletingBug(null);
+      await reload();
     } catch (err) {
-      setBugs(prevBugs);
       showError(err, 'The bug report could not be deleted.');
     }
   };
@@ -113,14 +94,13 @@ const BugManagement = () => {
 
   const filteredBugs = useMemo(() => {
     const q = searchQuery.toLowerCase().trim();
-    if (!q) return bugs;
-    return bugs.filter(b => (
+    return bugs.filter(b => (statusFilter === 'ALL' || b.status === statusFilter) && (severityFilter === 'ALL' || b.severity === severityFilter) && (
       b.title.toLowerCase().includes(q) ||
       (b.description && b.description.toLowerCase().includes(q)) ||
       (b.reporter_name && b.reporter_name.toLowerCase().includes(q)) ||
       (b.reporter_email && b.reporter_email.toLowerCase().includes(q))
     ));
-  }, [bugs, searchQuery]);
+  }, [bugs, searchQuery, statusFilter, severityFilter]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -175,18 +155,14 @@ const BugManagement = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={fetchBugs}
-            className="px-3.5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-semibold text-xs flex items-center gap-2 transition cursor-pointer"
-            title="Refresh bugs"
-          >
-            <RefreshCw className="w-4 h-4" />
+          <ActionButton onAction={reload} failure="Bug reports could not be loaded." className="px-3.5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 font-semibold text-xs flex items-center gap-2 transition disabled:opacity-50">
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
             <span>Refresh</span>
-          </button>
+          </ActionButton>
         </div>
       </div>
 
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<TableSkeleton label="the bug reports" />}>
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <div className="p-4 rounded-2xl bg-neutral-900/60 border border-neutral-800">
@@ -216,7 +192,8 @@ const BugManagement = () => {
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search bug reports"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search bugs by title, reporter, description..."
@@ -227,6 +204,7 @@ const BugManagement = () => {
         <div className="flex items-center gap-2 overflow-x-auto">
           {/* Status Filter */}
           <select
+            aria-label="Status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
             className="px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white outline-none cursor-pointer"
@@ -240,6 +218,7 @@ const BugManagement = () => {
 
           {/* Severity Filter */}
           <select
+            aria-label="Severity"
             value={severityFilter}
             onChange={(e) => setSeverityFilter(e.target.value)}
             className="px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-xl text-xs text-white outline-none cursor-pointer"
@@ -254,16 +233,12 @@ const BugManagement = () => {
       </div>
 
       {/* Bugs List */}
-      {loading ? (
-        <div className="py-20 flex justify-center">
-          <LoadingSpinner text="Loading bug reports..." />
-        </div>
-      ) : filteredBugs.length === 0 ? (
+      {filteredBugs.length === 0 ? (
         <div className="py-20 text-center rounded-2xl bg-neutral-900/30 border border-neutral-800 p-8">
           <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto mb-3 opacity-80" />
-          <h3 className="text-base font-bold text-white">No Bugs Reported</h3>
+          <h3 className="text-base font-bold text-white">{bugs.length ? 'No report fits' : 'No bugs reported'}</h3>
           <p className="text-xs text-neutral-400 mt-1">
-            {searchQuery ? 'No bugs match your search filters.' : 'All systems operating smoothly with no open issues.'}
+            {bugs.length ? 'Change the search or the filters.' : 'Reports of the team appear here.'}
           </p>
         </div>
       ) : (
@@ -313,7 +288,7 @@ const BugManagement = () => {
 
                   {bug.screenshot_url && (
                     <a
-                      href={bug.screenshot_url}
+                      href={webAddress(bug.screenshot_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
@@ -354,7 +329,7 @@ const BugManagement = () => {
                   {bug.status === 'IN_PROGRESS' && (
                     <button
                       type="button"
-                      onClick={() => handleUpdateStatus(bug.id, 'RESOLVED')}
+                      onClick={() => handleUpdateStatus(bug, 'RESOLVED')}
                       className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-always-white font-bold text-xs flex items-center gap-1.5 transition cursor-pointer"
                     >
                       <CheckCircle2 className="w-3.5 h-3.5" />
@@ -365,7 +340,7 @@ const BugManagement = () => {
                   {bug.status === 'RESOLVED' && (
                     <button
                       type="button"
-                      onClick={() => handleUpdateStatus(bug.id, 'CLOSED')}
+                      onClick={() => handleUpdateStatus(bug, 'CLOSED')}
                       className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 font-semibold text-xs transition cursor-pointer"
                     >
                       Close Bug
@@ -375,7 +350,7 @@ const BugManagement = () => {
                   {isFounder && (
                     <button
                       type="button"
-                      onClick={() => handleDeleteBug(bug.id)}
+                      onClick={() => setDeletingBug(bug)}
                       className="p-1.5 text-neutral-500 hover:text-red-400 transition cursor-pointer"
                       title="Delete bug report"
                     >
@@ -422,9 +397,18 @@ const BugManagement = () => {
           )}
         </div>
       )}
+      </Loaded>
 
       {/* Convert Bug to Task Modal */}
-      {convertingBug && <ConvertBugToTaskModal bug={convertingBug} onClose={() => setConvertingBug(null)} onSuccess={fetchBugs} />}
+      {convertingBug && <ConvertBugToTaskModal bug={convertingBug} onClose={() => setConvertingBug(null)} onSuccess={reload} />}
+      <ConfirmModal
+        isOpen={Boolean(deletingBug)}
+        title="Delete this bug report?"
+        message={`"${deletingBug?.title}" and its attachment are deleted for everyone. A task made from it stays.`}
+        confirmText="Delete report"
+        onConfirm={handleDeleteBug}
+        onCancel={() => setDeletingBug(null)}
+      />
     </div>
   );
 };

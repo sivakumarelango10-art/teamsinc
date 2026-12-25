@@ -10,7 +10,7 @@ import notificationService from '../utils/notificationService';
 import { signInErrorOf } from '../utils/signInAddress';
 
 const NOT_REGISTERED = 'This Google account is not registered in TeamSinc. Ask the Founder to add it.';
-const NOT_LOADED = 'Your profile could not be loaded. Check your connection and sign in again.';
+const NOT_LOADED = 'Your profile could not be loaded. Check your connection and try again.';
 const DEACTIVATED = 'Your account has been deactivated by the Founder.';
 
 export const AuthContext = createContext(null);
@@ -31,6 +31,7 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(null);
   const [isClient, setIsClient] = useState(false); // a client of the portal has no profile and no role
   const [error, setError] = useState(readRedirectError);
+  const [attempt, setAttempt] = useState(0); // counts how often the profile was asked for again
   const userId = user?.id;
   const profileId = profile?.id;
 
@@ -84,7 +85,18 @@ export const AuthProvider = ({ children }) => {
         if (isCurrent) setError(NOT_LOADED);
       });
     return () => { isCurrent = false; };
-  }, [userId, refuse]);
+  }, [userId, attempt, refuse]);
+
+  const isUnreachable = error === NOT_LOADED;
+  const retry = useCallback(() => {
+    setError('');
+    setAttempt((count) => count + 1);
+  }, []);
+  useEffect(() => {
+    if (!isUnreachable) return undefined;
+    window.addEventListener('online', retry);
+    return () => window.removeEventListener('online', retry);
+  }, [isUnreachable, retry]);
 
   // Role, name and status changes made by others apply at once.
   useEffect(() => {
@@ -132,11 +144,12 @@ export const AuthProvider = ({ children }) => {
     isClient,
     loading: user === undefined || Boolean(user && !profile && !isClient && !error),
     error,
-    isUnreachable: error === NOT_LOADED,
+    isUnreachable,
+    retry,
     signInWithGoogle,
     logout,
     updateProfile
-  }), [user, profile, role, isClient, error, signInWithGoogle, logout, updateProfile]);
+  }), [user, profile, role, isClient, error, isUnreachable, retry, signInWithGoogle, logout, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

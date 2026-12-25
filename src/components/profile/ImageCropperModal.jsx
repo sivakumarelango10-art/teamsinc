@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useDialog } from '../../hooks/useDialog';
+import { CIRCLE_SHARE, drawImage } from '../../utils/imageCrop';
 import {
   ZoomIn,
   ZoomOut,
@@ -11,6 +12,10 @@ import {
   AlertCircle,
   Move
 } from 'lucide-react';
+
+const WORKSPACE_SIZE = 320;
+const KEY_STEP = 8;
+const KEY_MOVES = { ArrowLeft: [-KEY_STEP, 0], ArrowRight: [KEY_STEP, 0], ArrowUp: [0, -KEY_STEP], ArrowDown: [0, KEY_STEP] };
 
 const ImageCropperModal = ({
   isOpen,
@@ -66,19 +71,7 @@ const ImageCropperModal = ({
     ctx.fillStyle = '#0a0a0a';
     ctx.fillRect(0, 0, width, height);
 
-    ctx.save();
-    // Center of canvas
-    ctx.translate(width / 2 + offset.x, height / 2 + offset.y);
-    ctx.rotate((rotation * Math.PI) / 180);
-    ctx.scale(zoom, zoom);
-
-    // Compute base scale to fit image into canvas comfortably
-    const baseScale = Math.min(width / image.width, height / image.height) * 0.9;
-    const drawW = image.width * baseScale;
-    const drawH = image.height * baseScale;
-
-    ctx.drawImage(image, -drawW / 2, -drawH / 2, drawW, drawH);
-    ctx.restore();
+    drawImage(ctx, image, { zoom, rotation, offset }, { view: width, size: width, visible: width });
 
     // Darken outer non-crop area with a circular cutout mask
     ctx.save();
@@ -86,8 +79,8 @@ const ImageCropperModal = ({
     ctx.beginPath();
     ctx.rect(0, 0, width, height);
 
-    // Circular crop window in the center (radius 130px)
-    const cropRadius = Math.min(width, height) * 0.38;
+    // Circular crop window in the center
+    const cropRadius = (width * CIRCLE_SHARE) / 2;
     ctx.arc(width / 2, height / 2, cropRadius, 0, Math.PI * 2, true);
     ctx.fill('evenodd');
 
@@ -131,31 +124,7 @@ const ImageCropperModal = ({
     ctx.fillStyle = '#171717';
     ctx.fillRect(0, 0, size, size);
 
-    // Scale from main canvas to preview
-    const mainCanvas = canvasRef.current;
-    if (mainCanvas) {
-      const cropRadius = Math.min(mainCanvas.width, mainCanvas.height) * 0.38;
-      const cropDiameter = cropRadius * 2;
-
-      // Extract the circular area by redrawing image with same transforms
-      ctx.translate(size / 2, size / 2);
-      ctx.rotate((rotation * Math.PI) / 180);
-
-      const scaleRatio = size / cropDiameter;
-      ctx.scale(zoom * scaleRatio, zoom * scaleRatio);
-
-      const baseScale = Math.min(mainCanvas.width / image.width, mainCanvas.height / image.height) * 0.9;
-      const drawW = image.width * baseScale;
-      const drawH = image.height * baseScale;
-
-      ctx.drawImage(
-        image,
-        -drawW / 2 + (offset.x * (cropDiameter / size)),
-        -drawH / 2 + (offset.y * (cropDiameter / size)),
-        drawW,
-        drawH
-      );
-    }
+    drawImage(ctx, image, { zoom, rotation, offset }, { view: WORKSPACE_SIZE, size, visible: WORKSPACE_SIZE * CIRCLE_SHARE });
     ctx.restore();
   }, [image, zoom, rotation, offset]);
 
@@ -165,21 +134,31 @@ const ImageCropperModal = ({
   }, [drawMainCanvas, drawPreviewCanvas]);
 
   // Mouse & Touch Drag Handlers
+  // The workspace is drawn smaller on phones.
+  const toWorkspace = (length) => (length * WORKSPACE_SIZE) / canvasRef.current.clientWidth;
+
   const handlePointerDown = (clientX, clientY) => {
     setIsDragging(true);
-    setDragStart({ x: clientX - offset.x, y: clientY - offset.y });
+    setDragStart({ x: toWorkspace(clientX) - offset.x, y: toWorkspace(clientY) - offset.y });
   };
 
   const handlePointerMove = (clientX, clientY) => {
     if (!isDragging) return;
     setOffset({
-      x: clientX - dragStart.x,
-      y: clientY - dragStart.y
+      x: toWorkspace(clientX) - dragStart.x,
+      y: toWorkspace(clientY) - dragStart.y
     });
   };
 
   const handlePointerUp = () => {
     setIsDragging(false);
+  };
+
+  const handleKeyDown = (e) => {
+    const move = KEY_MOVES[e.key];
+    if (!move) return;
+    e.preventDefault();
+    setOffset(({ x, y }) => ({ x: x + move[0], y: y + move[1] }));
   };
 
   const handleMouseDown = (e) => {
@@ -213,29 +192,7 @@ const ImageCropperModal = ({
       outputCanvas.height = outputSize;
       const ctx = outputCanvas.getContext('2d');
 
-      const mainCanvas = canvasRef.current;
-      const cropRadius = Math.min(mainCanvas.width, mainCanvas.height) * 0.38;
-      const cropDiameter = cropRadius * 2;
-      const scaleRatio = outputSize / cropDiameter;
-
-      ctx.save();
-      // Center and rotate
-      ctx.translate(outputSize / 2, outputSize / 2);
-      ctx.rotate((rotation * Math.PI) / 180);
-      ctx.scale(zoom * scaleRatio, zoom * scaleRatio);
-
-      const baseScale = Math.min(mainCanvas.width / image.width, mainCanvas.height / image.height) * 0.9;
-      const drawW = image.width * baseScale;
-      const drawH = image.height * baseScale;
-
-      ctx.drawImage(
-        image,
-        -drawW / 2 + (offset.x * (cropDiameter / outputSize)),
-        -drawH / 2 + (offset.y * (cropDiameter / outputSize)),
-        drawW,
-        drawH
-      );
-      ctx.restore();
+      drawImage(ctx, image, { zoom, rotation, offset }, { view: WORKSPACE_SIZE, size: outputSize, visible: WORKSPACE_SIZE * CIRCLE_SHARE });
 
       outputCanvas.toBlob(
         (blob) => {
@@ -316,12 +273,16 @@ const ImageCropperModal = ({
               onTouchStart={handleTouchStart}
               onTouchMove={handleTouchMove}
               onTouchEnd={handlePointerUp}
+              onKeyDown={handleKeyDown}
+              tabIndex={0}
+              role="group"
+              aria-label="Position of the photo. Drag it, or use the arrow keys."
               title="Drag image to position"
             >
               <canvas
                 ref={canvasRef}
-                width={320}
-                height={320}
+                width={WORKSPACE_SIZE}
+                height={WORKSPACE_SIZE}
                 className="w-full h-full object-contain"
               />
               <span className="absolute bottom-2 left-2 text-[10px] text-neutral-400/80 bg-black/60 px-2 py-0.5 rounded-full pointer-events-none">

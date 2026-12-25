@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Calendar, Building2, Edit2, Trash2, CheckCircle } from 'lucide-react';
 import { TaskStatusBadge, TaskPriorityBadge } from './TaskStatusBadge';
 import { format, parseISO } from 'date-fns';
@@ -16,6 +16,15 @@ const TaskCardComponent = ({
   onClick
 }) => {
   const isOverdue = isOverdueTask(task);
+  const [isChanging, setIsChanging] = useState(false);
+  const changeStatus = async (status) => {
+    setIsChanging(true);
+    try {
+      await onStatusChange(task.id, status);
+    } finally {
+      setIsChanging(false);
+    }
+  };
 
   return (
     <div
@@ -67,7 +76,7 @@ const TaskCardComponent = ({
 
         {/* Title & Description */}
         <h4 className="text-base font-semibold text-white group-hover:text-white transition line-clamp-1 mb-1.5">
-          {task.title}
+          {onClick ? <button type="button" onClick={(e) => { e.stopPropagation(); onClick(task); }} className="max-w-full truncate text-left hover:underline">{task.title}</button> : task.title}
         </h4>
         {task.description && (
           <p className="text-xs text-neutral-400 line-clamp-2 leading-relaxed mb-4">
@@ -110,10 +119,9 @@ const TaskCardComponent = ({
             <div className="flex items-center gap-1 whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
               {task.status !== 'TODO' && (
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStatusChange(task.id, 'TODO');
-                  }}
+                  type="button"
+                  disabled={isChanging}
+                  onClick={() => changeStatus('TODO')}
                   className="px-2 py-1 text-[11px] font-medium bg-neutral-900 text-neutral-400 hover:text-white hover:bg-neutral-850 rounded border border-neutral-800 transition"
                 >
                   To Do
@@ -121,10 +129,9 @@ const TaskCardComponent = ({
               )}
               {task.status !== 'IN_PROGRESS' && (
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStatusChange(task.id, 'IN_PROGRESS');
-                  }}
+                  type="button"
+                  disabled={isChanging}
+                  onClick={() => changeStatus('IN_PROGRESS')}
                   className="px-2 py-1 text-[11px] font-medium bg-neutral-800 text-white hover:bg-neutral-700 rounded border border-neutral-700 transition"
                 >
                   In Progress
@@ -132,10 +139,9 @@ const TaskCardComponent = ({
               )}
               {task.status !== 'COMPLETED' && (
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onStatusChange(task.id, 'COMPLETED');
-                  }}
+                  type="button"
+                  disabled={isChanging}
+                  onClick={() => changeStatus('COMPLETED')}
                   className="px-2.5 py-1 text-[11px] font-bold bg-white text-black hover:bg-neutral-200 rounded transition flex items-center gap-1 shadow-sm"
                 >
                   <CheckCircle className="w-3 h-3" />

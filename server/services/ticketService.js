@@ -1,4 +1,5 @@
 import { query } from '../db.js';
+import { httpError } from '../utils/httpError.js';
 import { dispatchWebhookEvent } from './webhookService.js';
 
 // Status Lifecycle Valid State Transitions
@@ -386,6 +387,12 @@ async function getTicketForUpdate(identifier) {
   };
 }
 
+const toMoment = (value, name) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw httpError(400, `"${name}" is not a date.`);
+  return date.toISOString();
+};
+
 /**
  * List and Filter Tickets with Pagination and Full-Text Search
  */
@@ -404,6 +411,10 @@ export async function listTickets({
   page = 1,
   limit = 20
 } = {}) {
+  // A value that is sent twice arrives as a list.
+  for (const value of [type, status, priority, portal, module, assignedTo, createdFrom, createdTo, externalReferenceId, sourceReferenceId, search]) {
+    if (value !== undefined && typeof value !== 'string') throw httpError(400, 'Every filter can be used only once.');
+  }
   const pageNum = Math.max(1, parseInt(page, 10) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
   const offset = (pageNum - 1) * limitNum;
@@ -453,12 +464,12 @@ export async function listTickets({
 
   if (createdFrom) {
     conditions.push(`t.created_at >= $${paramIdx++}`);
-    params.push(new Date(createdFrom).toISOString());
+    params.push(toMoment(createdFrom, 'createdFrom'));
   }
 
   if (createdTo) {
     conditions.push(`t.created_at <= $${paramIdx++}`);
-    params.push(new Date(createdTo).toISOString());
+    params.push(toMoment(createdTo, 'createdTo'));
   }
 
   if (search && search.trim()) {

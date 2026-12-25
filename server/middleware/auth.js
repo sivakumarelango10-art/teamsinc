@@ -89,7 +89,8 @@ export async function requireUserAuth(req, res, next) {
     req.supabaseAccessToken = session.token;
     return next();
   } catch (error) {
-    return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });
+    if (!error.statusCode) return next(error); // logged and answered by the error handler
+    return res.status(error.statusCode).json({ success: false, error: error.message });
   }
 }
 
@@ -103,7 +104,8 @@ export async function requireClientAuth(req, res, next) {
     req.client = account;
     return next();
   } catch (error) {
-    return res.status(error.statusCode || 500).json({ success: false, error: error.statusCode ? error.message : 'Unable to authenticate this request.' });
+    if (!error.statusCode) return next(error); // logged and answered by the error handler
+    return res.status(error.statusCode).json({ success: false, error: error.message });
   }
 }
 

@@ -1,18 +1,19 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Loader2, Search, UserMinus } from 'lucide-react';
 import { attendanceApi } from '../../api/attendanceApi';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
 import { useCountdown } from '../../hooks/useCountdown';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { canBeMarked } from '../../utils/attendanceAudience';
-import { describeError, showError } from '../../utils/notices';
+import { showError } from '../../utils/notices';
 import MemberPicker from '../chat/MemberPicker';
 import Avatar from '../common/Avatar';
 import ConfirmModal from '../common/ConfirmModal';
 import { FormDialog } from '../common/FormDialog';
-import LoadingSpinner from '../common/LoadingSpinner';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import PersonLink from '../common/PersonLink';
 import { MediaViewer } from '../profile/MediaViewer';
 import { AttendanceCounts, AttendanceStatus, describeMethod, getStatusLabel } from './AttendanceStatus';
@@ -21,17 +22,18 @@ import { StartAttendanceModal } from './StartAttendanceModal';
 const FILTERS = ['ALL', 'PRESENT', 'ABSENT', 'UNMARKED'];
 const FIELD = 'rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-2 text-xs text-white outline-none focus:border-white disabled:opacity-50';
 
+const loadTeam = () => usersApi.getUsers(true);
+
 const AddPeopleDialog = ({ sessionId, listed, onAdded, onClose }) => {
-  const [people, setPeople] = useState([]);
+  const team = useLoaded(loadTeam, { failure: 'The team could not be loaded.' });
   const [ids, setIds] = useState([]);
-  useEffect(() => {
-    usersApi.getUsers(true).then((team) => setPeople(team.filter((p) => canBeMarked(p) && !listed.includes(p.id)))).catch((error) => showError(error, 'The team could not be loaded.'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the list as it was when the dialog opened
-  }, []);
+  const [wasListed] = useState(listed); // the list as it was when the dialog opened
   return (
     <FormDialog title="Add people" submitLabel="Add to attendance" failure="They could not be added." canSubmit={ids.length > 0} onSubmit={async () => { onAdded(await attendanceApi.changePeople(sessionId, { add: ids })); }} onClose={onClose}>
       <p className="text-sm text-neutral-400">They get a message and can answer until the window closes.</p>
-      <MemberPicker people={people} selectedIds={ids} onChange={setIds} emptyText="Everyone is already in this list." />
+      <Loaded {...team} isEmpty={!team.data} skeleton={<TableSkeleton label="the team" rows={3} />}>
+        <MemberPicker people={(team.data || []).filter((p) => canBeMarked(p) && !wasListed.includes(p.id))} selectedIds={ids} onChange={setIds} emptyText="Everyone is already in this list." />
+      </Loaded>
     </FormDialog>
   );
 };
@@ -39,8 +41,6 @@ const AddPeopleDialog = ({ sessionId, listed, onAdded, onClose }) => {
 /** The attendance of one meeting: start or stop the photo window, change who is in it, see who is present, mark people on their behalf. */
 export const MeetingAttendance = ({ meetingId }) => {
   const { profile, isFounder } = useAuth();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
   const [filter, setFilter] = useState('ALL');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState(null); // { person, status, note }
@@ -48,16 +48,9 @@ export const MeetingAttendance = ({ meetingId }) => {
   const [dialog, setDialog] = useState(null); // 'start' | 'add' | 'stop'
   const [photoOf, setPhotoOf] = useState(null); // a person id: the list changes while photos come in
 
-  const load = useCallback(async () => {
-    try {
-      setData(await attendanceApi.getMeetingAttendance(meetingId));
-      setError('');
-    } catch (err) {
-      setError(describeError(err, 'Attendance could not be loaded.'));
-    }
-  }, [meetingId]);
-  useEffect(() => { load(); }, [load]);
-  useRealtime(['meeting_attendance', 'meeting_attendance_sessions'], load);
+  const loadAttendance = useCallback(() => attendanceApi.getMeetingAttendance(meetingId), [meetingId]);
+  const attendance = useLoaded(loadAttendance, { tables: ['meeting_attendance', 'meeting_attendance_sessions'], failure: 'Attendance could not be loaded.' });
+  const { data, reload: load } = attendance;
 
   const session = data?.session;
   const isOpen = session?.status === 'OPEN';
@@ -69,7 +62,7 @@ export const MeetingAttendance = ({ meetingId }) => {
     return (data?.people || []).filter((p) => (filter === 'ALL' || p.status === filter) && (!text || `${p.full_name} ${p.email}`.toLowerCase().includes(text)));
   }, [data, filter, search]);
 
-  if (!data) return error ? <p role="alert" className="py-8 text-center text-sm text-red-300">{error}</p> : <LoadingSpinner text="Loading attendance..." />;
+  if (!data) return <Loaded {...attendance} isEmpty skeleton={<TableSkeleton label="the attendance" rows={4} />} />;
 
   const save = async (action, failed) => {
     setSaving(true);
@@ -99,7 +92,7 @@ export const MeetingAttendance = ({ meetingId }) => {
 
   return (
     <div className="space-y-5">
-      {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+      <Loaded {...attendance} />
       <AttendanceCounts items={[['Expected', counts.total], ['Present', counts.present], ['Absent', counts.absent], ['Not marked', counts.unmarked]]} />
 
       <div className="flex flex-wrap items-center justify-between gap-3">

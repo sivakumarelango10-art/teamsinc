@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useMemo } from 'react';
 import {
   BarChart,
   Bar,
@@ -14,11 +14,11 @@ import {
 import { tasksApi } from '../../api/tasksApi';
 import { usersApi } from '../../api/usersApi';
 import { departmentsApi } from '../../api/departmentsApi';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { BarChart3, CheckCircle2, Clock, Users, Building2, AlertTriangle } from 'lucide-react';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import StatCard from '../../components/common/StatCard';
-import { showError } from '../../utils/notices';
 import { isOpenTask, summarizeTasks, TASK_STATUSES } from '../../utils/projectMetrics';
 import { useAuth } from '../../hooks/useAuth';
 import { GoalSummaryCard } from '../../components/reports/GoalSummaryCard';
@@ -28,44 +28,19 @@ const STATUS_COLORS = {
   TODO: 'rgb(var(--neutral-600))', IN_PROGRESS: 'rgb(var(--neutral-400))', ON_HOLD: 'rgb(var(--text-amber-300))', BLOCKED: 'rgb(var(--text-red-400))', UNDER_REVIEW: 'rgb(var(--text-sky-300))', COMPLETED: 'rgb(var(--neutral-white))', CANCELLED: 'rgb(var(--neutral-800))'
 };
 
+const NOTHING = { users: [], tasks: [], departments: [], memberships: {} };
+
+async function loadData() {
+  const [users, tasks, departments, memberships] = await Promise.all([
+    usersApi.getUsers(true), tasksApi.getTasks(), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()
+  ]);
+  return { users, tasks, departments, memberships };
+}
+
 const Reports = () => {
   const { isFounder } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [tasks, setTasks] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [memberships, setMemberships] = useState({});
-
-  const fetchData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allTasks, allUsers, allDepts, memberMap] = await Promise.all([
-        tasksApi.getTasks(),
-        usersApi.getUsers(isSilent),
-        departmentsApi.getDepartments(),
-        departmentsApi.getAllDepartmentMemberships()
-      ]);
-
-      setTasks(allTasks);
-      setUsers(allUsers);
-      setDepartments(allDepts);
-      setMemberships(memberMap);
-    } catch (err) {
-      showError(err, 'The reports could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchData(false);
-  }, [fetchData]);
-
-  // Real-time synchronization for workforce analytics
-  useRealtime(
-    ['tasks', 'department_members', 'profiles', 'departments'],
-    () => fetchData(true)
-  );
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['tasks', 'department_members', 'profiles', 'departments'], failure: 'The reports could not be loaded.' });
+  const { users, tasks, departments, memberships } = data || NOTHING;
 
   // 1. Task Status Distribution (Memoized)
   const { summary, statusData } = useMemo(() => ({
@@ -117,12 +92,11 @@ const Reports = () => {
     };
   }, [departments, tasks, memberships]);
 
-  if (loading) {
-    return <LoadingSpinner text="Computing workforce analytics..." size="large" />;
-  }
+  if (!data) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton label="the reports" />} />;
 
   return (
     <div className="space-y-8">
+      <Loaded {...state} reload={reload} />
       {/* Header */}
       <div>
         <h1 className="text-2xl md:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2.5">

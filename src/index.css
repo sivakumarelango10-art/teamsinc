@@ -31,8 +31,6 @@
     user-select: none;
     -webkit-user-select: none;
     touch-action: manipulation;
-    transform: translateZ(0);
-    will-change: transform, box-shadow, filter;
     transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
                 background-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
                 border-color 0.22s cubic-bezier(0.16, 1, 0.3, 1),
@@ -421,10 +419,57 @@
   animation: aiBorderShift 6s ease infinite;
 }
 
+/* ── Loading ─────────────────────────── */
+.app-loader {
+  display: flex;
+  min-height: 100vh;
+  min-height: 100dvh;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
+.app-loader img { border-radius: 0.75rem; background: #fff; }
+.app-loader-name { font-family: 'Outfit', 'Inter', system-ui, sans-serif; font-size: 1.125rem; font-weight: 700; color: rgb(var(--neutral-white)); }
+.app-loader-text { max-width: 20rem; font-size: 0.75rem; line-height: 1.5; color: rgb(var(--neutral-400)); }
+/* index.html shows its own copy until the app has drawn something. */
+#root:not(:empty) + .app-loader { display: none; }
+#root:empty { display: none; } /* it fills the window and would push the loader out of it */
+
+/* Something is on its way. It has no end, so it cannot be read as a percentage. */
+.loading-line {
+  overflow: hidden;
+  width: 8rem;
+  height: 2px;
+  border-radius: 9999px;
+  background: rgb(var(--neutral-800));
+}
+.loading-line.is-wide { width: 100%; }
+.loading-line::after {
+  content: '';
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: inherit;
+  background: rgb(var(--neutral-white));
+  animation: loading-line 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+@keyframes loading-line {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+/* A fast answer never shows its loader. */
+.appear-late { animation: appear-late 0.2s 0.25s both; }
+@keyframes appear-late { from { opacity: 0; } }
+
 /* ─────────────────────────────────────────────────────────────────────────────
    REDUCED MOTION ACCESSIBILITY
    ───────────────────────────────────────────────────────────────────────────── */
 @media (prefers-reduced-motion: reduce) {
+  .loading-line::after { width: 100%; opacity: 0.5; }
+
   *,
   ::before,
   ::after {

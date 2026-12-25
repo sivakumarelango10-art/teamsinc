@@ -4,9 +4,8 @@ import { Link } from 'react-router-dom';
 import { SERVICES } from '../../utils/integrationCatalog';
 import { EVERY, TRIGGER_SERVICES, TRIGGERS } from '../../utils/workflowCatalog';
 import { nextStarts } from '../../utils/schedule';
-import { showNotice } from '../../utils/notices';
 import { FIELD, Field } from '../common/FormDialog';
-import { ActionButton, QUIET, showTime } from '../workspace/ui';
+import { ActionButton, showTime } from '../workspace/ui';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const LONG = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -39,7 +38,7 @@ const Webhook = ({ workflow, onRenew }) => {
   return (
     <div className="space-y-3 text-xs leading-relaxed text-neutral-300">
       <p>Another service starts this automation by sending JSON (at most 64 KB) with POST to a secret address. Whoever knows the address can start it, so treat it like a password.</p>
-      {address && <div className="space-y-2"><p className="break-all rounded-xl border border-neutral-700 bg-neutral-900 p-3 font-mono text-[11px] text-white">{address}</p><p className="text-amber-300">Copy it now. It is not shown again.</p><button type="button" className={QUIET} onClick={async () => { await navigator.clipboard.writeText(address); showNotice('Copied.'); }}><Copy className="h-4 w-4" /> Copy the address</button></div>}
+      {address && <div className="space-y-2"><p className="break-all rounded-xl border border-neutral-700 bg-neutral-900 p-3 font-mono text-[11px] text-white">{address}</p><p className="text-amber-300">Copy it now. It is not shown again.</p><ActionButton failure="The address could not be copied." done="Copied." onAction={() => navigator.clipboard.writeText(address)}><Copy className="h-4 w-4" /> Copy the address</ActionButton></div>}
       {workflow.hook && !address && <p>There is an address since {showTime(workflow.hook.createdAt)}, {workflow.hook.lastUsedAt ? `last used ${showTime(workflow.hook.lastUsedAt)}` : 'not used yet'}.</p>}
       {workflow.id ? <ActionButton failure="The address could not be made." onAction={async () => setAddress(`${window.location.origin}${await onRenew()}`)}>{workflow.hook || address ? 'Replace it by a new address' : 'Make the address'}</ActionButton> : <p className="text-neutral-400">Save the draft first. Then you can make the address here.</p>}
       <p className="text-neutral-400">What was sent can be used in texts as {'{{data.name}}'}, with dots for deeper fields. A header <span className="font-mono">Idempotency-Key</span> keeps a repeated call from starting it twice.</p>

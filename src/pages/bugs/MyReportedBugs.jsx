@@ -1,39 +1,21 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { Bug, PlusCircle, Clock, CheckCircle2, Image as ImageIcon, RefreshCw } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
 import { bugsApi } from '../../api/bugsApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { useLoaded } from '../../hooks/useLoaded';
+import { Loaded } from '../../components/common/Loaded';
+import { TableSkeleton } from '../../components/common/loading';
+import { ActionButton } from '../../components/workspace/ui';
 import ReportBugModal from '../../components/bugs/ReportBugModal';
-import { showError } from '../../utils/notices';
+import { webAddress } from '../../utils/webAddress';
 
 const MyReportedBugs = () => {
   const { profile } = useAuth();
-  const [bugs, setBugs] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
 
-  const fetchMyBugs = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      setBugs(await bugsApi.getBugs({ reported_by: profile.id }));
-    } catch (err) {
-      showError(err, 'Your bug reports could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, [profile.id]);
-
-  useEffect(() => {
-    fetchMyBugs(false);
-  }, [fetchMyBugs]);
-
-  // Real-time synchronization for bug reports
-  useRealtime(
-    'bug_reports',
-    () => fetchMyBugs(true)
-  );
+  const load = useCallback(() => bugsApi.getBugs({ reported_by: profile.id }), [profile.id]);
+  const { data: bugs, reload, ...state } = useLoaded(load, { tables: ['bug_reports'], failure: 'Your bug reports could not be loaded.' });
 
   const getSeverityBadge = (sev) => {
     switch (sev) {
@@ -78,14 +60,9 @@ const MyReportedBugs = () => {
         </div>
 
         <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={fetchMyBugs}
-            className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 transition cursor-pointer"
-            title="Refresh bugs"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <ActionButton onAction={reload} failure="Your bug reports could not be loaded." aria-label="Refresh" className="p-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-neutral-300 transition disabled:opacity-50">
+            <RefreshCw className="w-4 h-4" aria-hidden="true" />
+          </ActionButton>
           <button
             type="button"
             onClick={() => setIsReportModalOpen(true)}
@@ -98,11 +75,8 @@ const MyReportedBugs = () => {
       </div>
 
       {/* Bugs List */}
-      {loading ? (
-        <div className="py-20 flex justify-center">
-          <LoadingSpinner text="Loading your bug reports..." />
-        </div>
-      ) : bugs.length === 0 ? (
+      <Loaded {...state} reload={reload} isEmpty={!bugs} skeleton={<TableSkeleton label="your bug reports" />}>
+      {bugs?.length === 0 ? (
         <div className="py-20 text-center rounded-2xl bg-neutral-900/30 border border-neutral-800 p-8 space-y-3">
           <CheckCircle2 className="w-12 h-12 text-emerald-400 mx-auto opacity-80" />
           <h3 className="text-base font-bold text-white">No Bugs Reported By You</h3>
@@ -120,7 +94,7 @@ const MyReportedBugs = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {bugs.map((bug) => (
+          {bugs?.map((bug) => (
             <div
               key={bug.id}
               className="p-4 sm:p-5 rounded-2xl bg-neutral-950 border border-neutral-800 hover:border-neutral-700 transition shadow-lg space-y-3"
@@ -155,7 +129,7 @@ const MyReportedBugs = () => {
                 <div className="flex items-center gap-3">
                   {bug.screenshot_url && (
                     <a
-                      href={bug.screenshot_url}
+                      href={webAddress(bug.screenshot_url)}
                       target="_blank"
                       rel="noreferrer"
                       className="text-indigo-400 hover:underline flex items-center gap-1 font-semibold"
@@ -180,9 +154,10 @@ const MyReportedBugs = () => {
           ))}
         </div>
       )}
+      </Loaded>
 
       {/* Report Bug Modal */}
-      {isReportModalOpen && <ReportBugModal onClose={() => setIsReportModalOpen(false)} onSuccess={fetchMyBugs} />}
+      {isReportModalOpen && <ReportBugModal onClose={() => setIsReportModalOpen(false)} onSuccess={reload} />}
     </div>
   );
 };

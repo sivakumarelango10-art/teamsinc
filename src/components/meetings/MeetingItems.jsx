@@ -30,13 +30,18 @@ export const MeetingItems = ({ title, kind, placeholder, room, people, profile, 
   const canTick = ['AGENDA', 'PREPARATION', 'ACTION', 'QUESTION'].includes(kind);
   const isAction = kind === 'ACTION';
   const change = async (call) => { try { onChanged(await call); } catch (err) { showError(err, 'The change could not be saved.'); } };
+  const [isAdding, setIsAdding] = useState(false);
   const add = async (event) => {
     event.preventDefault();
+    if (isAdding) return;
+    setIsAdding(true);
     try {
       onChanged(await meetingRoomApi.addItem(id, { kind, body: text }));
       setText('');
     } catch (err) {
       showError(err, 'It could not be added.');
+    } finally {
+      setIsAdding(false);
     }
   };
   return (

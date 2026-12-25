@@ -3,6 +3,28 @@ import { supabase } from '../api/supabase';
 
 const HIDDEN_MS = 30_000;
 
+/** Calls onMissed when changes may have been missed: the connection came back, or the page was hidden for a while. */
+export function watchGaps(onMissed) {
+  let hiddenSince;
+  let isInterrupted = false;
+  const onVisibility = () => {
+    if (document.visibilityState === 'hidden') hiddenSince = Date.now();
+    else if (hiddenSince && Date.now() - hiddenSince > HIDDEN_MS) onMissed();
+  };
+  document.addEventListener('visibilitychange', onVisibility);
+  return {
+    /** For channel.subscribe() */
+    onStatus(status) {
+      if (status !== 'SUBSCRIBED') isInterrupted = true;
+      else if (isInterrupted) {
+        isInterrupted = false;
+        onMissed();
+      }
+    },
+    stop: () => document.removeEventListener('visibilitychange', onVisibility)
+  };
+}
+
 /**
  * Calls onUpdate when one of the tables changes. Bursts of changes end in a single call. Also called when changes
  * may have been missed: after the connection came back, and when the page is shown again after a while.
@@ -21,8 +43,7 @@ export const useRealtime = (tables, onUpdate, { debounceMs = 200, enabled = true
 
   useEffect(() => {
     if (!enabled) return undefined;
-    let timer, hiddenSince;
-    let isInterrupted = false;
+    let timer;
     const update = () => {
       clearTimeout(timer);
       timer = setTimeout(() => onUpdateRef.current(), debounceMs);
@@ -32,20 +53,10 @@ export const useRealtime = (tables, onUpdate, { debounceMs = 200, enabled = true
       const [table, filter] = name.split('?');
       channel.on('postgres_changes', { event: '*', schema: 'public', table, ...(filter && { filter }) }, update);
     }
-    channel.subscribe((status) => {
-      if (status !== 'SUBSCRIBED') isInterrupted = true;
-      else if (isInterrupted) {
-        isInterrupted = false;
-        update();
-      }
-    });
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') hiddenSince = Date.now();
-      else if (hiddenSince && Date.now() - hiddenSince > HIDDEN_MS) update();
-    };
-    document.addEventListener('visibilitychange', onVisibility);
+    const gaps = watchGaps(update);
+    channel.subscribe(gaps.onStatus);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
+      gaps.stop();
       clearTimeout(timer);
       supabase.removeChannel(channel);
     };

@@ -13,6 +13,7 @@ import {
 import { geminiApi } from '../../api/geminiApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { AiChoice } from '../ai/AiPicker';
+import { describeError } from '../../utils/notices';
 
 const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated }) => {
   const [prompt, setPrompt] = useState('');
@@ -45,11 +46,13 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
       setResult(plan);
     } catch (err) {
       console.error('AI Department Generation error:', err);
-      setError(err.message || 'Failed to generate department recommendations.');
+      setError(describeError(err, 'No suggestions could be made.'));
     } finally {
       setLoading(false);
     }
   };
+
+  const isCreated = ({ name }) => currentDepartments.some((department) => department.name.toLowerCase() === name.toLowerCase());
 
   const handleCreateDepartment = async (dept, index) => {
     try {
@@ -58,9 +61,9 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
         name: dept.name,
         description: dept.description
       });
-      if (onCreated) onCreated();
+      await onCreated();
     } catch (err) {
-      setError(`Failed to create ${dept.name}: ${err.message}`);
+      setError(describeError(err, `${dept.name} could not be created.`));
     } finally {
       setSavingIds(prev => {
         const next = new Set(prev);
@@ -74,17 +77,12 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
     if (!result?.departments?.length) return;
     try {
       setLoading(true);
-      for (let i = 0; i < result.departments.length; i++) {
-        const d = result.departments[i];
-        await departmentsApi.createDepartment({
-          name: d.name,
-          description: d.description
-        });
-      }
-      if (onCreated) onCreated();
+      for (const { name, description } of result.departments.filter((dept) => !isCreated(dept))) await departmentsApi.createDepartment({ name, description });
+      await onCreated();
       onClose();
     } catch (err) {
-      setError(err.message || 'Failed to create departments');
+      await onCreated(); // those before the failure exist
+      setError(describeError(err, 'Not all departments could be created.'));
     } finally {
       setLoading(false);
     }
@@ -265,7 +263,7 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
                       <button
                         type="button"
                         onClick={() => handleCreateDepartment(dept, index)}
-                        disabled={isSaving}
+                        disabled={isSaving || isCreated(dept)}
                         className="px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-200 hover:text-white border border-neutral-700 text-xs font-semibold flex items-center justify-center gap-1.5 transition shrink-0 cursor-pointer disabled:opacity-50"
                       >
                         {isSaving ? (
@@ -273,7 +271,7 @@ const AIDepartmentModal = ({ isOpen, onClose, currentDepartments = [], onCreated
                         ) : (
                           <Plus className="w-3.5 h-3.5" />
                         )}
-                        <span>Create</span>
+                        <span>{isCreated(dept) ? 'Created' : 'Create'}</span>
                       </button>
                     </div>
                   );

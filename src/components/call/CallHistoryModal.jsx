@@ -1,39 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useCallback, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
-import { X, Phone, Video, Users, Calendar, Clock, Loader2 } from 'lucide-react';
+import { X, Phone, Video, Users, Calendar, Clock } from 'lucide-react';
 import { format, parseISO } from 'date-fns';
+import { useLoaded } from '../../hooks/useLoaded';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import { callApi } from '../../api/callApi';
 
 const CallHistoryModal = ({ roomId, isOpen, onClose }) => {
-  const [history, setHistory] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
   const [filter, setFilter] = useState('all'); // 'all' | 'video' | 'voice'
 
   const dialogRef = useDialog(isOpen, onClose);
 
-  useEffect(() => {
-    if (!isOpen) return undefined;
-
-    let isCurrent = true;
-    const loadHistory = async () => {
-      setLoading(true);
-      setError('');
-      try {
-        const list = await callApi.getCallHistory(roomId, 50);
-        if (isCurrent) setHistory(list);
-      } catch (err) {
-        console.error('Failed to load call history:', err);
-        if (isCurrent) setError('The call history could not be loaded. Close this window and try again.');
-      } finally {
-        if (isCurrent) setLoading(false);
-      }
-    };
-
-    loadHistory();
-    return () => { isCurrent = false; };
-  }, [isOpen, roomId]);
+  const load = useCallback(async () => (isOpen ? callApi.getCallHistory(roomId, 50) : null), [isOpen, roomId]);
+  const calls = useLoaded(load, { failure: 'The call history could not be loaded.' });
+  const history = calls.data || [];
 
   if (!isOpen) return null;
 
@@ -129,13 +111,8 @@ const CallHistoryModal = ({ roomId, isOpen, onClose }) => {
 
         {/* List of Calls */}
         <div className="flex-1 overflow-y-auto p-6 space-y-3">
-          {loading ? (
-            <div className="py-12 flex flex-col items-center justify-center text-neutral-400 gap-2">
-              <Loader2 className="w-6 h-6 animate-spin text-emerald-400" />
-              <p className="text-xs">Loading call history...</p>
-            </div>
-          ) : error ? (
-            <p role="alert" className="py-12 text-center text-xs text-red-300">{error}</p>
+          {!calls.data ? (
+            <Loaded {...calls} isEmpty skeleton={<TableSkeleton label="the call history" rows={3} />} />
           ) : filteredHistory.length === 0 ? (
             <div className="py-12 text-center text-neutral-500 space-y-2">
               <Clock className="w-8 h-8 mx-auto opacity-30 text-neutral-400" />

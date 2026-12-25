@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { failureKind } from './failures.js';
 
 const NOTICE_MS = 6_000;
 const MAX_NOTICES = 3;
@@ -24,12 +25,18 @@ export function showNotice(text, type = 'info') {
   setTimeout(() => dismissNotice(id), NOTICE_MS);
 }
 
+const HINTS = {
+  offline: 'You are offline. Check your internet connection and try again.',
+  unreachable: 'TeamSinc could not be reached. Check your internet connection and try again.',
+  timeout: 'The server took too long to answer.'
+};
+
 /** What to tell the user about a failure. Raw database messages stay in the console. */
 export function describeError(error, fallback) {
+  const hint = HINTS[failureKind(error)];
+  if (hint) return `${fallback} ${hint}${error.isUnsure ? ' It may have been saved, so look before you try again.' : ''}`;
   if (error?.code === '42501') return `${fallback} You do not have permission to do this.`;
-  if (error instanceof TypeError || /failed to fetch|networkerror/i.test(error?.message || '')) {
-    return `${fallback} Check your internet connection and try again.`;
-  }
+  if (error instanceof TypeError) return fallback; // a mistake in the page
   // P0001 is a message our own database functions raise for the user.
   if (error?.code && error.code !== 'P0001') return fallback;
   return error?.message || fallback;

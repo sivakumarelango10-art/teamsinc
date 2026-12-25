@@ -19,7 +19,7 @@ const Avatar = ({
   statusSize = 'sm', // 'xs' | 'sm' | 'md'
   border = true
 }) => {
-  const [imgError, setImgError] = useState(false);
+  const [failedSrc, setFailedSrc] = useState(null); // a new picture gets a new chance
 
   const initial = (name?.trim()?.charAt(0) || 'U').toUpperCase();
 
@@ -42,7 +42,7 @@ const Avatar = ({
   const containerSizeClass = sizeClasses[size] || size;
   const statusSizeClass = statusSizeClasses[statusSize] || statusSizeClasses.sm;
 
-  const hasValidImage = Boolean(src && !imgError);
+  const hasValidImage = Boolean(src && src !== failedSrc);
 
   return (
     <span className={`relative block shrink-0 select-none ${className}`}>
@@ -58,7 +58,7 @@ const Avatar = ({
             referrerPolicy="no-referrer"
             crossOrigin="anonymous"
             className="w-full h-full object-cover"
-            onError={() => setImgError(true)}
+            onError={() => setFailedSrc(src)}
           />
         ) : (
           <span className="flex items-center justify-center w-full h-full">

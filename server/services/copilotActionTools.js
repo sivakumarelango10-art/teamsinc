@@ -18,7 +18,7 @@ import { resolveIssue } from './issueService.js';
 import { MODULE_ACTIONS } from './copilotModuleActions.js';
 import { ORGANIZATION_ACTIONS } from './copilotOrganization.js';
 import { SERVICE_ACTIONS } from './copilotServices.js';
-import { atLocalTime, formatTime, getMeetingById, respondToInvitation, saveCancellation, saveMeetingChanges, saveNewMeeting, validateMeetingUrl } from './meetingService.js';
+import { atLocalTime, isLocalTime, formatTime, getMeetingById, respondToInvitation, saveCancellation, saveMeetingChanges, saveNewMeeting, validateMeetingUrl } from './meetingService.js';
 
 /** Someone outside the department can get the task, but the person should notice. */
 const outsideDepartment = async (person, department, { read }) => {
@@ -45,7 +45,7 @@ async function sendMessage(sql, user, person, content) {
 }
 
 const localTime = (value, name, timeZone) => {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value) || Number.isNaN(Date.parse(`${value}Z`))) throw toolError(`${name} has to look like 2026-01-31T16:00, in the time zone of the person.`);
+  if (!isLocalTime(value)) throw toolError(`${name} has to look like 2026-01-31T16:00, in the time zone of the person.`);
   return atLocalTime(value, timeZone);
 };
 const minutesOf = (value) => {

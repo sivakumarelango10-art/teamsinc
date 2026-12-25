@@ -1,15 +1,16 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { usePresence } from '../../context/PresenceContext';
 import { useCallNotification } from '../../context/CallNotificationContext';
-import { chatApi, getAttachmentType } from '../../api/chatApi';
-import { sendRoomMessage } from '../../api/roomMessages';
+import { chatApi } from '../../api/chatApi';
+import { discardMessage, getOutbox, queueMessage, retryMessage, subscribeToOutbox } from '../../api/chatOutbox';
 import { directChatApi } from '../../api/directChatApi';
 import { openPrivateChannel } from '../../api/privateChannel';
 import { supabase } from '../../api/supabase';
 import notificationService from '../../utils/notificationService';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { ChatSkeleton, InlineLoader } from '../../components/common/loading';
 import VoiceRecorderBar from '../../components/chat/VoiceRecorderBar';
 import ChatMessageItem from '../../components/chat/ChatMessageItem';
 import ActiveCallBanner from '../../components/call/ActiveCallBanner';
@@ -21,6 +22,8 @@ import GroupAvatar from '../../components/chat/GroupAvatar';
 import MentionSuggestions from '../../components/chat/MentionSuggestions';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import useChatGroups from '../../hooks/useChatGroups';
+import { useLoaded } from '../../hooks/useLoaded';
+import { watchGaps } from '../../hooks/useRealtime';
 import { groupChatApi, getGroupPermissions } from '../../api/groupChatApi';
 import { findMentionQuery, getMentionedIds, matchPeople } from '../../utils/mentions';
 import Avatar from '../../components/common/Avatar';
@@ -59,8 +62,13 @@ import {
   ArrowRightLeft
 } from 'lucide-react';
 import { format, parseISO, isToday, isYesterday, isThisYear, isSameDay } from 'date-fns';
+import { mergeLatest } from '../../utils/chatMessages';
+import { failureKind } from '../../utils/failures';
 import { describeError } from '../../utils/notices';
 import { formatFileSize } from '../../utils/fileSize';
+
+const PAGE_SIZE = 50;
+const NOBODY = [];
 
 const QUICK_EMOJIS = ['😀', '😂', '😍', '👍', '🙏', '🎉', '🔥', '🚀', '❤️', '✅', '👏', '💯', '🎯', '💡', '✨', '🙌'];
 
@@ -126,10 +134,8 @@ const TeamChat = ({ groupId = null }) => {
   const { isUserOnline, onlineCount } = usePresence();
 
   // All team users directory for avatar and profile enrichment
-  const [usersList, setUsersList] = useState([]);
-  useEffect(() => {
-    usersApi.getUsers().then(setUsersList).catch((err) => console.error('Failed to load people:', err));
-  }, []);
+  const people = useLoaded(usersApi.getUsers, { failure: 'The people could not be loaded.' });
+  const usersList = people.data || NOBODY;
 
   const usersMap = useMemo(() => {
     const map = {};
@@ -156,6 +162,7 @@ const TeamChat = ({ groupId = null }) => {
 
   // Direct conversations list & modal
   const [directConversations, setDirectConversations] = useState([]);
+  const [directStatus, setDirectStatus] = useState('loading'); // 'loading' | 'ready' | 'error'
   const loadDirectConversationsRequestRef = useRef(0);
   const [isNewChatModalOpen, setIsNewChatModalOpen] = useState(false);
 
@@ -228,8 +235,10 @@ const TeamChat = ({ groupId = null }) => {
   // Messages & Composer State
   const [messages, setMessages] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [isOpeningChat, setIsOpeningChat] = useState(false);
+  const [loadError, setLoadError] = useState(null); // { error, kind }
   const [inputValue, setInputValue] = useState('');
-  const [sending, setSending] = useState(false);
+  const outbox = useSyncExternalStore(subscribeToOutbox, getOutbox);
   const [error, setError] = useState('');
 
   // Collaboration Modals & Inspection State
@@ -245,58 +254,32 @@ const TeamChat = ({ groupId = null }) => {
     }
   };
 
-  // Replace the optimistic copy, unless Realtime already delivered the stored message.
-  const settleOptimisticMessage = (optId, savedMsg) => {
-    processedMsgIdsRef.current.add(savedMsg.id);
-    setMessages(prev => prev.some(m => m.id === savedMsg.id)
-      ? prev.filter(m => m.id !== optId)
-      : prev.map(m => (m.id === optId ? savedMsg : m)));
-  };
+  const roomIdRef = useRef(roomId);
+  useEffect(() => { roomIdRef.current = roomId; }, [roomId]);
 
-  /** Shows the message at once, stores it, and takes it back if that fails. Returns whether it was sent. */
-  const deliverMessage = async ({ content, file = null, previewUrl = null, metadata = {}, mentions = [] }) => {
-    const conversation = chatMode === 'direct' ? activeDirectConv : null;
-    const optId = `opt-${crypto.randomUUID()}`;
-    newlyArrivedIdsRef.current.add(optId);
-    setMessages(prev => [...prev, {
-      id: optId,
-      content,
-      sender_id: profile.id,
-      sender_name: profile.full_name,
-      sender_email: profile.email,
-      sender_role: profile.role,
-      file_url: previewUrl,
-      file_name: file?.name,
-      file_size: file?.size,
-      file_type: file ? getAttachmentType(file) : null,
-      metadata,
-      mentions,
-      created_at: new Date().toISOString(),
-      isOptimistic: true
-    }]);
-    setTimeout(() => scrollToBottom(true, true), 20);
-
-    try {
-      const savedMsg = await sendRoomMessage({
-        roomId,
-        sender: profile,
-        recipientId: conversation?.otherParticipant.id,
-        content,
-        file,
-        mentions,
-        metadata
-      });
-      settleOptimisticMessage(optId, savedMsg);
-      if (conversation) showInConversationList(savedMsg);
-      if (isGroupMode) reloadGroups();
-      return true;
-    } catch (err) {
-      console.error('Failed to send message:', err);
-      setError(err.message || 'The message could not be sent. Please try again.');
-      setMessages(prev => prev.filter(m => m.id !== optId));
-      return false;
+  /** Puts the stored message into the chat, unless the live connection delivered it already. */
+  const settle = async (sending) => {
+    const stored = await sending;
+    if (!stored) return;
+    const room = stored.conversation_id ? `dm_${stored.conversation_id}` : stored.group_id ? `group_${stored.group_id}` : stored.channel;
+    if (room === roomIdRef.current) {
+      processedMsgIdsRef.current.add(stored.id);
+      setMessages(prev => (prev.some(m => m.id === stored.id) ? prev : [...prev, stored]));
     }
+    if (stored.conversation_id) showInConversationList(stored);
+    if (stored.group_id) reloadGroups();
   };
+
+  /** Shows the message at once and stores it. When that fails it stays in the chat and can be sent again. */
+  const deliverMessage = (message) => {
+    settle(queueMessage({ roomId, sender: profile, recipientId: activeDirectConv?.otherParticipant.id, ...message }));
+    setTimeout(() => scrollToBottom(true, true), 20);
+  };
+
+  const shownMessages = useMemo(() => {
+    const stored = new Set(messages.map(({ id }) => id));
+    return [...messages, ...outbox.filter((m) => m.roomId === roomId && m.sender_id === profile?.id && !stored.has(m.id))];
+  }, [messages, outbox, roomId, profile?.id]);
 
   const showInConversationList = (msg) => setDirectConversations(prev => prev.map(c => (
     c.id === msg.conversation_id ? { ...c, lastMessageAt: msg.created_at, lastMessagePreview: msg.content } : c
@@ -413,35 +396,16 @@ const TeamChat = ({ groupId = null }) => {
   // Load Direct Conversations for Current User
   const loadDirectConversations = useCallback(async () => {
     const requestId = ++loadDirectConversationsRequestRef.current;
-    if (!profile?.id) {
-      setDirectConversations([]);
-      return [];
-    }
-
     try {
       const list = await directChatApi.getConversations(profile.id);
-      if (requestId !== loadDirectConversationsRequestRef.current) return [];
-
-      // Enrich otherParticipant details with usersMap if missing full_name/avatar
-      const enriched = list.map(c => {
-        const enrichedOther = usersMap[c.otherParticipant?.id] || c.otherParticipant;
-        return {
-          ...c,
-          otherParticipant: {
-            ...c.otherParticipant,
-            ...enrichedOther
-          }
-        };
-      });
-      setDirectConversations(enriched);
-      return enriched;
+      if (requestId !== loadDirectConversationsRequestRef.current) return;
+      setDirectConversations(list);
+      setDirectStatus('ready');
     } catch (err) {
-      if (requestId === loadDirectConversationsRequestRef.current) {
-        console.error('Failed to load direct conversations:', err);
-      }
-      return [];
+      console.error('Failed to load direct conversations:', err);
+      if (requestId === loadDirectConversationsRequestRef.current) setDirectStatus('error');
     }
-  }, [profile?.id, usersMap]);
+  }, [profile.id]);
 
   // Sync only after the callback's const binding has been initialized.
   useEffect(() => {
@@ -481,7 +445,9 @@ const TeamChat = ({ groupId = null }) => {
     const dmUserId = searchParams.get('dm');
     const channelParam = searchParams.get('channel');
 
-    if (dmUserId && profile?.id && dmUserId !== profile.id && usersList.length > 0) {
+    // Choosing a conversation in the list writes its link as well.
+    const isOpen = chatModeRef.current === 'direct' && activeDirectConvRef.current?.otherParticipant?.id === dmUserId;
+    if (dmUserId && !isOpen && profile?.id && dmUserId !== profile.id && usersList.length > 0) {
       const targetUser = usersList.find(u => u.id === dmUserId);
       if (targetUser) {
         handleStartChatWithMember(targetUser);
@@ -504,58 +470,51 @@ const TeamChat = ({ groupId = null }) => {
   }, [searchParams, profile?.id, usersList, canAccessLeadership, canAccessGeneral]);
 
   // Load Messages for Active Channel or Active Direct Conversation
-  const loadMessages = useCallback(async () => {
+  const loadMessages = useCallback(async ({ isCatchUp = false } = {}) => {
     const requestId = ++loadMessagesRequestRef.current;
-    try {
+    loadOlderRequestRef.current += 1;
+    setLoadingOlder(false);
+    setLoadError(null);
+    if (!isCatchUp) {
+      // Never show the previous chat's messages under this chat's title.
+      setMessages([]);
       setLoading(true);
       processedMsgIdsRef.current.clear();
       newlyArrivedIdsRef.current.clear();
-
+    }
+    const known = new Set(processedMsgIdsRef.current);
+    try {
       let list = [];
       if (chatMode === 'channel') {
-        list = await chatApi.getMessages(50, null, activeChannel);
+        list = await chatApi.getMessages(PAGE_SIZE, null, activeChannel);
       } else if (chatMode === 'direct' && activeDirectConvId) {
-        list = await directChatApi.getMessages(activeDirectConvId, { limit: 50 });
+        list = await directChatApi.getMessages(activeDirectConvId, { limit: PAGE_SIZE });
       } else if (chatMode === 'group' && activeGroupId) {
-        list = await chatApi.getMessages(50, null, 'group', activeGroupId);
+        list = await chatApi.getMessages(PAGE_SIZE, null, 'group', activeGroupId);
       }
 
       // A slower response for a previously selected chat must never replace
       // the messages for the conversation currently on screen.
       if (requestId !== loadMessagesRequestRef.current) return;
 
-      if (chatMode === 'direct' && activeDirectConvId && profile?.id) {
-        await directChatApi.markAsRead(activeDirectConvId, profile.id);
-        if (requestId !== loadMessagesRequestRef.current) return;
-        setDirectConversations(prev =>
-          prev.map(c => c.id === activeDirectConvId ? { ...c, unreadCount: 0 } : c)
-        );
-      }
-
-      if (chatMode === 'group' && activeGroupId) markGroupRead(activeGroupId);
-
       list.forEach(m => processedMsgIdsRef.current.add(m.id));
-      setMessages(list);
-      setHasMoreOlder(list.length >= 50);
+      setMessages((shown) => mergeLatest(shown, list, { limit: PAGE_SIZE, known }));
+      setHasMoreOlder(list.length >= PAGE_SIZE);
+
+      if (chatMode === 'direct' && activeDirectConvId) {
+        directChatApi.markAsRead(activeDirectConvId, profile.id);
+        setDirectConversations(prev => prev.map(c => (c.id === activeDirectConvId ? { ...c, unreadCount: 0 } : c)));
+      }
+      if (chatMode === 'group' && activeGroupId) markGroupRead(activeGroupId);
     } catch (err) {
+      console.error('Failed to load chat messages:', err);
       if (requestId === loadMessagesRequestRef.current) {
-        console.error('Failed to load chat messages:', err);
-        // Never leave the previous chat's messages under this chat's title.
-        setMessages([]);
-        setHasMoreOlder(false);
-        setError('Messages could not be loaded. Check your connection and open the chat again.');
+        setLoadError({ error: describeError(err, isCatchUp ? 'New messages could not be loaded.' : 'The messages could not be loaded.'), kind: failureKind(err) });
       }
     } finally {
-      if (requestId === loadMessagesRequestRef.current) {
-        setLoading(false);
-      }
+      if (requestId === loadMessagesRequestRef.current) setLoading(false);
     }
   }, [chatMode, activeChannel, activeDirectConvId, activeGroupId, profile?.id, markGroupRead]);
-
-  useEffect(() => {
-    loadOlderRequestRef.current += 1;
-    setLoadingOlder(false);
-  }, [chatMode, activeChannel, activeDirectConv?.id, activeGroupId]);
 
   const loadOlderMessages = async () => {
     if (loadingOlder || messages.length === 0) return;
@@ -566,16 +525,16 @@ const TeamChat = ({ groupId = null }) => {
       let olderList = [];
 
       if (chatMode === 'channel') {
-        olderList = await chatApi.getMessages(50, oldestDate, activeChannel);
+        olderList = await chatApi.getMessages(PAGE_SIZE, oldestDate, activeChannel);
       } else if (chatMode === 'direct' && activeDirectConv) {
-        olderList = await directChatApi.getMessages(activeDirectConv.id, { limit: 50, before: oldestDate });
+        olderList = await directChatApi.getMessages(activeDirectConv.id, { limit: PAGE_SIZE, before: oldestDate });
       } else if (chatMode === 'group' && activeGroupId) {
-        olderList = await chatApi.getMessages(50, oldestDate, 'group', activeGroupId);
+        olderList = await chatApi.getMessages(PAGE_SIZE, oldestDate, 'group', activeGroupId);
       }
 
       if (requestId !== loadOlderRequestRef.current) return;
 
-      if (olderList.length < 50) {
+      if (olderList.length < PAGE_SIZE) {
         setHasMoreOlder(false);
       }
       if (olderList.length > 0) {
@@ -683,7 +642,7 @@ const TeamChat = ({ groupId = null }) => {
     handleSelectGroup(groupId);
   };
 
-  const handleSelectDirectConversation = async (conv) => {
+  const handleSelectDirectConversation = (conv) => {
     setChatMode('direct');
     setActiveGroupId(null);
     setActiveDirectConv(conv);
@@ -694,19 +653,12 @@ const TeamChat = ({ groupId = null }) => {
     if (conv.otherParticipant?.id) {
       setSearchParams({ dm: conv.otherParticipant.id });
     }
-
-    if (profile?.id) {
-      await directChatApi.markAsRead(conv.id, profile.id);
-      setDirectConversations(prev =>
-        prev.map(c => c.id === conv.id ? { ...c, unreadCount: 0 } : c)
-      );
-    }
   };
 
   const handleStartChatWithMember = async (member) => {
     if (!profile?.id || !member?.id) return;
     try {
-      setLoading(true);
+      setIsOpeningChat(true);
       const conv = await directChatApi.getOrCreateConversation(profile.id, member.id);
       const formattedConv = {
         ...conv,
@@ -726,12 +678,11 @@ const TeamChat = ({ groupId = null }) => {
         return [formattedConv, ...prev];
       });
 
-      await handleSelectDirectConversation(formattedConv);
+      handleSelectDirectConversation(formattedConv);
     } catch (err) {
-      console.error('Failed to open direct conversation:', err);
-      setError('Unable to open direct chat. Please try again.');
+      setError(describeError(err, 'The conversation could not be opened.'));
     } finally {
-      setLoading(false);
+      setIsOpeningChat(false);
     }
   };
 
@@ -747,6 +698,7 @@ const TeamChat = ({ groupId = null }) => {
 
     loadMessages();
 
+    const gaps = watchGaps(() => loadMessages({ isCatchUp: true }));
     let rtChannel = null;
     if (supabase && roomId) {
       const isDirect = chatMode === 'direct';
@@ -759,12 +711,7 @@ const TeamChat = ({ groupId = null }) => {
         if (processedMsgIdsRef.current.has(newMsg.id)) return;
         processedMsgIdsRef.current.add(newMsg.id);
         newlyArrivedIdsRef.current.add(newMsg.id);
-        setMessages(prev => {
-          const optIndex = prev.findIndex(
-            m => m.isOptimistic && m.sender_id === newMsg.sender_id && m.content === newMsg.content
-          );
-          return optIndex === -1 ? [...prev, newMsg] : prev.map((m, i) => (i === optIndex ? newMsg : m));
-        });
+        setMessages(prev => (prev.some(m => m.id === newMsg.id) ? prev : [...prev, newMsg]));
         setTimeout(() => scrollToBottom(true, false), 40);
 
         if (isDirect) showInConversationList(newMsg);
@@ -794,11 +741,12 @@ const TeamChat = ({ groupId = null }) => {
           processedMsgIdsRef.current.delete(old.id);
           setMessages(prev => prev.filter(m => m.id !== old.id));
         })
-        .subscribe();
+        .subscribe(gaps.onStatus);
     }
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      gaps.stop();
       if (rtChannel) supabase.removeChannel(rtChannel);
       if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
       notificationService.setForegroundState(false);
@@ -824,6 +772,7 @@ const TeamChat = ({ groupId = null }) => {
       supabase.removeChannel(stale);
     }
 
+    const gaps = watchGaps(() => loadDirectConversationsRef.current?.());
     const globalDirectChannel = supabase
       .channel(topic)
       .on(
@@ -877,15 +826,15 @@ const TeamChat = ({ groupId = null }) => {
         }
       )
       .subscribe((status, err) => {
+        gaps.onStatus(status);
         if (err) {
           console.warn('[GlobalInbox] Subscription error:', err);
         }
       });
 
     return () => {
-      if (supabase) {
-        supabase.removeChannel(globalDirectChannel);
-      }
+      gaps.stop();
+      supabase.removeChannel(globalDirectChannel);
     };
   }, [profile?.id]); // ← only re-subscribe when authenticated user changes
 
@@ -912,41 +861,23 @@ const TeamChat = ({ groupId = null }) => {
       return;
     }
 
+    removeAttachment();
     setSelectedFile(file);
     setIsAttachMenuOpen(false);
     setError('');
 
-    if (isImage) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        setAttachmentPreview({
-          url: reader.result,
-          name: file.name,
-          size: file.size,
-          type: 'image'
-        });
-      };
-      reader.readAsDataURL(file);
-    } else if (isVideo) {
-      setAttachmentPreview({
-        url: URL.createObjectURL(file),
-        name: file.name,
-        size: file.size,
-        type: 'video'
-      });
-    } else {
-      setAttachmentPreview({
-        url: null,
-        name: file.name,
-        size: file.size,
-        type: 'document'
-      });
-    }
+    setAttachmentPreview({
+      url: isImage || isVideo ? URL.createObjectURL(file) : null,
+      name: file.name,
+      size: file.size,
+      type: isImage ? 'image' : isVideo ? 'video' : 'document'
+    });
 
     inputRef.current?.focus();
   };
 
-  const clearAttachment = () => {
+  const removeAttachment = () => {
+    if (attachmentPreview?.url) URL.revokeObjectURL(attachmentPreview.url);
     setSelectedFile(null);
     setAttachmentPreview(null);
     for (const ref of [fileInputRef, imageInputRef, videoInputRef]) {
@@ -954,44 +885,26 @@ const TeamChat = ({ groupId = null }) => {
     }
   };
 
-  const removeAttachment = () => {
-    if (attachmentPreview?.url?.startsWith('blob:')) URL.revokeObjectURL(attachmentPreview.url);
-    clearAttachment();
-  };
-
-  const handleSendMessage = async (e) => {
+  const handleSendMessage = (e) => {
     if (e) e.preventDefault();
-    if ((!inputValue.trim() && !selectedFile) || sending) return;
-
     const content = inputValue.trim();
     const file = selectedFile;
-    const previewUrl = attachmentPreview?.url || null;
+    if (!content && !file) return;
 
     broadcastTyping(false);
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);
     setInputValue('');
     setMention(null);
-    // The preview address stays valid: the message on screen uses it until the stored one arrives.
-    clearAttachment();
+    removeAttachment();
     setError('');
     setIsEmojiPickerOpen(false);
-
-    setSending(true);
-    const isSent = await deliverMessage({
-      content: content || file.name, file, previewUrl, mentions: getMentionedIds(content, mentionablePeople)
-    });
-    if (previewUrl?.startsWith('blob:')) URL.revokeObjectURL(previewUrl);
-    // Give the text back so nothing has to be typed twice.
-    if (!isSent) setInputValue(prev => prev || content);
-    setSending(false);
-    setTimeout(() => scrollToBottom(true, false), 40);
+    deliverMessage({ content: content || file.name, file, mentions: getMentionedIds(content, mentionablePeople) });
+    inputRef.current?.focus();
   };
 
-  const handleSendVoice = async (audioFile, duration) => {
+  const handleSendVoice = (audioFile, duration) => {
     setIsRecordingVoice(false);
-    const previewUrl = URL.createObjectURL(audioFile);
-    await deliverMessage({ content: `Voice message (${Math.round(duration)}s)`, file: audioFile, previewUrl });
-    URL.revokeObjectURL(previewUrl);
+    deliverMessage({ content: `Voice message (${Math.round(duration)}s)`, file: audioFile });
   };
 
   // Mentions: { start, query, index } while a name is being typed after "@"
@@ -1076,14 +989,10 @@ const TeamChat = ({ groupId = null }) => {
   // Filtered direct conversations
   const filteredDirectConversations = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
-    if (!q) return directConversations;
-    return directConversations.filter(c => {
-      const name = (c.otherParticipant?.full_name || '').toLowerCase();
-      const email = (c.otherParticipant?.email || '').toLowerCase();
-      const preview = (c.lastMessagePreview || '').toLowerCase();
-      return name.includes(q) || email.includes(q) || preview.includes(q);
-    });
-  }, [directConversations, chatSearchQuery]);
+    return directConversations
+      .map((c) => ({ ...c, otherParticipant: { ...c.otherParticipant, ...usersMap[c.otherParticipant?.id] } }))
+      .filter(({ otherParticipant: other, lastMessagePreview }) => !q || [other.full_name, other.email, lastMessagePreview].some((text) => text?.toLowerCase().includes(q)));
+  }, [directConversations, usersMap, chatSearchQuery]);
 
   const filteredGroups = useMemo(() => {
     const q = chatSearchQuery.trim().toLowerCase();
@@ -1380,7 +1289,15 @@ const TeamChat = ({ groupId = null }) => {
                 </button>
               </div>
 
-              {filteredDirectConversations.length === 0 ? (
+              {directStatus === 'error' && (
+                <div role="alert" className="px-3 py-2 text-[11px] text-red-300">
+                  Direct messages could not be loaded.{' '}
+                  <button type="button" onClick={loadDirectConversations} className="font-semibold underline cursor-pointer">Try again</button>
+                </div>
+              )}
+              {filteredDirectConversations.length === 0 && directStatus !== 'ready' ? (
+                directStatus === 'loading' && <p className="px-3 py-2"><InlineLoader>Loading conversations</InlineLoader></p>
+              ) : filteredDirectConversations.length === 0 ? (
                 <div className="p-4 rounded-xl bg-neutral-900/30 border border-neutral-800/60 text-center space-y-2 my-1">
                   <MessageSquare className="w-5 h-5 mx-auto text-neutral-600" />
                   <p className="text-[11px] text-neutral-400">
@@ -1614,7 +1531,7 @@ const TeamChat = ({ groupId = null }) => {
           className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-2 relative bg-[radial-gradient(rgb(var(--neutral-800))_1px,transparent_1px)] [background-size:16px_16px]"
         >
           {/* Infinite Scroll "Load Older Messages" Button */}
-          {hasMoreOlder && (
+          {hasMoreOlder && messages.length > 0 && (
             <div className="flex justify-center pb-2">
               <button
                 type="button"
@@ -1637,11 +1554,14 @@ const TeamChat = ({ groupId = null }) => {
             </div>
           )}
 
-          {loading ? (
-            <div className="h-full flex items-center justify-center">
-              <LoadingSpinner text="Loading messages..." />
-            </div>
-          ) : messages.length === 0 ? (
+          <Loaded
+            loading={loading || isOpeningChat}
+            error={loadError?.error}
+            kind={loadError?.kind}
+            reload={loadMessages}
+            isEmpty={shownMessages.length === 0}
+            skeleton={<ChatSkeleton />}
+            empty={(
             <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3 animate-fadeIn">
               <div className="w-14 h-14 rounded-2xl bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-500 shadow-inner">
                 {isDirectMode ? (
@@ -1661,7 +1581,7 @@ const TeamChat = ({ groupId = null }) => {
               </h3>
               <p className="text-xs text-neutral-400 max-w-sm">
                 {isDirectMode
-                  ? `Only you and ${otherPerson?.full_name || 'this member'} can see this conversation in TeamSync.`
+                  ? `Only you and ${otherPerson?.full_name || 'this member'} can see this conversation in TeamSinc.`
                   : isGroupMode
                   ? 'Say hello to the group. Only its participants can see these messages.'
                   : isLeadershipActive
@@ -1669,8 +1589,9 @@ const TeamChat = ({ groupId = null }) => {
                   : 'Start the conversation with your team. Share updates, attachments, or voice notes.'}
               </p>
             </div>
-          ) : (
-            messages.map((msg, index) => {
+            )}
+          >
+            {shownMessages.map((msg, index) => {
               const myEmail = profile.email.toLowerCase();
               const myId = profile.id;
 
@@ -1689,7 +1610,7 @@ const TeamChat = ({ groupId = null }) => {
                 : !isDirectMode && isFounder);
               const isNew = newlyArrivedIdsRef.current.has(msg.id) || Boolean(msg.isOptimistic);
 
-              const prevMsg = index > 0 ? messages[index - 1] : null;
+              const prevMsg = index > 0 ? shownMessages[index - 1] : null;
               const showDateDivider = index === 0 || isDifferentDay(prevMsg?.created_at, msg.created_at);
               const dayLabel = showDateDivider ? formatDayDividerLabel(msg.created_at) : null;
 
@@ -1722,10 +1643,17 @@ const TeamChat = ({ groupId = null }) => {
                     isNew={isNew}
                     onOpenTask={handleOpenTaskDetails}
                   />
+                  {msg.failure && (
+                    <div role="alert" className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 px-1 text-[11px] text-red-300">
+                      <span>Not sent. {msg.failure}</span>
+                      <button type="button" onClick={() => settle(retryMessage(msg.id))} className="font-semibold underline">Try again</button>
+                      <button type="button" onClick={() => discardMessage(msg.id)} className="font-semibold underline">Remove</button>
+                    </div>
+                  )}
                 </React.Fragment>
               );
-            })
-          )}
+            })}
+          </Loaded>
         </div>
 
         {/* Attachment Upload Progress/Preview */}
@@ -1958,7 +1886,6 @@ const TeamChat = ({ groupId = null }) => {
                       ? `Message ${activeGroup?.name || 'the group'}...`
                       : 'Type a message...'
                   }
-                  disabled={sending}
                   className="flex-1 bg-transparent text-xs sm:text-sm text-white placeholder-neutral-500 focus:outline-none px-1"
                 />
               </div>
@@ -1967,7 +1894,6 @@ const TeamChat = ({ groupId = null }) => {
               {inputValue.trim() || selectedFile ? (
                 <button
                   type="submit"
-                  disabled={sending}
                   className="w-11 h-11 rounded-full bg-white text-black hover:bg-neutral-200 disabled:opacity-50 flex items-center justify-center shadow-lg cursor-pointer shrink-0 btn-shimmer btn-primary-smooth"
                   title="Send message"
                 >
@@ -1997,7 +1923,7 @@ const TeamChat = ({ groupId = null }) => {
         isOpen={isNewChatModalOpen}
         onClose={() => setIsNewChatModalOpen(false)}
         onSelectMember={handleStartChatWithMember}
-        members={usersList}
+        people={people}
         currentUserId={profile?.id}
       />
 

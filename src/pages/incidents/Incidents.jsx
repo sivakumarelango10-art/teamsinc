@@ -29,7 +29,7 @@ const Incidents = () => {
   return (
     <Page title="Incidents" description="What is broken right now, who works on it and what was learned. Problems that TeamSinc records again and again appear here by themselves."
       actions={<button type="button" className={PRIMARY} onClick={() => setIsReporting(true)}><Plus className="h-4 w-4" /> Report an incident</button>}>
-      {figures && <Figures items={[['Open', figures.open], ['Critical or major', figures.critical], ['New in 30 days', figures.last30Days], ['Time to resolve', showDuration(figures.minutesToResolve), 'on average, last 90 days']]} />}
+      <Figures items={[['Open', figures?.open ?? '–'], ['Critical or major', figures?.critical ?? '–'], ['New in 30 days', figures?.last30Days ?? '–'], ['Time to resolve', figures ? showDuration(figures.minutesToResolve) : '–', 'on average, last 90 days']]} />
       <Tabs label="Incidents" value={state} onChange={(value) => change({ state: value })} tabs={[['open', 'Open'], ['done', 'Resolved']]} />
       <div className="flex flex-wrap gap-2">
         <SearchField label="Search incidents and services" value={search} onChange={setSearch} />

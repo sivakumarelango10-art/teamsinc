@@ -1,34 +1,22 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React from 'react';
 import { format, parseISO } from 'date-fns';
 import { attendanceApi } from '../../api/attendanceApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
-import { describeError } from '../../utils/notices';
-import LoadingSpinner from '../common/LoadingSpinner';
+import { useLoaded } from '../../hooks/useLoaded';
+import { Loaded } from '../common/Loaded';
+import { TableSkeleton } from '../common/loading';
 import { AttendanceCounts, AttendanceStatus, describeMethod } from './AttendanceStatus';
 
 const MyAttendanceView = () => {
   const { profile } = useAuth();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
+  const attendance = useLoaded(attendanceApi.getMyAttendance, { tables: [`meeting_attendance?user_id=eq.${profile.id}`], failure: 'Your attendance could not be loaded.' });
 
-  const load = useCallback(async () => {
-    try {
-      setData(await attendanceApi.getMyAttendance());
-      setError('');
-    } catch (err) {
-      setError(describeError(err, 'Your attendance could not be loaded.'));
-    }
-  }, []);
-  useEffect(() => { load(); }, [load]);
-  useRealtime(`meeting_attendance?user_id=eq.${profile.id}`, load);
-
-  if (!data) return error ? <p role="alert" className="py-10 text-center text-sm text-red-300">{error}</p> : <LoadingSpinner text="Loading your attendance..." />;
-  const { counts, history } = data;
+  if (!attendance.data) return <Loaded {...attendance} isEmpty skeleton={<TableSkeleton label="your attendance" />} />;
+  const { counts, history } = attendance.data;
 
   return (
     <div className="space-y-6">
-      {error && <p role="alert" className="text-xs text-red-300">{error}</p>}
+      <Loaded {...attendance} />
       <AttendanceCounts items={[['Meetings', counts.total], ['Present', counts.present], ['Absent', counts.absent], ['Attendance', `${counts.rate}%`]]} />
       {history.length === 0 && <p className="py-10 text-center text-sm text-neutral-500">Meetings appear here once attendance has been taken.</p>}
       <ul className="divide-y divide-neutral-900">

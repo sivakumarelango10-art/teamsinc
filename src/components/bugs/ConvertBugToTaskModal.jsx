@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Bot, Loader2 } from 'lucide-react';
 import { format, addDays } from 'date-fns';
 import { usersApi } from '../../api/usersApi';
@@ -7,6 +7,7 @@ import { bugsApi, describeBugForTask } from '../../api/bugsApi';
 import { geminiApi } from '../../api/geminiApi';
 import { AiChoice } from '../ai/AiPicker';
 import { useAuth } from '../../hooks/useAuth';
+import { ErrorState } from '../common/ErrorState';
 import { describeError, showNotice } from '../../utils/notices';
 import { FIELD, Field, FormDialog } from '../common/FormDialog';
 
@@ -26,6 +27,7 @@ const ConvertBugToTaskModal = ({ bug, onClose, onSuccess }) => {
   });
   const [options, setOptions] = useState({ people: [], departments: [], memberships: {} });
   const [triage, setTriage] = useState({ isLoading: true });
+  const [loadError, setLoadError] = useState('');
   const change = (values) => setTask((prev) => ({ ...prev, ...values }));
 
   const activeMembersOf = (departmentId, memberships) => (memberships[departmentId] || []).filter((person) => person.is_active);
@@ -51,24 +53,27 @@ const ConvertBugToTaskModal = ({ bug, onClose, onSuccess }) => {
     }
   };
 
+  const isShown = useRef(true);
+  const load = async () => {
+    setLoadError('');
+    setTriage({ isLoading: true });
+    try {
+      const [people, departments, memberships] = await Promise.all([
+        usersApi.getUsers(), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()
+      ]);
+      if (!isShown.current) return;
+      setOptions({ people: people.filter((person) => person.is_active), departments, memberships });
+      await suggest({ departments, memberships }, () => isShown.current);
+    } catch (error) {
+      const fallback = 'People and departments could not be loaded.';
+      console.error(fallback, error);
+      if (isShown.current) setLoadError(describeError(error, fallback));
+    }
+  };
   useEffect(() => {
-    let isCurrent = true;
-    const load = async () => {
-      try {
-        const [people, departments, memberships] = await Promise.all([
-          usersApi.getUsers(), departmentsApi.getDepartments(), departmentsApi.getAllDepartmentMemberships()
-        ]);
-        if (!isCurrent) return;
-        setOptions({ people: people.filter((person) => person.is_active), departments, memberships });
-        await suggest({ departments, memberships }, () => isCurrent);
-      } catch (error) {
-        const fallback = 'People and departments could not be loaded.';
-        console.error(fallback, error);
-        if (isCurrent) setTriage({ error: describeError(error, fallback) });
-      }
-    };
+    isShown.current = true;
     load();
-    return () => { isCurrent = false; };
+    return () => { isShown.current = false; };
     // Only opening the dialog asks the AI; a refreshed bug list must not ask again.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -84,7 +89,8 @@ const ConvertBugToTaskModal = ({ bug, onClose, onSuccess }) => {
 
   return (
     <FormDialog title="Turn the bug into a task" submitLabel="Create task" failure="The task could not be created." canSubmit={Boolean(task.title.trim() && task.assigned_to && task.deadline)} onSubmit={submit} onClose={onClose}>
-      <div aria-live="polite" className="flex items-start gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900/60 p-3 text-xs text-neutral-300">
+      {loadError && <ErrorState onRetry={load}>{loadError}</ErrorState>}
+      <div aria-live="polite" className={`flex items-start gap-2.5 rounded-xl border border-neutral-800 bg-neutral-900/60 p-3 text-xs text-neutral-300${loadError ? ' hidden' : ''}`}>
         {triage.isLoading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" /> : <Bot className="h-4 w-4 shrink-0" />}
         <span className="min-w-0 space-y-1">
           {triage.isLoading && <span className="block">Looking for the right department</span>}

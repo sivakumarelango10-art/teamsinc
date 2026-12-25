@@ -1,25 +1,31 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { tasksApi } from '../../api/tasksApi';
 import { departmentsApi } from '../../api/departmentsApi';
 import { usersApi } from '../../api/usersApi';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import DailyTaskAllocation from '../../components/planning/DailyTaskAllocation';
 import TaskForm from '../../components/tasks/TaskForm';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { TableSkeleton } from '../../components/common/loading';
 import { Calendar, PlusCircle } from 'lucide-react';
 import { format, parseISO, addDays } from 'date-fns';
-import { showError } from '../../utils/notices';
+
+const NOTHING = { tasks: [], departments: [], users: [], memberships: {} };
+
+async function loadData() {
+  const [tasks, departments, users, memberships] = await Promise.all([
+    tasksApi.getTasks(), departmentsApi.getDepartments(), usersApi.getUsers(), departmentsApi.getAllDepartmentMemberships()
+  ]);
+  return { tasks, departments, users, memberships };
+}
 
 const DailyPlanning = () => {
   const { profile } = useAuth();
 
   const [selectedDate, setSelectedDate] = useState(format(new Date(), 'yyyy-MM-dd'));
-  const [tasks, setTasks] = useState([]);
-  const [departments, setDepartments] = useState([]);
-  const [users, setUsers] = useState([]);
-  const [memberships, setMemberships] = useState({});
-  const [loading, setLoading] = useState(true);
+  const { data, reload, ...state } = useLoaded(loadData, { tables: ['tasks', 'departments', 'department_members'], failure: 'The daily plan could not be loaded.' });
+  const { tasks, departments, users, memberships } = data || NOTHING;
 
   // Modals
   const [isTaskModalOpen, setIsTaskModalOpen] = useState(false);
@@ -28,41 +34,10 @@ const DailyPlanning = () => {
   const todayStr = format(new Date(), 'yyyy-MM-dd');
   const tomorrowStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
 
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      const [allTasks, allDepts, allUsers, memberMap] = await Promise.all([
-        tasksApi.getTasks(),
-        departmentsApi.getDepartments(),
-        usersApi.getUsers(),
-        departmentsApi.getAllDepartmentMemberships()
-      ]);
-
-      setTasks(allTasks);
-      setDepartments(allDepts);
-      setUsers(allUsers);
-      setMemberships(memberMap);
-    } catch (err) {
-      showError(err, 'The daily plan could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization across tasks, daily plans, assignments, and departments
-  useRealtime(
-    ['tasks', 'departments', 'department_members'],
-    () => loadData(true)
-  );
-
   const handleCreateTask = async (taskData) => {
     // The form stays open and shows the reason when this fails.
     await tasksApi.createTask(taskData);
-    await loadData(true);
+    await reload();
   };
 
   return (
@@ -106,6 +81,7 @@ const DailyPlanning = () => {
 
           <input
             type="date"
+            aria-label="Day"
             value={selectedDate}
             onChange={(e) => e.target.value && setSelectedDate(e.target.value)}
             className="px-3 py-1.5 rounded-xl bg-neutral-900 border border-neutral-800 text-xs text-white font-mono outline-none focus:border-white transition cursor-pointer"
@@ -125,9 +101,7 @@ const DailyPlanning = () => {
         </div>
       </div>
 
-      {loading && users.length === 0 ? (
-        <LoadingSpinner text="Loading daily task allocations..." size="large" />
-      ) : (
+      <Loaded {...state} reload={reload} isEmpty={!data} skeleton={<TableSkeleton label="the daily plan" />}>
         <div className="space-y-6">
           <DailyTaskAllocation
             tasks={tasks}
@@ -145,7 +119,7 @@ const DailyPlanning = () => {
             onManageLink={null}
           />
         </div>
-      )}
+      </Loaded>
 
       {/* Task Creation Modal */}
       <TaskForm

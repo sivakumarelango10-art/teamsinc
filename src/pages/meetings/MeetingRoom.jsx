@@ -12,6 +12,7 @@ import { LiveCountdown } from '../../components/meetings/LiveCountdown';
 import { MeetingItems } from '../../components/meetings/MeetingItems';
 import { ReviewButton } from '../../components/meetings/MeetingReview';
 import { SharedNotes } from '../../components/meetings/SharedNotes';
+import { InlineLoader } from '../../components/common/loading';
 import { ActionButton, Chip, FileList, FilePicker, Loaded, Page, Panel, Person, PRIMARY, QUIET, showDay, showTime } from '../../components/workspace/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { useLoaded } from '../../hooks/useLoaded';
@@ -51,6 +52,7 @@ const MeetingRoom = () => {
   const state = useLoaded(load, { tables: ['meeting_workspaces', 'meeting_items', 'meetings', 'meeting_participants', 'tasks'], failure: 'The meeting could not be opened.' });
   const [people, setPeople] = useState([]);
   const [dialog, setDialog] = useState('');
+  const [isUploading, setIsUploading] = useState(false);
   useEffect(() => { usersApi.getUsers().then((all) => setPeople(all.filter((person) => person.is_active !== false))).catch((err) => showError(err, 'The people could not be loaded.')); }, []);
   const room = state.data?.meeting.id === id ? state.data : null;
   const { reload } = state;
@@ -103,7 +105,8 @@ const MeetingRoom = () => {
               )}
               <Panel title="Files"><div className="space-y-3 p-4">
                 <FileList files={room.files} onRemove={async (file) => { await meetingRoomApi.removeFile(id, file.id); await reload(); }} />
-                <FilePicker files={[]} onChange={async (files) => { try { await meetingRoomApi.addFiles(id, files); await reload(); } catch (err) { showError(err, 'The files could not be added.'); } }} />
+                <FilePicker files={[]} onChange={async (files) => { setIsUploading(true); try { await meetingRoomApi.addFiles(id, files); await reload(); } catch (err) { showError(err, 'The files could not be added.'); } finally { setIsUploading(false); } }} />
+                {isUploading && <InlineLoader>Adding the files</InlineLoader>}
               </div></Panel>
             </aside>
           </div>

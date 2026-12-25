@@ -170,8 +170,9 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 054 | Expenses, their categories and budgets of projects | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 055 | Faster rule for clients | [docs/architecture.md](docs/architecture.md) |
 | 056 | Plans the background job again; run it in a transaction of its own | [docs/operations.md](docs/operations.md) |
+| 057 | Faster rules for reading group chats | [docs/operations.md](docs/operations.md#load) |
 
-The app expects every migration. Apply new ones before deploying the code that uses them.
+The app expects every migration except 008. Apply new ones before deploying the code that uses them. A project set up from scratch also needs two storage buckets that no migration creates: `avatars` (public, 5 MB, JPEG, PNG, WebP and GIF) and `chat-attachments` (private, 50 MB).
 
 The repository also contains `supabase/schema.sql` as a schema reference. Keep the migrations and the deployed database schema in sync.
 

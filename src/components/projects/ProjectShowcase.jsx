@@ -1,13 +1,15 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { format, formatDistanceToNow } from 'date-fns';
 import { ExternalLink, FolderGit2, Images, Pencil, Plus, Trash2 } from 'lucide-react';
 import { showcaseApi } from '../../api/showcaseApi';
 import { useRealtime } from '../../hooks/useRealtime';
 import { describeLink, POST_KINDS } from '../../utils/showcase';
 import { describeError, showNotice } from '../../utils/notices';
+import { useLoaded } from '../../hooks/useLoaded';
 import Avatar from '../common/Avatar';
 import ConfirmModal from '../common/ConfirmModal';
-import LoadingSpinner from '../common/LoadingSpinner';
+import { Loaded } from '../common/Loaded';
+import { CardsSkeleton } from '../common/loading';
 import PersonLink from '../common/PersonLink';
 import { ShowcaseMedia } from './ShowcaseMedia';
 import { ShowcasePostForm } from './ShowcasePostForm';
@@ -62,26 +64,13 @@ function Post({ post, onEdit, onDelete }) {
 export function ProjectShowcase({ projectId, currentUserId, canPost, canModerate }) {
   const [kind, setKind] = useState('ALL');
   const [limit, setLimit] = useState(PAGE);
-  const [result, setResult] = useState(null);
-  const [error, setError] = useState('');
   const [form, setForm] = useState(null); // { post? }
   const [toDelete, setToDelete] = useState(null);
   const [deleting, setDeleting] = useState(false);
-  const requestRef = useRef(0);
 
-  const load = useCallback(async () => {
-    const request = ++requestRef.current;
-    try {
-      const next = await showcaseApi.getPosts(projectId, { kind, limit });
-      if (request !== requestRef.current) return;
-      setResult(next);
-      setError('');
-    } catch (err) {
-      console.error('Failed to load the showcase:', err);
-      if (request === requestRef.current) setError(describeError(err, 'The showcase could not be loaded.'));
-    }
-  }, [projectId, kind, limit]);
-  useEffect(() => { load(); }, [load]);
+  const loadPosts = useCallback(() => showcaseApi.getPosts(projectId, { kind, limit }), [projectId, kind, limit]);
+  const posts = useLoaded(loadPosts, { failure: 'The showcase could not be loaded.' });
+  const { data: result, reload: load } = posts;
   useRealtime('project_posts', load);
 
   const deletePost = async () => {
@@ -110,8 +99,7 @@ export function ProjectShowcase({ projectId, currentUserId, canPost, canModerate
         {canPost && <button type="button" onClick={() => setForm({})} className={primaryButton}><Plus className="h-3.5 w-3.5" /> New post</button>}
       </div>
 
-      {error && <div role="alert" className="flex items-center justify-between gap-3 rounded-xl border border-red-900/60 bg-red-950/30 p-3 text-xs text-red-300">{error}<button type="button" onClick={load} className={quietButton}>Try again</button></div>}
-      {!result && !error && <LoadingSpinner text="Loading the showcase..." />}
+      <Loaded {...posts} isEmpty={!result} skeleton={<CardsSkeleton label="the showcase" cards={2} />} />
       {result?.posts.length === 0 && (
         <div className={panelClass}>
           <EmptyState icon={Images} title={kind === 'ALL' ? 'Nothing to show yet' : 'No posts of this type'}>

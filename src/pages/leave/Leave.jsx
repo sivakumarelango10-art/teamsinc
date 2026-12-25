@@ -50,17 +50,18 @@ const Leave = () => {
   const { today, balances = [], categories = [], mine = [], holidays = [] } = state.data || {};
   const withBalance = balances.filter(({ allocated, used, pending }) => allocated !== null || used || pending);
 
+  const reload = () => Promise.all([state.reload(), others.reload()]);
   const withdraw = async (leave) => {
     if (leave.status !== 'PENDING') { setDialog({ type: 'withdraw', leave }); return false; }
     await leaveApi.withdraw(leave.id);
-    await state.reload();
+    await reload();
     return true;
   };
 
   return (
     <Page
       title="Leave and availability" description="Ask for days off or a day at home, and see who is available before you plan."
-      actions={<button type="button" className={PRIMARY} disabled={!categories.length} onClick={() => setDialog({ type: 'apply' })}><Plus className="h-4 w-4" /> Apply for leave</button>}
+      actions={<button type="button" className={PRIMARY} disabled={!categories.length} title={state.data && !categories.length ? 'An Admin has to add a kind of leave first' : undefined} onClick={() => setDialog({ type: 'apply' })}><Plus className="h-4 w-4" /> Apply for leave</button>}
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <Tabs label="Leave" value={view} onChange={(value) => setParams({ view: value })} tabs={[['mine', 'My leave'], ['calendar', 'Who is available'], ['team', 'People I manage'], ...(canManage ? [['rules', 'Rules']] : [])]} />
@@ -98,8 +99,8 @@ const Leave = () => {
       )}
       {view === 'rules' && canManage && <LeavePolicies year={year} categories={categories} holidays={holidays} onChanged={state.reload} />}
 
-      {dialog?.type === 'apply' && <ApplyDialog categories={categories} balances={balances} today={today} onSaved={async () => { showNotice('Your request was sent.'); await state.reload(); }} onClose={() => setDialog(null)} />}
-      {dialog?.type === 'withdraw' && <WithdrawDialog leave={dialog.leave} onSaved={async () => { showNotice('Your request was sent.'); await state.reload(); }} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'apply' && <ApplyDialog categories={categories} balances={balances} today={today} onSaved={async () => { showNotice('Your request was sent.'); await reload(); }} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'withdraw' && <WithdrawDialog leave={dialog.leave} onSaved={async () => { showNotice('Your request was sent.'); await reload(); }} onClose={() => setDialog(null)} />}
     </Page>
   );
 };

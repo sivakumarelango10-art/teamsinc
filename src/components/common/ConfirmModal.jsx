@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDialog } from '../../hooks/useDialog';
 import { AlertCircle, X } from 'lucide-react';
 
+/** `onConfirm` may return a promise: until it is settled, nothing can be pressed a second time. */
 const ConfirmModal = ({
   isOpen,
   title = 'Are you sure?',
@@ -11,8 +12,18 @@ const ConfirmModal = ({
   cancelText = 'Cancel',
   onConfirm,
   onCancel,
-  loading = false
+  loading: isLoading = false
 }) => {
+  const [isWorking, setIsWorking] = useState(false);
+  const loading = isLoading || isWorking;
+  const confirm = async () => {
+    setIsWorking(true);
+    try {
+      await onConfirm();
+    } finally {
+      setIsWorking(false);
+    }
+  };
   const dialogRef = useDialog(isOpen, () => { if (!loading) onCancel(); });
   if (!isOpen) return null;
 
@@ -56,9 +67,9 @@ const ConfirmModal = ({
           </button>
           <button
             type="button"
-            onClick={onConfirm}
+            onClick={confirm}
             disabled={loading}
-            className="px-4 py-2 text-xs font-bold text-black bg-white hover:bg-neutral-200 rounded-xl transition shadow-sm cursor-pointer"
+            className="px-4 py-2 text-xs font-bold text-black bg-white hover:bg-neutral-200 rounded-xl transition shadow-sm cursor-pointer disabled:opacity-50"
           >
             {loading ? 'Processing...' : confirmText}
           </button>

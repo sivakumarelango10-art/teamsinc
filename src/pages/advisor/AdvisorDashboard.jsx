@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Award,
@@ -12,52 +12,28 @@ import {
   Shield
 } from 'lucide-react';
 import { tasksApi } from '../../api/tasksApi';
-import { useRealtime } from '../../hooks/useRealtime';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { useLoaded } from '../../hooks/useLoaded';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import { TaskStatusBadge } from '../../components/tasks/TaskStatusBadge';
 import TaskDetailsModal from '../../components/tasks/TaskDetailsModal';
 import Avatar from '../../components/common/Avatar';
 import { format, parseISO } from 'date-fns';
-import { showError } from '../../utils/notices';
 import { isOverdueTask, summarizeTasks } from '../../utils/projectMetrics';
 import PersonLink from '../../components/common/PersonLink';
 
 const AdvisorDashboard = () => {
-  const [tasks, setTasks] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data: tasks, reload, ...state } = useLoaded(tasksApi.getTasks, { tables: ['tasks', 'profiles'], failure: 'The dashboard could not be loaded.' });
   const [selectedTask, setSelectedTask] = useState(null);
 
-  const loadData = useCallback(async (isSilent = false) => {
-    try {
-      if (!isSilent) setLoading(true);
-      setTasks(await tasksApi.getTasks());
-    } catch (err) {
-      showError(err, 'The dashboard could not be loaded.');
-    } finally {
-      if (!isSilent) setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    loadData(false);
-  }, [loadData]);
-
-  // Real-time synchronization for strategic oversight
-  useRealtime(
-    ['tasks', 'profiles'],
-    () => loadData(true)
-  );
-
+  if (!tasks) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton />} />;
   // Compute Task Metrics
   const summary = summarizeTasks(tasks);
   const share = (count) => ({ width: `${summary.total ? (count / summary.total) * 100 : 0}%` });
 
-  if (loading) {
-    return <LoadingSpinner text="Loading Founding Advisor Dashboard..." />;
-  }
-
   return (
     <div className="space-y-6">
+      <Loaded {...state} reload={reload} />
       {/* 1. Header with Founding Advisor badge */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
@@ -281,9 +257,9 @@ const AdvisorDashboard = () => {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
-                        <span className="text-purple-400 hover:text-purple-300 font-semibold text-[11px]">
+                        <button type="button" aria-label={`Inspect ${task.title}`} className="text-purple-400 hover:text-purple-300 font-semibold text-[11px]">
                           Inspect
-                        </span>
+                        </button>
                       </td>
                     </tr>
                   );

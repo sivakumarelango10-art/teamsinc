@@ -6,6 +6,7 @@ import {
   parseMarkdownBlocks,
   tokenizeInline
 } from '../../utils/markdownParser';
+import { showError } from '../../utils/notices';
 
 /** Shows a picture of the workspace: a component that gets { id, alt }. Without one, only its description is shown. */
 export const MarkdownImages = createContext(null);
@@ -88,10 +89,14 @@ const renderInlineTokens = (text, keyPrefix = 'inline') => {
 const CodeBlock = ({ code, language = '' }) => {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch (err) {
+      showError(err, 'The code could not be copied.');
+    }
   };
 
   return (

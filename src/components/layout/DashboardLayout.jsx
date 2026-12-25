@@ -1,13 +1,17 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import { RefreshLine } from '../common/loading';
+import { OfflineBar } from '../common/OfflineBar';
 import { ActiveAttendanceBanner } from '../meetings/ActiveAttendanceBanner';
 
-const AICopilotDrawer = React.lazy(() => import('../ai/AICopilotDrawer'));
+const AICopilotDrawer = lazyWithRetry(() => import('../ai/AICopilotDrawer'), 'AICopilotDrawer');
 
 const DashboardLayout = ({ title, children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const contentRef = useRef(null);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [copilotMounted, setCopilotMounted] = useState(false);
   const location = useLocation();
@@ -42,8 +46,14 @@ const DashboardLayout = ({ title, children }) => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  const skipToContent = (event) => {
+    event.preventDefault(); // the address keeps what the page wrote into it
+    contentRef.current.focus();
+  };
+
   return (
     <div className="min-h-screen bg-black flex text-neutral-100 relative">
+      <a href="#content" onClick={skipToContent} className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[60] focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-black">Skip to the content</a>
       {/* Sidebar Navigation */}
       <Sidebar
         isOpen={sidebarOpen}
@@ -58,9 +68,10 @@ const DashboardLayout = ({ title, children }) => {
           title={title}
         />
 
+        <OfflineBar />
         <div className={isChatPage ? 'px-3 pt-3 empty:hidden' : 'px-3 pt-3 empty:hidden md:px-6 md:pt-6'}><ActiveAttendanceBanner /></div>
 
-        <main className={`flex-1 ${isChatPage ? 'p-0 overflow-hidden' : 'p-3 md:p-6 overflow-y-auto'} bg-black flex flex-col page-enter transition-all duration-300`}>
+        <main id="content" ref={contentRef} tabIndex={-1} className={`outline-none flex-1 ${isChatPage ? 'p-0 overflow-hidden' : 'p-3 md:p-6 overflow-y-auto'} bg-black flex flex-col page-enter transition-all duration-300`}>
           {children || <Outlet />}
         </main>
       </div>
@@ -94,7 +105,7 @@ const DashboardLayout = ({ title, children }) => {
 
       {/* AI Copilot Drawer (dynamically loaded on first open, transitions smoothly on open/close) */}
       {(copilotOpen || copilotMounted) && (
-        <React.Suspense fallback={null}>
+        <React.Suspense fallback={<RefreshLine />}>
           <AICopilotDrawer
             isOpen={copilotOpen}
             onClose={() => setCopilotOpen(false)}

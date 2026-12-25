@@ -1,55 +1,48 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback } from 'react';
 import { addDays, format } from 'date-fns';
 import { Calendar } from 'lucide-react';
 import { departmentsApi } from '../../api/departmentsApi';
 import { tasksApi } from '../../api/tasksApi';
 import Avatar from '../../components/common/Avatar';
-import LoadingSpinner from '../../components/common/LoadingSpinner';
+import { Loaded } from '../../components/common/Loaded';
+import { DashboardSkeleton } from '../../components/common/loading';
 import PersonLink from '../../components/common/PersonLink';
 import TaskCard from '../../components/tasks/TaskCard';
 import { useAuth } from '../../hooks/useAuth';
-import { useRealtime } from '../../hooks/useRealtime';
+import { useLoaded } from '../../hooks/useLoaded';
 import { showError } from '../../utils/notices';
 import { isInDayPlan, toDayString } from '../../utils/projectMetrics';
 
 /** What the signed-in person has to do today and tomorrow, and who they work with. */
 const MyDailyPlan = () => {
   const { profile } = useAuth();
-  const [loading, setLoading] = useState(true);
-  const [tasks, setTasks] = useState([]);
-  const [departments, setDepartments] = useState([]);
-
   const load = useCallback(async () => {
-    try {
-      const [myTasks, myDepartments, members] = await Promise.all([
-        tasksApi.getTasks({ assigned_to: profile.id }),
-        departmentsApi.getUserDepartments(profile.id),
-        departmentsApi.getAllDepartmentMemberships()
-      ]);
-      setTasks(myTasks);
-      setDepartments(myDepartments.map((department) => ({
+    const [tasks, departments, members] = await Promise.all([
+      tasksApi.getTasks({ assigned_to: profile.id }),
+      departmentsApi.getUserDepartments(profile.id),
+      departmentsApi.getAllDepartmentMemberships()
+    ]);
+    return {
+      tasks,
+      departments: departments.map((department) => ({
         ...department,
         teammates: (members[department.id] || []).filter((person) => person.is_active && person.id !== profile.id)
-      })));
-    } catch (err) {
-      showError(err, 'Your daily plan could not be loaded.');
-    } finally {
-      setLoading(false);
-    }
+      }))
+    };
   }, [profile.id]);
-  useEffect(() => { load(); }, [load]);
-  useRealtime(['tasks', 'department_members', 'departments'], load);
+  const { data, reload, ...state } = useLoaded(load, { tables: ['tasks', 'department_members', 'departments'], failure: 'Your daily plan could not be loaded.' });
 
   const changeStatus = async (taskId, status) => {
     try {
       await tasksApi.updateTaskStatus(taskId, status);
-      await load();
+      await reload();
     } catch (err) {
       showError(err, 'The status could not be changed.');
     }
   };
 
-  if (loading) return <LoadingSpinner text="Loading your daily plan..." size="large" />;
+  if (!data) return <Loaded {...state} reload={reload} isEmpty skeleton={<DashboardSkeleton label="your daily plan" />} />;
+  const { tasks, departments } = data;
 
   const today = new Date();
   const days = [
@@ -59,6 +52,7 @@ const MyDailyPlan = () => {
 
   return (
     <div className="space-y-8">
+      <Loaded {...state} reload={reload} />
       <div>
         <h1 className="flex items-center gap-2.5 text-2xl font-extrabold tracking-tight text-white md:text-3xl">
           <Calendar className="h-7 w-7" /> My Daily Plan

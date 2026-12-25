@@ -144,7 +144,7 @@ const VoiceRecorderBar = ({ onSend, onCancel }) => {
         } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {
           setPermissionError('No microphone found on your device.');
         } else {
-          setPermissionError('Failed to access microphone: ' + (err.message || 'Unknown error'));
+          setPermissionError('The microphone could not be started. Close other apps that may be using it and try again.');
         }
         setIsInitializing(false);
       }

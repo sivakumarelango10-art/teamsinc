@@ -18,10 +18,21 @@
     <link rel="preconnect" href="https://tuhkdblelsgjmcxiwyid.supabase.co" crossorigin>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet">
   </head>
   <body class="h-full antialiased font-sans bg-black selection:bg-white selection:text-black">
     <div id="root" class="h-full"></div>
+    <!-- app only -->
+    <!-- The same as AppLoader, until the app has drawn something. -->
+    <div class="app-loader" role="status">
+      <img src="/favicon.png" alt="" width="48" height="48" />
+      <p class="app-loader-name">TeamSinc</p>
+      <div class="loading-line" aria-hidden="true"></div>
+      <p class="app-loader-text">Opening your workspace</p>
+      <noscript><p class="app-loader-text">TeamSinc needs JavaScript. Switch it on in your browser and load the page again.</p></noscript>
+    </div>
+    <!-- /app only -->
+    <!-- After the content, and for print until main.jsx has started: without an answer from here the app must still open. -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Outfit:wght@500;600;700;800&display=swap" rel="stylesheet" id="fonts" media="print">
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

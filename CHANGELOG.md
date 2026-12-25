@@ -6,7 +6,8 @@
 - Integrations with Gmail, Google Calendar and Meet, Google Drive, GitHub and MCP servers ([docs/integrations.md](docs/integrations.md)).
 - Joining and leaving, clients with a portal ([docs/clients.md](docs/clients.md)), skills and learning, expenses, and a leadership overview.
 - The Copilot and the search know all of them. The menu has groups that open and close.
-- Pages about clients answer several times faster (055), measured with 100 people ([docs/operations.md](docs/operations.md)).
+- Pages about clients (055) and group chats (057) answer several times faster, measured with 100 people ([docs/operations.md](docs/operations.md)).
+- An overloaded sign-in service is no longer reported as an expired session.
 
 ## 25 December 2026: the workspace modules
 

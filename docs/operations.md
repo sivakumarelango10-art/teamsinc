@@ -16,7 +16,7 @@ Every answer of the API has an `X-Request-Id`. A failure also carries it in its 
 ## Monitoring
 
 - `GET /api/health` answers 200, or 503 when the database cannot be reached.
-- The workflow **Uptime** opens the live site every 30 minutes. When it fails, GitHub sends an e-mail to the person who last changed its schedule. Check in GitHub under Settings, Notifications, Actions that these e-mails are on. A dedicated service is faster; point it at `/api/health`.
+- The workflow **Uptime** opens the live site every 30 minutes at best; GitHub often starts it hours later. When it fails, GitHub sends an e-mail to the person who last changed its schedule. Check in GitHub under Settings, Notifications, Actions that these e-mails are on. A dedicated service is faster; point it at `/api/health`.
 
 ## Maintenance
 
@@ -70,9 +70,27 @@ CI scans all files and every commit since 23 December 2026 with Gitleaks and `.g
 
 ## Quality of the Copilot
 
-`npm run eval:ai` asks the real AI six questions about made-up data: facts, missing data, preparing a change, text planted by others, rights and language. Run it after changing the instructions, tools or default model. It uses the Gemini key in `.env`.
+`npm run eval:ai` asks the real AI eleven questions about made-up data, among them facts, missing data, changes, unclear names, text planted by others, rights and language. The free plan of Gemini allows about seven in half a minute; run them in groups with `--test-name-pattern`. Run it after changing the instructions, tools or default model. It uses the Gemini key in `.env`.
 
 ## Load
+
+### With group chats, attendance and the Copilot, 25 December 2026
+
+The same setup as below, plus 12 groups with 2,400 messages, people who read their groups and attendance, and the Copilot with a stand-in for the AI that needs about a second. 100 people, 1,993 requests, 41 a second:
+
+| | p50 | p95 | p99 | Server errors |
+| --- | --- | --- | --- | --- |
+| Reading (1,488) | 22 ms | 63 ms | 121 ms | 0 |
+| Writing (459) | 23 ms | 64 ms | 85 ms | 0 |
+| Messages of a group | 8 ms | 35 ms | 71 ms | 0 |
+| Automation finished after its event (54) | 329 ms | 1,070 ms | 1,182 ms | 0 |
+| Chat message on the screens of 25 people (1,125) | 262 ms | 643 ms | 771 ms | 0 |
+
+Eight requests were refused, all of them rightly (a second timer, a Founding Advisor who wrote in the general channel). 55 attempts to read the group of others showed nothing. Nothing was saved twice.
+
+- **Before migration 057** the messages of a group took up to 3.4 seconds and reading as a whole 534 ms (p95), because the rule asked for the membership again for every message.
+- **An overloaded sign-in service** answers 429 or 500. The API used to call that an expired session; now it answers 503, and the page repeats a read.
+- The sign-in service in the containers opens connections without a limit and used up all 60. For this test it was held to 10. In Supabase, check how many connections Authentication may use before many people use the app at once.
 
 ### With clients, learning, expenses and the leadership overview, 25 December 2026
 

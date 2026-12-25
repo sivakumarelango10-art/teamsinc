@@ -49,6 +49,16 @@ for (const liveLike of [false, true]) {
       await assert.rejects(t.as(owner, "SELECT public.create_chat_group('Bad image', '', 'javascript:alert(1)', $1)", [[member.id]]), /check constraint/);
     });
 
+    // Asked for every message, the question took two seconds with 100 people.
+    it('looks up the groups of a person once, not once for every message', async () => {
+      const id = await createGroup(owner, [member]);
+      for (const sql of ['SELECT * FROM public.messages WHERE group_id = $1', 'SELECT * FROM public.chat_group_members WHERE group_id = $1', 'SELECT * FROM public.chat_groups WHERE id = $1']) {
+        const plan = (await t.as(member, `EXPLAIN (VERBOSE) ${sql}`, [id])).rows.map((row) => row['QUERY PLAN']).join('\n');
+        assert.match(plan, /my_chat_group_ids/);
+        assert.doesNotMatch(plan, /is_chat_group_member/);
+      }
+    });
+
     it('lets members exchange messages and hides them from everyone else, the Founder included', async () => {
       const id = await createGroup(owner, [member]);
       await send(owner, id, 'Kick-off at 10');

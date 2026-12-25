@@ -1,6 +1,6 @@
 /** What the newer modules share: roles, notifications, the record of who did what, files and workspace settings. */
-import { query, readAs } from '../db.js';
-import { readIds, readText } from '../utils/fields.js';
+import { query } from '../db.js';
+import { readText } from '../utils/fields.js';
 import { httpError } from '../utils/httpError.js';
 
 export const isManager = (user) => ['FOUNDER', 'ADMIN'].includes(user.role);
@@ -118,10 +118,4 @@ export async function saveNotificationPreferences(user, input) {
   return preferences;
 }
 
-/** One row by id through row security, or a 404 that does not tell whether it exists. */
-export async function findVisible(user, sql, id, what) {
-  const [row] = await readAs(user, (run) => run(sql, [readIds([id], what)[0]]));
-  if (!row) throw httpError(404, `This ${what} does not exist or you do not have access to it.`);
-  return row;
-}
 

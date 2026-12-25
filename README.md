@@ -19,6 +19,12 @@ TeamSync is a role-aware collaboration workspace for coordinating people, meetin
 - **Requests and approvals:** One inbox for every decision, with several steps and a full history.
 - **Knowledge base:** Spaces, articles with versions and drafts, reviews and search.
 - **Automations:** A studio with a canvas: events, schedules and webhooks start steps with conditions, waits and approvals. Personal, for a department or for the workspace, with versions and a record of every run.
+- **Integrations and MCP:** Gmail, Google Calendar with Meet, Google Drive and GitHub with rights the person chooses, and MCP servers whose tools an Admin allows one by one.
+- **Joining and leaving:** Checklists, approvals, handover of work, equipment and the end of access.
+- **Clients:** Clients, deals and follow-ups, and a separate portal where a client sees only what was shared.
+- **Skills and learning:** Skills with confirmation, what teams are missing, certificates and learning paths.
+- **Expenses:** Receipts, approval, paying back, budgets and reports.
+- **Leadership overview:** The state of projects, work, approvals and incidents, with a briefing that links every statement to its source.
 - **Incidents, recognition and surveys:** Reports with a timeline and postmortem, thanks, suggestions and anonymous surveys.
 - **Search:** One search over everything the person may see (`/`).
 - **AI Copilot:** Answers questions with live workspace data the person may see, and does work in every module with their rights, searches the web with `/research`, and helps Founders and Admins find problems of the app.
@@ -162,6 +168,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 052 | Knowledge base: saved summaries and counted searches | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 053 | Skills, certificates, needs of teams and learning paths | [docs/workspace-modules.md](docs/workspace-modules.md) |
 | 054 | Expenses, their categories and budgets of projects | [docs/workspace-modules.md](docs/workspace-modules.md) |
+| 055 | Faster rule for clients, and the background job planned again | [docs/architecture.md](docs/architecture.md) |
 
 The app expects every migration. Apply new ones before deploying the code that uses them.
 
@@ -204,6 +211,8 @@ The repository includes `vercel.json` and `api/index.js` for Vercel routing. Whe
 Configure browser-safe `VITE_*` variables and server-only values separately in the Vercel project settings. Verify the Vercel deployment, API health endpoint, Supabase Auth, and database connectivity after each production change.
 
 ## Repository layout
+
+[docs/architecture.md](docs/architecture.md) explains how a request, the rights, the database and the background work fit together, and where to look when something does not work.
 
 ```text
 api/                  Vercel API entry point

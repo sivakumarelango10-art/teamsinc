@@ -1,5 +1,13 @@
 # Changes
 
+## 25 December 2026: the workspace expansion
+
+- Automation studio with a canvas, branches, waits, approvals, webhooks, versions and automations of members ([docs/workspace-modules.md](docs/workspace-modules.md)).
+- Integrations with Gmail, Google Calendar and Meet, Google Drive, GitHub and MCP servers ([docs/integrations.md](docs/integrations.md)).
+- Joining and leaving, clients with a portal ([docs/clients.md](docs/clients.md)), skills and learning, expenses, and a leadership overview.
+- The Copilot and the search know all of them. The menu has groups that open and close.
+- Pages about clients answer several times faster (055), measured with 100 people ([docs/operations.md](docs/operations.md)).
+
 ## 25 December 2026: the workspace modules
 
 New, described in [docs/workspace-modules.md](docs/workspace-modules.md):

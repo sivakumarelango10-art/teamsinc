@@ -73,7 +73,21 @@ CI scans all files and every commit since 23 December 2026 with Gitleaks and `.g
 
 ## Load
 
-### All modules, 25 December 2026
+### With clients, learning, expenses and the leadership overview, 25 December 2026
+
+The same setup as below, plus 240 clients with 3,600 notes, 80 skills, 40 learning paths and 3,000 expenses, and people who also use the new pages. 100 people, 2,063 requests, no failure:
+
+| | p50 | p95 | p99 | Failed |
+| --- | --- | --- | --- | --- |
+| Reading (1,625) | 24 ms | 84 ms | 174 ms | 0 |
+| Writing (438) | 34 ms | 82 ms | 178 ms | 0 |
+| Search | 93 ms | 221 ms | 405 ms | 0 |
+| Automation finished after its event (68) | 168 ms | 1,026 ms | 1,055 ms | 0 |
+| Chat message on the screens of 25 people (950) | 352 ms | 981 ms | 1,115 ms | 0 |
+
+43 requests a second, at most 53 of 60 connections open. Before migration 055 the clients page took up to a second, because its rule asked for the role again for every client. The leadership overview is the heaviest page (about 0.5 seconds); only leaders open it.
+
+### The first modules, 25 December 2026
 
 100 people signed in at the same time on one computer: real Supabase services in containers (sign-in, PostgREST, Realtime, Postgres 17), four API processes with five connections each, and a database held to 2 cores and 1 GB, about the size of production. Made-up data: 120 people, 2,000 tasks, 100 articles, goals, requests, recorded time and automations. Each person pauses 1 to 4 seconds between clicks; 80% read, 20% write; 45 seconds.
 

@@ -55,7 +55,7 @@ export function planPerson({ periods, today, schedule, holidays, away, tasks, al
   });
 }
 
-export const OVERLOADED_ABOVE = 100;
-export const UNDERUSED_BELOW = 50;
+const OVERLOADED_ABOVE = 100;
+const UNDERUSED_BELOW = 50;
 /** `load` is null when there is work but no time at all. */
 export const stateOf = ({ load, available }) => (load === null || load > OVERLOADED_ABOVE ? 'OVERLOADED' : !available ? 'AWAY' : load < UNDERUSED_BELOW ? 'UNDERUSED' : 'BALANCED');

@@ -25,7 +25,7 @@ const githubApp = {
 };
 
 /** The least that each right needs. GitHub fixes the rights in the settings of the GitHub App instead. */
-export const PROVIDERS = {
+const PROVIDERS = {
   gmail: { family: google, scopes: { read: [`${GOOGLE}gmail.readonly`], write: [`${GOOGLE}gmail.compose`] } },
   calendar: { family: google, scopes: { read: [`${GOOGLE}calendar.calendarlist.readonly`, `${GOOGLE}calendar.events.readonly`], write: [`${GOOGLE}calendar.events.owned`] } },
   drive: { family: google, scopes: { read: [`${GOOGLE}drive.readonly`] } },

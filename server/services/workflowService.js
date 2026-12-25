@@ -127,7 +127,7 @@ export async function saveWorkflow(user, id, input) {
 }
 
 /** Switches it on or off inside a transaction of the caller, who checked the draft before. Switching on publishes what the draft says. */
-export async function switchStatus(client, user, id, status) {
+async function switchStatus(client, user, id, status) {
   const next = readChoice(status, ['ACTIVE', 'PAUSED'], 'The status');
   const { rows: [row] } = await client.query('SELECT *, draft IS DISTINCT FROM live AS "hasChanges" FROM public.workflows WHERE id = $1 FOR UPDATE', [readId(id, 'The automation', { required: true })]);
   if (!row) throw httpError(404, 'This automation does not exist.');

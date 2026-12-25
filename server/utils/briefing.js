@@ -1,7 +1,7 @@
 /** Turns the figures of the leadership page into single facts, and checks that a briefing says nothing else. No database and no network. */
 import { showMoney } from '../../src/utils/clients.js';
 
-export const AREAS = { changes: 'What changed', risks: 'Risks', overdue: 'Overdue work', approvals: 'Waiting for a decision', projects: 'Projects', incidents: 'Incidents' };
+const AREAS = { changes: 'What changed', risks: 'Risks', overdue: 'Overdue work', approvals: 'Waiting for a decision', projects: 'Projects', incidents: 'Incidents' };
 const showDay = (day) => new Date(`${String(day).slice(0, 10)}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const plural = (count, one, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 

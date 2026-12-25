@@ -22,7 +22,7 @@ const FAILURES_UNTIL_PAUSE = 5;
 /** Runs of one automation at the same time, so a slow one does not take every server. */
 const AT_ONCE = 3;
 const CRASHES_UNTIL_FAILED = 5;
-export const runLink = (id) => `/automation?tab=runs&run=${id}`;
+const runLink = (id) => `/automation?tab=runs&run=${id}`;
 /** Day and hour by the clock of the workspace. */
 export const clockIn = (timeZone, now = new Date()) => ({ timeZone, today: todayIn(timeZone, now), hour: Number(new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(now)) });
 

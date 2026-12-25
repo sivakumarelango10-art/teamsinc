@@ -19,7 +19,7 @@ const kindsWithSteps = new Set();
 /** `handler(client, { request, outcome, user, note })` runs in the transaction of the decision. outcome: APPROVED, REJECTED, CHANGES_REQUESTED, RESUBMITTED or CANCELLED. */
 export const onDecision = (kind, handler, { hearsSteps = false } = {}) => { handlers[kind] = handler; if (hearsSteps) kindsWithSteps.add(kind); };
 
-export const referenceOf = (number) => `REQ-${String(number).padStart(4, '0')}`;
+const referenceOf = (number) => `REQ-${String(number).padStart(4, '0')}`;
 export const requestLink = (id) => `/requests?request=${id}`;
 
 // $1 is the person, $2 their role. The Founder can decide everything, the inbox only shows what is addressed to them.
@@ -251,7 +251,7 @@ const finish = (client, id, status) => client.query(
   'UPDATE public.requests SET status = $2, updated_at = now(), decided_at = CASE WHEN $3 THEN now() END WHERE id = $1', [id, status, ['APPROVED', 'REJECTED', 'CANCELLED'].includes(status)]);
 
 /** Decides the current step inside a transaction of the caller. */
-export async function decideRequest(client, user, id, { stageId, decision, note = '' }) {
+async function decideRequest(client, user, id, { stageId, decision, note = '' }) {
   readChoice(decision, DECISIONS, 'The decision');
   const text = readText(note, 'The note', { max: 2000, required: decision !== 'APPROVE' });
   const locked = await lockRequest(client, user, id);

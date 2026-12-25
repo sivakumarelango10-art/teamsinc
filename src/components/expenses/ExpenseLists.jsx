@@ -8,7 +8,7 @@ import { Loaded, Nothing, Panel, PRIMARY, SearchField, Select, showDay } from '.
 import { PayDialog } from './ExpenseForms';
 import { StatusChip } from './ExpenseView';
 
-export const showSumsOf = (expenses) => sumExpenses(expenses).map(([currency, sum]) => showMoney(sum, currency)).join(' + ') || 'None';
+const showSumsOf = (expenses) => sumExpenses(expenses).map(([currency, sum]) => showMoney(sum, currency)).join(' + ') || 'None';
 
 const ExpenseRow = ({ expense, withPerson, onOpen }) => (
   <button type="button" onClick={() => onOpen(expense.id)} className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3.5 text-left transition hover:bg-neutral-900/70 sm:grid-cols-[minmax(0,1fr)_9rem_8.5rem]">

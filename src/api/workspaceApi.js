@@ -6,7 +6,7 @@ const LINK_SECONDS = 10 * 60;
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;
 
 /** 'a=1&b=2' without the empty values, starting with '?' when there is something. */
-export function toQuery(values = {}) {
+function toQuery(values = {}) {
   const query = new URLSearchParams(Object.entries(values).filter(([, value]) => value !== undefined && value !== null && value !== '')).toString();
   return query && `?${query}`;
 }

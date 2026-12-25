@@ -17,12 +17,12 @@ const requireManager = (user) => { if (!isManager(user)) throw httpError(403, 'O
 export const workspaceToday = async (client) => todayIn((await getWorkspaceSettings(client)).timezone);
 
 /** The working schedule of one person: their own, or the one of the company. */
-export async function scheduleOf(client, profileId) {
+async function scheduleOf(client, profileId) {
   const { rows: [schedule] } = await client.query(
     'SELECT weekdays, hours_per_day::float AS "hoursPerDay", profile_id IS NOT NULL AS "isOwn" FROM public.work_schedules WHERE profile_id = $1 OR profile_id IS NULL ORDER BY profile_id NULLS LAST LIMIT 1', [profileId]);
   return schedule;
 }
-export const holidaysIn = async (client, from, to) => (await client.query('SELECT day::text, name FROM public.holidays WHERE day BETWEEN $1 AND $2 ORDER BY day', [from, to])).rows;
+const holidaysIn = async (client, from, to) => (await client.query('SELECT day::text, name FROM public.holidays WHERE day BETWEEN $1 AND $2 ORDER BY day', [from, to])).rows;
 
 /** How many working days a leave takes, and what that was worked out with. */
 async function countDays(client, profileId, { startsOn, endsOn, part }) {
@@ -32,7 +32,7 @@ async function countDays(client, profileId, { startsOn, endsOn, part }) {
 }
 
 /** Allocated, used, pending and remaining days of a year. Without an entitlement there is no balance, only the days taken. */
-export async function balancesOf(client, profileId, year) {
+async function balancesOf(client, profileId, year) {
   const { rows } = await client.query(
     `SELECT c.id AS "categoryId", c.name, e.days::float AS allocated, e.basis, s.full_name AS "setBy", e.updated_at AS "setAt",
        COALESCE(sum(l.days) FILTER (WHERE l.status IN ${COUNTED}), 0)::float AS used, COALESCE(sum(l.days) FILTER (WHERE l.status = 'PENDING'), 0)::float AS pending
@@ -93,7 +93,7 @@ export async function getAvailability(user, { from, to, departmentId } = {}) {
 }
 
 /** Whether one person is away on a day, e.g. the deadline of a task. */
-export async function awayBetween(run, personId, from, to) {
+async function awayBetween(run, personId, from, to) {
   return run(`SELECT starts_on::text AS "startsOn", ends_on::text AS "endsOn", part, effect FROM public.get_availability($2, $3) WHERE profile_id = $1 AND effect <> 'REMOTE'`, [personId, from, to]);
 }
 export const getAway = (user, { person: personId, from, to }) => readAs(user, (run) => awayBetween(run, readId(personId, 'The person', { required: true }), readDay(from, 'The first day', { required: true }), readDay(to, 'The last day', { required: true })));

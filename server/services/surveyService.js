@@ -11,7 +11,7 @@ import { isLeader, isManager, notify, person, record } from './workspaceService.
 
 const KINDS = ['PULSE', 'RETROSPECTIVE', 'FEEDBACK'];
 const QUESTION_KINDS = ['SCALE', 'CHOICE', 'TEXT'];
-export const MIN_ANONYMOUS = 5;
+const MIN_ANONYMOUS = 5;
 const SCALE = ['1', '2', '3', '4', '5'];
 const link = (id) => `/recognition?tab=surveys&survey=${id}`;
 

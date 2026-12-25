@@ -10,7 +10,7 @@ import { httpError } from '../utils/httpError.js';
 import { canKeepSecrets, requireSecret, seal, unseal } from '../utils/secretBox.js';
 import { calendar, drive, gmail } from './connectors/google.js';
 import { github } from './connectors/github.js';
-import { familyName, hashOf, isLost, isSameFamily, isSetUp, openApi, PROVIDERS, randomText, refresh, returnAddress, revoke, settingsOf, signInAddress, tradeCode } from './connectors/oauth.js';
+import { familyName, hashOf, isLost, isSameFamily, isSetUp, openApi, randomText, refresh, returnAddress, revoke, settingsOf, signInAddress, tradeCode } from './connectors/oauth.js';
 import { isManager, notify, person, record } from './workspaceService.js';
 
 const OPERATIONS = { gmail, calendar, drive, github };
@@ -256,4 +256,4 @@ export async function listActivity(user, { integrationId, serverId, limit = 50 }
      FROM public.integration_log l LEFT JOIN public.profiles p ON p.id = l.actor_id LEFT JOIN public.integrations i ON i.id = l.integration_id LEFT JOIN public.mcp_servers s ON s.id = l.server_id
      WHERE ($1::uuid IS NULL OR l.integration_id = $1) AND ($2::uuid IS NULL OR l.server_id = $2) ORDER BY l.id DESC LIMIT $3`, [readId(integrationId, 'The connection'), readId(serverId, 'The server'), limit]));
 }
-export { writeLog, PROVIDERS };
+export { writeLog };

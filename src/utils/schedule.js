@@ -16,7 +16,7 @@ const wallClock = (at, timeZone) => {
  * '2026-03-29' and '02:30' in a time zone as a moment. When clocks go forward and this time does not exist, it is the same
  * time after the jump. When clocks go back and it exists twice, it is the first one.
  */
-export function momentOf(day, time, timeZone) {
+function momentOf(day, time, timeZone) {
   const wall = Date.parse(`${day}T${time}:00Z`);
   const offsets = [wall - DAY, wall + DAY].map((at) => wallClock(new Date(at), timeZone) - at);
   const fits = offsets.map((offset) => wall - offset).filter((at) => wallClock(new Date(at), timeZone) === wall);

@@ -8,7 +8,7 @@ import { addDays, today } from '../../utils/calendarDays';
 
 const TASK_STATE = { COMPLETED: 'Completed', CANCELLED: 'Cancelled' };
 
-export const TaskDialog = ({ item, people, onSave, onClose }) => {
+const TaskDialog = ({ item, people, onSave, onClose }) => {
   const [values, setValues] = useState({ personId: item.owner?.id || '', deadline: item.dueOn || addDays(today(), 7), priority: 'MEDIUM' });
   const set = (field) => (event) => setValues({ ...values, [field]: event.target.value });
   return (

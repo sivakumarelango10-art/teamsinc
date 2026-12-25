@@ -5,7 +5,7 @@ import { setTestTransport } from '../../server/utils/safeFetch.js';
 
 const json = (status, body) => ({ status, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const b64 = (value) => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64url');
-export const readMail = (raw) => { const text = Buffer.from(raw, 'base64url').toString(); const [head, body] = text.split('\r\n\r\n'); return { head, text: Buffer.from(body, 'base64').toString() }; };
+const readMail = (raw) => { const text = Buffer.from(raw, 'base64url').toString(); const [head, body] = text.split('\r\n\r\n'); return { head, text: Buffer.from(body, 'base64').toString() }; };
 const email = ({ id, from, subject, text, html, at = Date.now(), to = 'me@example.com', file }) => ({
   id, threadId: `t-${id}`, snippet: (text || '').slice(0, 80), internalDate: String(at), labelIds: ['INBOX', 'UNREAD'],
   payload: { mimeType: 'multipart/mixed', headers: [['From', from], ['To', to], ['Subject', subject], ['Message-ID', `<${id}@mail>`]].map(([name, value]) => ({ name, value })), parts: [{ mimeType: html ? 'text/html' : 'text/plain', body: { data: b64(html || text) } }, ...(file ? [{ filename: file, mimeType: 'application/pdf', body: { size: 1234 } }] : [])] }

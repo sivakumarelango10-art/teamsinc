@@ -98,7 +98,7 @@ export function withPlaces(workflow) {
 }
 
 /** A list of actions, as the Copilot and the templates write it, as steps: conditions, then an approval, then one action after the other. */
-export function fromList({ conditions, actions = [], otherwise = [], needsApproval, settings = {}, ...rest }) {
+function fromList({ conditions, actions = [], otherwise = [], needsApproval, settings = {}, ...rest }) {
   const steps = [];
   let number = 0;
   const add = (step) => { steps.push({ next: {}, ...step }); return step.id; };

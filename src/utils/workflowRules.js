@@ -9,7 +9,6 @@ const isId = (value) => typeof value === 'string' && UUID.test(value);
 const ROLES = { 'role:FOUNDER': 'the Founder', 'role:ADMIN': 'the Admins', 'role:FOUNDING_ADVISOR': 'the Founding Advisors' };
 export const ROLE_REFS = ROLES;
 const MAX = { groups: 5, rules: 10, steps: 40, ways: 6, text: 2000, line: 200, items: 30 };
-export const SCOPES = { PERSONAL: 'Only for me', DEPARTMENT: 'For a department', WORKSPACE: 'For everybody' };
 export const DELAY_UNITS = { MINUTES: ['minutes', 5, 10_080], HOURS: ['hours', 1, 720], DAYS: ['days', 1, 60] };
 export const APPROVERS = { ADMIN: 'the Founder or an Admin', FOUNDER: 'the Founder', MANAGER: 'the department manager' };
 const STEP_ID = /^[a-z][a-z0-9]{0,15}$/;
@@ -133,7 +132,7 @@ export function fieldOf(entity, key) {
   return entity === 'HOOK' && isDataPath(key) ? [key.slice(5), 'value'] : undefined;
 }
 /** `data.customer.name`: a place in what another service sent. */
-export const isDataPath = (word) => /^data(\.[A-Za-z0-9_-]{1,60}){1,6}$/.test(word);
+const isDataPath = (word) => /^data(\.[A-Za-z0-9_-]{1,60}){1,6}$/.test(word);
 /** Only what the sender wrote itself is found, never something every object has. */
 export const readPath = (value, path) => path.split('.').reduce((at, key) => (at !== null && typeof at === 'object' && Object.hasOwn(at, key) ? at[key] : undefined), value);
 export const asText = (value) => (value === null || value === undefined ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value));
@@ -238,7 +237,7 @@ export function describeRule({ field, operator, value }, entity, names = {}) {
   const show = (one) => (type === 'flag' ? (one ? 'yes' : 'no') : one === 'me' ? 'me' : choices.find(([key]) => key === one)?.[1] || names[one] || (isId(one) ? 'a record that was deleted' : String(one ?? '')));
   return `${label} ${OPERATORS[type]?.[operator] || operator}${operator === 'empty' ? '' : ` ${(Array.isArray(value) ? value : [value]).map(show).join(' or ')}`}`;
 }
-export function describeConditions({ match, groups }, entity, names) {
+function describeConditions({ match, groups }, entity, names) {
   const join = (list, how) => list.join(how === 'ANY' ? ' or ' : ' and ');
   return join(groups.map((group) => { const text = join(group.rules.map((rule) => describeRule(rule, entity, names)), group.match); return groups.length > 1 && group.rules.length > 1 ? `(${text})` : text; }), match);
 }

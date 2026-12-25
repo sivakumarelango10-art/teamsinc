@@ -39,7 +39,7 @@ export function findDuplicates(articles) {
 }
 
 /** Cuts an article at its headings, so an answer can use the part that fits instead of the beginning. */
-export function sectionsOf(body, max = 2500) {
+function sectionsOf(body, max = 2500) {
   const sections = [];
   let current = { heading: '', text: '' };
   let isCode = false;

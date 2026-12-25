@@ -11,7 +11,7 @@ export const PRIORITIES = ['LOW', 'MEDIUM', 'HIGH', 'URGENT'];
 export const person = (alias) => `CASE WHEN ${alias}.id IS NULL THEN NULL ELSE json_build_object('id', ${alias}.id, 'full_name', ${alias}.full_name, 'avatar_url', ${alias}.avatar_url) END`;
 
 /** Kinds of notification that people can turn off under Settings. */
-export const NOTIFICATION_KINDS = ['requests', 'leave', 'time', 'capacity', 'knowledge', 'goals', 'meetings', 'incidents', 'recognition', 'automation', 'lifecycle', 'clients', 'learning', 'expenses'];
+const NOTIFICATION_KINDS = ['requests', 'leave', 'time', 'capacity', 'knowledge', 'goals', 'meetings', 'incidents', 'recognition', 'automation', 'lifecycle', 'clients', 'learning', 'expenses'];
 
 /**
  * Tells people something in the bell, inside a transaction of the caller. Skips the sender, deactivated accounts and

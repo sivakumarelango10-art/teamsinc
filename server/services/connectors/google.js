@@ -98,7 +98,7 @@ export const gmail = {
 // Calendar and Meet
 // ---------------------------------------------------------------------------
 const SOURCE = 'teamsinc';
-export const toEvent = (event) => ({
+const toEvent = (event) => ({
   id: event.id, title: event.summary || '(no title)', description: textOfHtml(event.description || ''), start: event.start?.dateTime || event.start?.date, end: event.end?.dateTime || event.end?.date, isAllDay: Boolean(event.start?.date), status: event.status, link: event.htmlLink,
   meetLink: event.hangoutLink || '', meetStatus: event.conferenceData?.createRequest?.status?.statusCode || (event.hangoutLink ? 'success' : ''), organiser: event.organizer?.email || '', isMine: Boolean(event.organizer?.self),
   people: (event.attendees || []).slice(0, 50).map(({ email, displayName, responseStatus }) => ({ email, name: displayName || '', answer: responseStatus })), meetingId: event.extendedProperties?.private?.[SOURCE] || null

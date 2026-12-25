@@ -13,7 +13,7 @@ const LONG_CONTEXT = 200_000;
 const LOW_PRICE = 1;
 const nameHas = (pattern) => ({ id, label }) => pattern.test(`${id} ${label}`);
 /** `isStated` says whether the provider says anything about it; a filter that would have to guess is not offered. */
-export const FILTERS = [
+const FILTERS = [
   { id: 'tools', label: 'Can do things in the Copilot', isStated: ({ tools }) => tools !== null, test: ({ tools }) => tools === true },
   { id: 'reasoning', label: 'Reasoning', isStated: ({ reasoning, modes }) => reasoning !== null || modes.length > 1, test: ({ reasoning, modes }) => reasoning || modes.length > 1 },
   { id: 'vision', label: 'Reads pictures', isStated: ({ inputs }) => inputs !== null, test: ({ inputs }) => inputs?.includes('image') },
@@ -27,7 +27,7 @@ export const FILTERS = [
 export const filtersFor = (models) => FILTERS.filter(({ isStated, test }) => models.some(isStated) && models.some(test));
 
 const last = (value, missing) => (value ?? null) === null ? missing : value;
-export const SORTS = [
+const SORTS = [
   { id: 'recommended', label: 'Recommended first' },
   { id: 'latest', label: 'Newest first', isStated: ({ created }) => created !== null, compare: (a, b) => last(b.created, '').localeCompare(last(a.created, '')) },
   { id: 'price', label: 'Cheapest first', isStated: ({ price }) => price !== null, compare: (a, b) => last(a.price?.output, Infinity) - last(b.price?.output, Infinity) || 0 },

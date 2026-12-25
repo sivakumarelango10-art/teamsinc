@@ -58,7 +58,7 @@ export const NewRequestDialog = ({ categories, initial = {}, onSaved, onClose })
 };
 
 /** The steps of an approval. Used for kinds of requests and for automations. */
-export const StagesField = ({ stages, onChange, people }) => {
+const StagesField = ({ stages, onChange, people }) => {
   const change = (index, values) => onChange(stages.map((stage, i) => (i === index ? { ...stage, ...values } : stage)));
   const move = (index, by) => {
     const next = [...stages];

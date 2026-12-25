@@ -7,7 +7,7 @@ import ReportBugModal from '../bugs/ReportBugModal';
 import Avatar from '../common/Avatar';
 import { getNavigation, isWithin, OPEN_GROUPS } from './navigation';
 
-export const Sidebar = ({ isOpen, onClose }) => {
+const Sidebar = ({ isOpen, onClose }) => {
   const { profile, role, isFounder, isAdmin, logout } = useAuth();
   const [isReportBugModalOpen, setIsReportBugModalOpen] = useState(false);
   const { pathname } = useLocation();

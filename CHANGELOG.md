@@ -8,6 +8,8 @@
 - After signing in, the page that was wanted before opens instead of the dashboard. The keyboard reaches the content directly with "Skip to the content", and the question about notifications no longer covers the buttons of a call on a phone.
 - The app opens as fast when the font service does not answer. Before, it did not open at all.
 - Corrected: automations about expenses can be tried, impossible dates are refused, a failure while the account is looked up is no longer called an expired session, and lists no longer show zero when they could not be read.
+- `supabase/schema.sql` no longer deletes tables. In a database that is in use it changes nothing.
+- What was inspected, corrected and tested, and what is still open: [docs/production-readiness-report.md](docs/production-readiness-report.md).
 
 ## 25 December 2026: the workspace expansion
 

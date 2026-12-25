@@ -2,18 +2,13 @@
 -- TeamSync: Complete PostgreSQL Database Schema & Security Definition
 -- =============================================================================
 
+-- Only for an empty database. In one that is in use it stops at the first table and, being one transaction,
+-- changes nothing.
+BEGIN;
+
 -- Enable required extensions
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
-
--- Clean drop of existing objects to ensure 100% clean slate
-DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
-DROP FUNCTION IF EXISTS public.handle_new_user() CASCADE;
-DROP TABLE IF EXISTS public.daily_assignments CASCADE;
-DROP TABLE IF EXISTS public.daily_plans CASCADE;
-DROP TABLE IF EXISTS public.tasks CASCADE;
-DROP TABLE IF EXISTS public.departments CASCADE;
-DROP TABLE IF EXISTS public.profiles CASCADE;
 
 -- -----------------------------------------------------------------------------
 -- 1. PROFILES TABLE (Pre-registered Team Members & Access Control)
@@ -718,9 +713,4 @@ CREATE INDEX IF NOT EXISTS idx_profiles_email_lower ON public.profiles(LOWER(ema
 CREATE INDEX IF NOT EXISTS idx_profiles_role ON public.profiles(role);
 CREATE INDEX IF NOT EXISTS idx_profiles_is_active ON public.profiles(is_active);
 
-
-
-
-
-
-
+COMMIT;

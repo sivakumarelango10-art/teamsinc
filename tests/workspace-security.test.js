@@ -54,7 +54,7 @@ describe('Every address of the API', () => {
     const failed = [];
     for (const user of [founder, member]) {
       for (const [method, base, path] of routes) {
-        if (['/api/v1/ai', '/api/v1/tickets', '/api/v1/calls'].includes(base)) continue; // these ask other services
+        if (['/api/v1/ai', '/api/v1/tickets', '/api/v1/calls'].includes(base) || path === '/api/v1/insights/briefing') continue; // these ask other services
         const inputs = method === 'GET' ? [...NONSENSE.map((value) => [`${path}?${new URLSearchParams(NAMES.map((name) => [name, value]))}`]), [`${path}?limit=-1`], [`${path}?limit=abc`]] : [[path, {}], [path, []], [path, Object.fromEntries([...NAMES, 'title', 'name', 'items', 'values', 'personIds', 'message'].map((name, index) => [name, [null, {}, [1], 'x', -5, true][index % 6]]))]];
         for (const [address, body] of inputs) {
           const { status, body: { error } } = await api.request(user, method, address, body);

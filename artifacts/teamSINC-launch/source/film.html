@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Introducing the new TeamSinc workspace</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700&display=block">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #333; }
+  #stage { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #000; font-family: Outfit; }
+  .scene, .abs { position: absolute; }
+  .scene { inset: 0; overflow: hidden; }
+  .dark { background: #000; color: #fff; }
+  .light { background: #fff; color: #000; }
+  .title { position: absolute; left: 84px; right: 60px; font-weight: 700; font-size: 104px; line-height: 1.05; letter-spacing: -0.035em; }
+  .line { display: block; overflow: hidden; padding-bottom: 0.16em; margin-bottom: -0.16em; }
+  .line > span { display: inline-block; white-space: nowrap; }
+  .sub { position: absolute; left: 88px; right: 84px; font-weight: 500; font-size: 46px; line-height: 1.25; letter-spacing: -0.01em; }
+  .dark .sub { color: #a8a8a8; } .light .sub { color: #555; }
+  .cut { position: absolute; overflow: hidden; transform-origin: 50% 50%; will-change: transform; }
+  .cut img { position: absolute; left: 0; top: 0; width: 100%; display: block; }
+  .dark .cut.card { box-shadow: 0 0 0 2px #2c2c2c; } .light .cut.card { box-shadow: 0 0 0 2px #dedede, 0 30px 70px rgb(0 0 0 / 0.1); }
+  .tap { position: absolute; width: 120px; height: 120px; margin: -60px; border-radius: 50%; border: 8px solid #888; opacity: 0; }
+</style>
+<div id="stage"></div>
+<script type="module" src="film.js"></script>
+</html>

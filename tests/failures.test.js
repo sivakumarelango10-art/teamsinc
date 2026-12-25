@@ -10,7 +10,9 @@ const { failureKind } = await import('../src/utils/failures.js');
 const { describeError } = await import('../src/utils/notices.js');
 
 const realFetch = globalThis.fetch;
-after(() => { globalThis.fetch = realFetch; });
+// An open connection keeps the program running. The pretend server below has none, and the time limit does not count.
+const connection = setInterval(() => {}, 1000);
+after(() => { clearInterval(connection); globalThis.fetch = realFetch; });
 /** A server that never answers, but notices that the page gave up, like a real one. */
 const neverAnswers = () => {
   const calls = [];

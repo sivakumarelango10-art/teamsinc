@@ -39,7 +39,7 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '
 const SEND_PUSH_SECRET = Deno.env.get('SEND_PUSH_SECRET') ?? '';
 const VAPID_PUBLIC_KEY = Deno.env.get('VAPID_PUBLIC_KEY') ?? '';
 const VAPID_PRIVATE_KEY = Deno.env.get('VAPID_PRIVATE_KEY') ?? '';
-const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') ?? 'mailto:sivakumarelango10@gmail.com';
+const VAPID_SUBJECT = Deno.env.get('VAPID_SUBJECT') ?? 'https://team.sincommunity.in';
 
 // Validate env at cold start
 if (!VAPID_PUBLIC_KEY || !VAPID_PRIVATE_KEY) {

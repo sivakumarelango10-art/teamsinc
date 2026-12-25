@@ -9,7 +9,7 @@ It describes the state of that day. Every tracked file is listed in the [inspect
 | | |
 | --- | --- |
 | Starting commit | `7cf7fc9` |
-| Released code | `3c19343`, `aa39680` (a correction of a test), and the commit that added this report |
+| Released code | `3c19343`, `aa39680` (a correction of a test), `1ea484e` (this report and F73), and the commit that added F74 |
 | Database | Unchanged. No migration was needed; 057 stays the newest |
 | Serious defect found | 1: saving the members of a department before the list had loaded removed all of them. Corrected |
 | Known open defects | Low only, see [C](#c-findings) |
@@ -25,11 +25,11 @@ What people notice:
 | | |
 | --- | --- |
 | Files today | 696 (675 at the start) |
-| Read completely | 507 |
-| Read in part | 126 |
+| Read completely | 508 |
+| Read in part | 125 |
 | Excluded: images, video, lock file | 63 |
-| Added, changed, deleted | 22, 110, 1 |
-| Not changed, because nothing needed it | 564 |
+| Added, changed, deleted | 22, 111, 1 |
+| Not changed, because nothing needed it | 563 |
 | With something open | 6 |
 
 What counts as complete, partial and excluded, and the reason for each, is written at the top of the ledger. Not every line of the migrations 004 to 057 and of the older tests was read. The finished database was inspected instead of the first, and the second were all run.
@@ -55,6 +55,7 @@ Severity: High loses data or gives access, Medium shows something wrong or stops
 | F48 | Medium | `Users` | The form closed although saving had failed | It stays open and shows the reason | Browser |
 | F70 | Medium | `PushPermissionPrompt` | The question covered "Leave" in a call on a phone | Not shown during a call | Browser |
 | F73 | Medium | `supabase/schema.sql` | The base schema began by deleting people, tasks and departments. It was meant for an empty database, but nothing stopped it in another one | It deletes nothing any more and is one transaction, so in a database that is in use it changes nothing. It was not run in production | `base-schema.test.js` |
+| F74 | Medium | `lazyWithRetry`, `main.jsx` | After a release, somebody with an open tab saw "This page stopped working" for a moment before the page loaded again. Found in the recorded problems right after this release | The failure is no longer cancelled, so the page waits until it has loaded again. Repeated in a browser before and after | `chunk-loading-recovery.test.js` |
 | F46 | Low | Chat, bug reports | Stored addresses were used as links without a check. The security policy of the page already stopped scripts | Only web addresses open | `web-address.test.js` |
 | F2 | Low | Ticket and meeting routes | A missing body or a wrong date was answered with 500 | 400 with a reason | `ticket-requests.test.js` |
 | F3, F5 | Low | `workflowService`, Copilot tools | Expense automations could not be tried; impossible dates passed | Added; checked | `automations`, `copilot-engine` |
@@ -132,14 +133,14 @@ Names only. "Set" means that the name exists in production, not that the value w
 
 | Check | Result |
 | --- | --- |
-| `npm test` | 763 of 763, none skipped, on Node 22 like CI. Before F73: 762 of 762 on Node 24 and on Node 22 |
+| `npm test` | 764 of 764, none skipped, on Node 22 like CI |
 | `npx eslint .` | No finding |
 | `npm run check:migrations` | 57 consistent |
 | `npm audit`, `npm ls` | 0 known weaknesses, tree complete |
 | `npm run build` | Works, 7 public pages |
 | Type check | None: the project is plain JavaScript |
 | Gitleaks | Nothing in the published files |
-| CI for `aa39680` | Success. The run for `3c19343` failed because of F72 |
+| CI | `aa39680` and `1ea484e`: success. `3c19343` failed because of F72 |
 | Smoke check of the live site | 7 of 7 |
 
 In a real browser, with the production build, an isolated copy of the database and made-up people:
@@ -189,14 +190,14 @@ No feature is known to fail.
 | | |
 | --- | --- |
 | Way | Pushed to `main`, no pull request, no rewritten history |
-| Vercel | Production, `aa39680`, success |
+| Vercel | Production, `aa39680` and `1ea484e`, success |
 | Health | `/api/health` answers 200, database ok |
 | Background work | 144 runs in the last two hours, all succeeded |
-| Recorded problems since the release | None. Two old ones of 23 December are open; they did not come back |
+| Recorded problems since the release | Two, both F74 and the same as the two of 23 December. A tab that is still open from before this correction can record it once more |
 | Not looked at | The logs of Vercel itself: the connection has no access to that team |
 | Way back | Promote the previous deployment (`7cf7fc9`) in Vercel. The database did not change, so nothing else is needed |
 
-The checks above belong to `aa39680`. The commit that added this report changes documentation, one date on the legal pages and `supabase/schema.sql` (F73), which the running app does not use.
+The checks above were repeated for every commit after `aa39680`.
 
 ## I. What only the owner can do
 

@@ -2,7 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
-import { isChunkLoadError } from '../src/utils/lazyWithRetry.js';
+import { isChunkLoadError, reloadForNewVersion } from '../src/utils/lazyWithRetry.js';
 
 describe('TeamSync Chunk Loading & Safe Recovery Test Suite', () => {
   it('1. Correctly classifies genuine chunk loading / dynamic import failures', () => {
@@ -12,6 +12,7 @@ describe('TeamSync Chunk Loading & Safe Recovery Test Suite', () => {
       new Error('Importing a module script failed.'),
       new Error('Loading chunk 42 failed.'),
       new Error('Loading dynamic import failed: https://team.sincommunity.in/assets/Reports.js'),
+      new Error('Unable to preload CSS for /assets/vendor-canvas-1.css'),
       { name: 'ChunkLoadError', message: 'Loading chunk failed' }
     ];
 
@@ -96,6 +97,28 @@ describe('TeamSync Chunk Loading & Safe Recovery Test Suite', () => {
       content.includes('vite:preloadError'),
       'main.jsx must register vite:preloadError event listener'
     );
+  });
+
+  it('loads the page again once when a part is missing, and lets the failure through', () => {
+    const stored = new Map();
+    let reloads = 0;
+    globalThis.sessionStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
+    globalThis.window = { location: { reload: () => { reloads += 1; } } };
+    try {
+      const report = () => {
+        const event = new Event('vite:preloadError', { cancelable: true });
+        reloadForNewVersion(event);
+        return event;
+      };
+      // Vite takes a cancelled failure for a page without content, and React stops with an error.
+      assert.strictEqual(report().defaultPrevented, false);
+      assert.strictEqual(reloads, 1);
+      report();
+      assert.strictEqual(reloads, 1, 'never again and again');
+    } finally {
+      delete globalThis.window;
+      delete globalThis.sessionStorage;
+    }
   });
 
   it('6. KalviLearn Integration Hub route and imports are completely removed from AppRoutes', () => {

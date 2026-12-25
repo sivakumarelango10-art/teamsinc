@@ -12,11 +12,11 @@ One row for each tracked file. It belongs to the [production readiness report](p
 | | |
 | --- | --- |
 | Files | 696 |
-| Read completely | 507 |
-| Read in part | 126 |
+| Read completely | 508 |
+| Read in part | 125 |
 | Excluded | 63 |
-| Added / changed / deleted | 22 / 110 / 1 (`src/components/common/LoadingSpinner.jsx`) |
-| Not changed, because nothing needed it | 564 |
+| Added / changed / deleted | 22 / 111 / 1 (`src/components/common/LoadingSpinner.jsx`) |
+| Not changed, because nothing needed it | 563 |
 | Needs attention | 6 |
 
 | Part | Files | Complete | Partial | Excluded |
@@ -25,7 +25,7 @@ One row for each tracked file. It belongs to the [production readiness report](p
 | Server (`server`, `api`) | 110 | 110 | 0 | 0 |
 | Migrations | 57 | 3 | 54 | 0 |
 | Database functions and schema | 4 | 4 | 0 | 0 |
-| Tests | 76 | 8 | 68 | 0 |
+| Tests | 76 | 9 | 67 | 0 |
 | Documentation | 16 | 16 | 0 | 0 |
 | Everything else | 94 | 27 | 4 | 63 |
 
@@ -491,7 +491,7 @@ Not in Git and not inspected: `node_modules`, `.git`, build output, caches. Igno
 | src/hooks/useRealtime.js | Frontend, hooks | Complete | F19 | Changed | Lint, full suite, build | Pass |
 | src/hooks/useWebRTC.js | Frontend, hooks | Complete | – | None | Lint, full suite, build | Pass |
 | src/index.css | Frontend, root | Complete | F9 | Changed | Lint, full suite, build | Pass |
-| src/main.jsx | Frontend, root | Complete | F68 | Changed | Lint, full suite, build | Pass |
+| src/main.jsx | Frontend, root | Complete | F68, F74 | Changed | Lint, full suite, build | Pass |
 | src/pages/admin/AdminDashboard.jsx | Frontend, pages | Complete | F42, F44 | Changed | Lint, full suite, build | Pass |
 | src/pages/admin/DailyPlanning.jsx | Frontend, pages | Complete | F42 | Changed | Lint, full suite, build | Pass |
 | src/pages/admin/Tasks.jsx | Frontend, pages | Complete | F42, F43 | Changed | Lint, full suite, build | Pass |
@@ -564,7 +564,7 @@ Not in Git and not inspected: `node_modules`, `.git`, build output, caches. Igno
 | src/utils/founderVerification.js | Frontend, utils | Complete | – | None | Lint, full suite, build | Pass |
 | src/utils/imageCrop.js | Frontend, utils | Complete | – | Added | Lint, full suite, build | Pass |
 | src/utils/integrationCatalog.js | Frontend, utils | Complete | – | None | Lint, full suite, build | Pass |
-| src/utils/lazyWithRetry.js | Frontend, utils | Complete | – | Changed | Lint, full suite, build | Pass |
+| src/utils/lazyWithRetry.js | Frontend, utils | Complete | F74 | Changed | Lint, full suite, build | Pass |
 | src/utils/lifecycle.js | Frontend, utils | Complete | – | None | Lint, full suite, build | Pass |
 | src/utils/markdownParser.js | Frontend, utils | Complete | – | None | Lint, full suite, build | Pass |
 | src/utils/mediaRecording.js | Frontend, utils | Complete | – | None | Lint, full suite, build | Pass |
@@ -664,7 +664,7 @@ Not in Git and not inspected: `node_modules`, `.git`, build output, caches. Igno
 | tests/bug-triage.test.js | Test | Partial | – | None | Run in the full suite | Pass |
 | tests/chat-outbox.test.js | Test | Complete | – | Added | Run in the full suite | Pass |
 | tests/chat-utils.test.js | Test | Partial | – | None | Run in the full suite | Pass |
-| tests/chunk-loading-recovery.test.js | Test | Partial | – | None | Run in the full suite | Pass |
+| tests/chunk-loading-recovery.test.js | Test | Complete | – | Changed | Run in the full suite | Pass |
 | tests/clients.test.js | Test | Partial | – | None | Run in the full suite | Pass |
 | tests/collaboration-access.test.js | Test | Partial | – | None | Run in the full suite | Pass |
 | tests/copilot-engine.test.js | Test | Partial | – | Changed | Run in the full suite | Pass |

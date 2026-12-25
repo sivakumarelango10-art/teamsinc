@@ -51,6 +51,8 @@ async function verifySession(req, findAccount) {
       ? 'Authentication provider timed out. Please retry.'
       : 'Authentication provider is temporarily unavailable.');
   }
+  // An overloaded service says nothing about the session. The page repeats a read after 503.
+  if (authResponse.status === 429 || authResponse.status >= 500) throw authError(503, 'The sign-in service is busy. Please try again in a moment.');
   if (!authResponse.ok) throw authError(401, 'Your Supabase session is invalid or expired. Please sign in again.');
 
   const authUser = await authResponse.json();

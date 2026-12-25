@@ -66,6 +66,38 @@ describe('Requests from the page', () => {
   });
 });
 
+describe('The sign-in service', () => {
+  let database, api, member;
+  before(async () => {
+    database = await useTestDatabase();
+    api = await startTestApi();
+    member = await database.createUser('Mia Member');
+  });
+  after(async () => {
+    await api.close();
+    await database.close();
+  });
+
+  it('is not mistaken for an ended session when it is overloaded', async () => {
+    const answered = globalThis.fetch;
+    const askWhile = async (status) => {
+      globalThis.fetch = async (url, init) => (String(url).includes('/auth/v1/user') ? Response.json({}, { status }) : answered(url, init));
+      try {
+        return await api.request(member, 'GET', '/api/v1/time/timer');
+      } finally {
+        globalThis.fetch = answered;
+      }
+    };
+    for (const status of [429, 500, 503]) {
+      const { status: ours, body } = await askWhile(status);
+      assert.equal(ours, 503, `the service answered ${status}`);
+      assert.doesNotMatch(body.error, /expired|sign in again/i);
+    }
+    for (const status of [401, 403, 404]) assert.equal((await askWhile(status)).status, 401, `the service answered ${status}`);
+    assert.equal((await api.request(member, 'GET', '/api/v1/time/timer')).status, 200);
+  });
+});
+
 describe('Meeting Hub', () => {
   let api, people;
   before(async () => {

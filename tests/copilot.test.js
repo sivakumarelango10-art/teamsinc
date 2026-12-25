@@ -272,6 +272,10 @@ describe('Diagnosis', () => {
     const health = (await use(founder, 'check_health')).result;
     assert.deepEqual([health.database.isOk, health.signIn.isOk, health.isSetUp.workspaceGemini], [true, true, true]);
     assert.doesNotMatch(JSON.stringify(health), /workspace-GEMINI|test-only/);
+    const background = async (sql) => { await query(`UPDATE private.background_runner SET last_run_at = ${sql}`); return (await use(founder, 'check_health')).result.backgroundWork; };
+    assert.equal((await background('NULL')).isOk, false);
+    assert.equal((await background("now() - interval '1 hour'")).isOk, false);
+    assert.equal((await background("now() - interval '4 minutes'")).isOk, true);
     assert.ok(Array.isArray((await use(founder, 'check_integrations')).result.aiLast7Days));
     assert.match((await use(founder, 'check_database')).result.slowestQueries, /not available/);
     assert.equal((await use(founder, 'check_activity')).result.length, 9);

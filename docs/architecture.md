@@ -53,7 +53,7 @@ The routes in `server/routes/` are short and are the complete list of addresses.
 
 | What happens | Look at |
 | --- | --- |
-| Reminders or automations are late | `SELECT last_run_at, last_result FROM private.background_runner`. When it is empty or old, compare `cron.job` with `cron.job_run_details`. If the job is listed but never ran, plan it again as in migration 055 |
+| Reminders or automations are late | `SELECT last_run_at, last_result FROM private.background_runner`. When it is empty or old, compare `cron.job` with `cron.job_run_details`. If the job is listed but never ran, plan it again as in migration 056 |
 | An automation did nothing | Automations, Runs: each step has its reason. A paused automation says why at the top |
 | A connection stopped | Integrations shows the state and "Connect again". [integrations.md](integrations.md) lists the usual reasons |
 | A page says "does not exist or you do not have access" | The person has no right to the record. The API does not tell which of the two it is |

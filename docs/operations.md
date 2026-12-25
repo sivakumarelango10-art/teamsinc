@@ -27,6 +27,7 @@ Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the
 The database wakes the server every five minutes and right after an event that an automation waits for: `pg_cron` runs `private.wake_background_runner()`, which calls `POST /api/v1/jobs/run` with a secret that only the database holds (`private.background_runner`). `server/services/jobService.js` does the work: automations, reminders of approvals, goals, articles, timers and incidents, and new incidents from repeated problems. Several calls at once do nothing twice.
 
 - `SELECT last_run_at, last_result FROM private.background_runner` shows the last run. If `last_run_at` is old, look at `cron.job_run_details` and `net._http_response`.
+- A job that is listed in `cron.job` but has no run was planned inside a very large transaction, and pg_cron missed it. Planning it once more in a transaction of its own (056) is enough. Therefore apply migrations one by one, or run 056 again at the end.
 - If the address of the app changes, change `url` in that table. To replace the secret, change `secret`; nothing else holds it.
 - An automation that fails for a passing reason is tried again as often as its settings say, then its owner is told. Founder and Admins see each step under Automations, Runs, and can repeat a run there.
 - Connections with Google and GitHub need their own values in Vercel, see [integrations.md](integrations.md).

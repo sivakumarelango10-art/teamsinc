@@ -42,13 +42,15 @@ async function github(path) {
 export const DIAGNOSTIC_TOOLS = [
   {
     name: 'check_health', label: 'Checked the health of the app',
-    description: 'Tests the database and the sign-in service right now, and shows which integrations are set up and which version is running.',
+    description: 'Tests the database and the sign-in service right now, says whether the background work (reminders, automations at a time) still runs, and shows which integrations are set up and which version is running.',
     parameters: input(),
     async run(_, { user }) {
       const [database, signIn] = await Promise.all([timed(() => query('SELECT 1')), timed(checkAuth)]);
       const { gemini, groq } = workspaceKeys(user.role);
+      const [runner] = await rowsOf("SELECT last_run_at AS \"lastRun\", COALESCE(last_run_at > now() - interval '20 minutes', FALSE) AS \"isOk\" FROM private.background_runner");
       return {
         database, signIn,
+        backgroundWork: { isOk: false, lastRun: null, ...runner, shouldRunEveryMinutes: 5 },
         server: { region: getServerEnv('VERCEL_REGION') || 'not on Vercel', commit: getServerEnv('VERCEL_GIT_COMMIT_SHA').slice(0, 7) || 'unknown', secondsSinceStart: Math.round(process.uptime()) },
         isSetUp: {
           workspaceGemini: Boolean(gemini), workspaceGroq: Boolean(groq), personalAiKeys: canStoreKeys(), callRelay: Boolean(getServerEnv('TURN_URLS')),

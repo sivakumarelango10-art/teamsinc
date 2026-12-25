@@ -1,4 +1,4 @@
--- Two corrections found while testing with 100 people and after the first release.
+-- Found while testing with 100 people.
 SET LOCAL lock_timeout = '10s';
 
 -- "Is this an Admin?" was asked again for every client. Once is enough, and the row rules ask this function for every table.
@@ -16,12 +16,3 @@ END;
 $$;
 REVOKE ALL ON FUNCTION private.my_clients() FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION private.my_clients() TO authenticated;
-
--- The scheduler of the live database never picked up the job of 038. Planning it again makes it read its list once more.
-DO $$
-BEGIN
-  IF to_regnamespace('cron') IS NOT NULL THEN
-    PERFORM cron.unschedule(jobid) FROM cron.job WHERE jobname = 'teamsinc-background-work';
-    PERFORM cron.schedule('teamsinc-background-work', '*/5 * * * *', 'SELECT private.wake_background_runner()');
-  END IF;
-END $$;

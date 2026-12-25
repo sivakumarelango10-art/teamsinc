@@ -30,7 +30,7 @@ Three sentences about scattered work end with three full stops. The full stops b
 ## Before you share it
 
 - The film shows features of the second release. Send it only when that release is live.
-- Gmail, Calendar, Meet, Drive and GitHub work only after their access has been set up (`docs/integrations.md`).
+- Gmail, Calendar, Meet, Drive and GitHub work only after their access has been set up (`docs/integrations.md`). The film and the caption say "Available after account connection".
 - All people, clients, amounts and messages are invented. The screens are real; they were not redrawn. The Copilot really created the task in the example, but its sentence came from a script instead of an AI provider, so that no data left the computer. Neither the sentence nor the name of a model is shown.
 
 ## Render it again

@@ -3,7 +3,7 @@
 Everything your team does, now in one place:
 
 • Automations you draw once, with conditions, waits and approvals
-• Gmail, Google Calendar, Meet, Drive and GitHub, plus MCP tools
+• Gmail, Google Calendar, Meet, Drive and GitHub (available after account connection), plus MCP tools
 • A Copilot that finds things and does the work, with your rights only
 • Clients with their own portal
 • A clear first week for new people

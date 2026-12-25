@@ -95,7 +95,7 @@ function build() {
   const K = 912 / 366; const cardTop = (i) => 580 + i * 152;
   scene(14.6, 20.6, 'light', (s) => {
     const [x, y] = onScreen(14.6, dotAt(14.6)); s.circle(14.55, x, y, 0.55, 14);
-    s.title(15, ['Works with the tools', 'you already use']); s.sub(15.4, 'And with MCP tools your admins allow', 440);
+    s.title(15, ['Works with the tools', 'you already use']); s.sub(15.4, 'And with MCP tools your admins allow<br>Available after account connection', 440);
     [['gmail', 326], ['calendar', 345], ['github', 456], ['mcp', 194], ['drive', 285]].forEach(([name, h], i) => { const e = cut(s.el, name, 366, h, { top: cardTop(i) }); s.rise(e, 15.5 + i * 0.75, { distance: 1500 }); });
   });
 

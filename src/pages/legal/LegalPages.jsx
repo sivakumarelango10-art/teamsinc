@@ -25,7 +25,7 @@ const List = ({ items }) => (
 const Terms = () => (
   <>
     <Part title="Who these terms are between">
-      <p>TeamSinc is the internal workspace of <Value>{ORGANISATION}</Value> (“we”). These terms apply to everybody who has an account.</p>
+      <p>TeamSinc is a team workspace run by <Value>{ORGANISATION}</Value> (“we”). These terms apply to everybody who has an account.</p>
     </Part>
     <Part title="Who may use it">
       <p>Only people whom the organisation has registered. You cannot create an account yourself. An account belongs to one person and must not be shared.</p>
@@ -84,7 +84,7 @@ const Privacy = () => (
       ]} />
     </Part>
     <Part title="Why we use it">
-      <p>To run the workspace, organise work, confirm attendance, keep accounts safe and fix problems. We do not sell data or show advertising. The legal basis depends on the country and on your relationship with the organisation: <Value>{JURISDICTION}</Value>.</p>
+      <p>To run the workspace, organise work, confirm attendance, keep accounts safe and fix problems. We do not sell data or show advertising. The legal basis depends on the country and on your relationship with the organisation. We follow <Value>{JURISDICTION}</Value>.</p>
     </Part>
     <Part title="Who else handles data">
       <List items={[

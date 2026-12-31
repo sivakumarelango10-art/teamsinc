@@ -64,10 +64,10 @@ The technical part is small. The hard part is certification: Microsoft needs an 
 | Policy | Status | Detail |
 | --- | --- | --- |
 | 10.3.1 A working demo account | **BLOCKER** | Only registered Google accounts can sign in. A tester on an unknown computer is often stopped by Google's own check. And there is one workspace only: a tester signed in as a Member would see real colleagues and the general chat |
-| 10.5.1 Privacy policy | **BLOCKER** | The page is public, but says that it is a draft. The organisation, a contact address, the governing law and how long attendance photos are kept are missing |
-| 11.12 Content of users | **MISSING** | Terms exist. There is no way to report a message or a profile |
-| 11.16 Live AI | **MISSING** | There is no way to report an answer of the Copilot. The use of AI must also be named in the listing and in Partner Center |
-| 10.14 Account type | To be confirmed | Organisations must use a **Company** account. An Individual account cannot be changed into one later |
+| 10.5.1 Privacy policy | READY | Public and complete: Elango S, India, with a contact address and one month for attendance photos. Not checked by a lawyer |
+| 11.12 Content of users | NEEDS IMPROVEMENT | People can report messages and profiles (migration 058). The Founder and Admins cannot remove a reported direct message yet |
+| 11.16 Live AI | NEEDS IMPROVEMENT | Answers of the Copilot can be reported. The use of AI must also be named in the listing and in Partner Center |
+| 10.14 Account type | Decision of the owner | **Individual** account, publisher "Elango SINC". Organisations must use a Company account, and an Individual account cannot be changed into one later. Microsoft may ask about it, because the site says that TeamSinc is a product of SINC |
 | 10.1.1 Published by the owner of the website | To be confirmed | The account must belong to SINC, which owns `sincommunity.in` |
 | 10.1.1, 10.1.4 Honest and useful listing | NEEDS IMPROVEMENT | The description must say in its first lines that an invitation is needed. Otherwise people install it and cannot get in |
 | 11.11 Age rating | To be done in Partner Center | Questionnaire. To answer with yes: people talk to each other, share files, and AI creates content |
@@ -105,8 +105,8 @@ Nothing is pushed or deployed without approval.
 1. **Installable app (live).** Manifest, title bar colour, icons from the existing logo, "TeamSinc" in notifications, a lighter logo.
 2. **Offline page (live).** The service worker stores one offline page and its icon under a version number and removes older ones. It never stores `/api`, Supabase or any page with data. Push stays as it is.
 3. **Reporting (released).** "Report" on messages, profiles and Copilot answers, which reaches the Founder and Admins ([how it works](workspace-modules.md#reported-content-058)). Migration 058 was applied before the code.
-4. **Legal values**, as soon as they are known.
-5. **Demo workspace**, if chosen.
+4. **Legal values (done).** Given by the owner on 31 December 2026. Photos are now really removed after a month.
+5. **Demo workspace.** Code, content and setup are built but not published ([demo-workspace.md](demo-workspace.md)). The projects, the address and the setup are still open ([plan](demo-workspace-plan.md)).
 6. **Tests.** The whole suite, the four Windows sizes with every role, the installed app in Edge: sign-in, back, files, links, calls, notifications, offline.
 7. **Release** after approval, then the PWABuilder report for the live address.
 8. **Package** with the three identity values, tested on this computer with the test package of PWABuilder and the Windows App Certification Kit.

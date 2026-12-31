@@ -2,7 +2,7 @@ import { before, beforeEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { query } from '../server/db.js';
-import { attendanceRate, attendanceService } from '../server/services/attendanceService.js';
+import { attendanceRate, attendanceService, removeOldPhotos } from '../server/services/attendanceService.js';
 import { cancelMeeting } from '../server/services/meetingService.js';
 import { useTestDatabase } from './helpers/testDatabase.js';
 
@@ -143,6 +143,21 @@ describe('Attendance', () => {
     assert.equal((await statusOf(started.meetingId, ann)).photoPath, second);
     const waiting = await waitingForRemoval(founder);
     assert.deepEqual([waiting.includes(first), waiting.includes(second), await sees(ann, first)], [true, false, false]);
+  });
+
+  it('gives up a photo after a month and keeps the attendance', async () => {
+    const started = await attendanceService.startSession(await addMeeting(), founder, VERIFIED);
+    const old = await submit(ann, started);
+    const recent = await submit(ben, started);
+    const age = (person, days) => query("UPDATE public.meeting_attendance SET submitted_at = now() - $2 * interval '1 day' WHERE user_id = $1 AND meeting_id = $3", [person.id, days, started.meetingId]);
+    await age(ann, 32);
+    await age(ben, 27);
+    assert.equal(await removeOldPhotos({ query }), 1);
+    const [annsRecord, bensRecord] = [await statusOf(started.meetingId, ann), await statusOf(started.meetingId, ben)];
+    assert.deepEqual([annsRecord.status, annsRecord.photoPath, bensRecord.photoPath], ['PRESENT', null, recent]);
+    const waiting = await waitingForRemoval(founder);
+    assert.deepEqual([waiting.includes(old), waiting.includes(recent), await sees(ann, old), await sees(admin, old)], [true, false, false, false]);
+    assert.equal(await removeOldPhotos({ query }), 0);
   });
 
   it('lets somebody answer who was marked before the start and then reset', async () => {

@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { query, sanitizeDbErrorMessage, transaction } from '../db.js';
 import { httpError } from '../utils/httpError.js';
+import { removeOldPhotos } from './attendanceService.js';
 import { remindOfFollowUps } from './clientService.js';
 import { removeOldReports } from './contentReportService.js';
 import { detectIncidents, remindOfIncidents } from './incidentService.js';
@@ -28,7 +29,8 @@ const JOBS = [
   ['client-follow-ups', remindOfFollowUps],
   ['learning-due', remindOfLearning],
   ['certificates', remindOfCertificates],
-  ['old-reports', removeOldReports]
+  ['old-reports', removeOldReports],
+  ['old-photos', removeOldPhotos]
 ];
 
 export async function requireJobSecret(given) {

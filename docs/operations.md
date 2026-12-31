@@ -65,7 +65,7 @@ CI scans all files and every commit since 23 December 2026 with Gitleaks and `.g
 
 ## Legal pages and cookies
 
-- `src/pages/legal/legalDetails.js` holds the name, contact, governing law and photo retention. The pages say "draft" until all four are filled in. Have them checked by a lawyer.
+- `src/pages/legal/legalDetails.js` holds the name, contact, governing law and photo retention. The owner gave them on 31 December 2026. A lawyer has not checked the pages. Whoever changes the photo retention there also changes `removeOldPhotos`.
 - `src/utils/cookieChoice.js` keeps the choice on the device. Page statistics (Vercel Web Analytics) load only after "Accept". When a new optional purpose is added, describe it on `/cookies` and raise `CHOICE_VERSION`, so that everybody is asked again.
 
 ## Quality of the Copilot

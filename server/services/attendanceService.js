@@ -400,3 +400,11 @@ export const attendanceService = {
     };
   }
 };
+
+/**
+ * Background work: a photo is kept for a month, the attendance stays. The database queues the file
+ * (migration 037), and the app of the Founder removes it. The privacy notice promises this.
+ */
+export const removeOldPhotos = async (client) => (await client.query(`
+  UPDATE public.meeting_attendance SET photo_path = NULL
+  WHERE photo_path IS NOT NULL AND submitted_at < now() - interval '1 month'`)).rowCount;

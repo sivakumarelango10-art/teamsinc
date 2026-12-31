@@ -173,8 +173,10 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 057 | Faster rules for reading group chats | [docs/operations.md](docs/operations.md#load) |
 | 058 | Reports of messages, profiles and Copilot answers | [docs/workspace-modules.md](docs/workspace-modules.md#reported-content-058) |
 | 059 | Refuses accounts with a password that somebody requests | [docs/operations.md](docs/operations.md) |
+| 060 | Screenshots of bug reports can be opened only by people who may read the report | |
+| 061 | Push messages of a browser go only to the person who used it last | |
 
-The app expects every migration except 008. Apply new ones before deploying the code that uses them. A project set up from scratch also needs two storage buckets that no migration creates: `avatars` (public, 5 MB, JPEG, PNG, WebP and GIF) and `chat-attachments` (private, 50 MB).
+The app expects every migration except 008. Apply new ones before deploying the code that uses them, and record each one: Supabase applies what is missing in its list by itself after a push ([docs/operations.md](docs/operations.md#supabase-and-github)). A project set up from scratch also needs two storage buckets that no migration creates: `avatars` (public, 5 MB, JPEG, PNG, WebP and GIF) and `chat-attachments` (private, 50 MB).
 
 `supabase/schema.sql` is the base below the migrations, for an empty database only. In a database that is in use it changes nothing.
 

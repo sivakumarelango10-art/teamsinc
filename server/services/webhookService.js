@@ -149,6 +149,29 @@ export async function dispatchWebhookEvent(eventType, payload, customEventId = n
   return { eventId, status: 'QUEUED' };
 }
 
+/** Sends again what another system could not take, when its time has come. Part of the background work. Returns how many were sent. */
+export async function retryWebhooks() {
+  const { url, secret } = getConfiguredWebhookConfig();
+  if (!url || !secret) return 0;
+  // Moving the next try first keeps a second server from sending the same message, also when this one is stopped half-way.
+  const { rows } = await query(`
+    UPDATE public.webhook_deliveries SET next_retry_at = now() + interval '10 minutes'
+    WHERE id IN (
+      SELECT id FROM public.webhook_deliveries WHERE status = 'RETRYING' AND next_retry_at <= now()
+      ORDER BY next_retry_at LIMIT 10 FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, event_id, event_type, payload, attempt_count`);
+  const timestamp = Math.floor(Date.now() / 1000);
+  await Promise.all(rows.map((row) => {
+    const payloadString = JSON.stringify(row.payload);
+    return deliverWebhook({
+      deliveryId: row.id, eventId: row.event_id, eventType: row.event_type, url, payloadString,
+      signature: computeRawHexSignature(payloadString, secret, timestamp), timestamp, attempt: row.attempt_count + 1
+    });
+  }));
+  return rows.length;
+}
+
 /**
  * Execute actual HTTP delivery with retry scheduling
  */

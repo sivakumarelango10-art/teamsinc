@@ -5,7 +5,8 @@
 import { query, readAs, transaction } from '../db.js';
 import { isId, readChoice, readDay, readId, readLimit, readList, readNumber, readText } from '../utils/fields.js';
 import { httpError } from '../utils/httpError.js';
-import { attachFiles, FILES_OF, historyOf, idsWithRole, isManager, notify, person, PRIORITIES, record } from './workspaceService.js';
+import { todayIn } from '../utils/workdays.js';
+import { attachFiles, FILES_OF, getWorkspaceSettings, historyOf, idsWithRole, isManager, notify, person, PRIORITIES, record } from './workspaceService.js';
 
 const APPROVERS = ['MANAGER', 'PROJECT_OWNER', 'ADMIN', 'FOUNDER', 'PERSON'];
 const DECISIONS = ['APPROVE', 'REJECT', 'REQUEST_CHANGES'];
@@ -199,7 +200,7 @@ export async function createRequest(user, input) {
   const title = readText(input.title, 'The title', { required: true, max: 200 });
   if (title.length < 2) throw httpError(400, 'The title must have at least 2 characters.');
   const due = readDay(input.dueOn, 'The date you need it by');
-  if (due && due < new Date().toISOString().slice(0, 10)) throw httpError(400, 'The date you need it by is in the past.');
+  if (due && due < todayIn((await getWorkspaceSettings()).timezone)) throw httpError(400, 'The date you need it by is in the past.');
   const wanted = {
     categoryId, title, description: readText(input.description, 'The description', { max: 8000 }), priority: readChoice(input.priority, PRIORITIES, 'The priority', 'MEDIUM'),
     projectId: readId(input.projectId, 'The project', { required: category.kind === 'PROJECT_ACCESS' }),

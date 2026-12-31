@@ -1,9 +1,10 @@
-/** What the background work does with other services: starts of automations, calendars, failed runs on GitHub and the health of MCP servers. */
+/** What the background work does with other services: starts of automations, calendars, failed runs on GitHub, the health of MCP servers and messages that another system could not take. */
 import { query, sanitizeDbErrorMessage, transaction } from '../db.js';
 import { syncCalendar } from './calendarSync.js';
 import { operate } from './connectorService.js';
 import { recordIssue } from './issueService.js';
 import { checkServer } from './mcpService.js';
+import { retryWebhooks } from './webhookService.js';
 import { pause } from './workflowEngine.js';
 import { notify } from './workspaceService.js';
 
@@ -111,7 +112,7 @@ const cleanUp = async () => {
   return (await query("DELETE FROM public.integration_log WHERE created_at < now() - interval '180 days'")).rowCount;
 };
 
-const PARTS = [['emails-and-runs', watchForAutomations], ['calendars', syncCalendars], ['repositories', watchRepositories], ['mcp-servers', checkServers], ['old-entries', cleanUp]];
+const PARTS = [['emails-and-runs', watchForAutomations], ['calendars', syncCalendars], ['repositories', watchRepositories], ['mcp-servers', checkServers], ['webhooks', retryWebhooks], ['old-entries', cleanUp]];
 /** One failure does not stop the others. Returns how much each did. */
 export async function runServices({ budgetMs = BUDGET_MS } = {}) {
   const until = Date.now() + budgetMs;

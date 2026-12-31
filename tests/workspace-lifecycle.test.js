@@ -313,6 +313,45 @@ for (const liveLike of [false, true]) {
       await t.query("DELETE FROM storage.objects WHERE name = 'uploads/1_private.png'");
     });
 
+    it('shows the screenshot of a bug report only to the people who may read the report', async () => {
+      const name = 'uploads/5/customer-list.png';
+      const report = (reporter, file) => t.as(reporter,
+        "INSERT INTO public.bug_reports (title, description, reported_by, screenshot_url) VALUES ('Broken', 'It broke', $1, $2) RETURNING id",
+        [reporter.id, linkTo('chat-attachments', file)]);
+      const seenBy = async (...people) => { const seen = []; for (const person of people) seen.push(await visibleFiles(person, name)); return seen; };
+      await addFile(ann, 'chat-attachments', name);
+      assert.deepEqual(await seenBy(ann, ben, admin, founder), [1, 0, 0, 0], 'before the report is sent');
+
+      const { rows: [bug] } = await report(ann, name);
+      assert.deepEqual(await seenBy(ann, admin, founder, advisor), [1, 1, 1, 1]);
+      assert.deepEqual(await seenBy(ben, cat, outsider), [0, 0, 0]);
+      await t.query('UPDATE public.bug_reports SET assigned_to = $2 WHERE id = $1', [bug.id, ben.id]);
+      assert.deepEqual(await seenBy(ben, cat), [1, 0], 'the person who fixes it');
+
+      // Naming somebody else's file in a record of one's own gives no access to it.
+      await report(cat, name);
+      const forged = await send(cat, null, { fileUrl: linkTo('chat-attachments', name) });
+      assert.deepEqual(await seenBy(cat, outsider), [0, 0]);
+
+      await t.as(cat, 'DELETE FROM public.messages WHERE id = $1', [forged.id]);
+      await t.query("DELETE FROM public.bug_reports WHERE title = 'Broken'");
+      await t.query('DELETE FROM storage.objects WHERE name = $1', [name]);
+    });
+
+    it('sends push messages of a device only to the person who used it last', async () => {
+      const save = (user, device, endpoint) => t.as(user, `INSERT INTO public.push_subscriptions (user_id, device_id, subscription, endpoint, p256dh, auth)
+        VALUES ($1, $2, '{}', $3, 'k', 'a') ON CONFLICT (user_id, device_id) DO UPDATE SET endpoint = EXCLUDED.endpoint`, [user.id, device, endpoint]);
+      const owners = async (endpoint) => (await t.query('SELECT user_id FROM public.push_subscriptions WHERE endpoint = $1', [endpoint])).rows.map((row) => row.user_id);
+      await save(ann, 'shared', 'https://push.test/shared');
+      await save(ann, 'phone', 'https://push.test/ann-phone');
+      // The session of Ann ended without signing out, and Ben signs in on the same computer.
+      await save(ben, 'shared', 'https://push.test/shared');
+      assert.deepEqual([await owners('https://push.test/shared'), await owners('https://push.test/ann-phone')], [[ben.id], [ann.id]]);
+      await save(ann, 'shared', 'https://push.test/shared');
+      assert.deepEqual(await owners('https://push.test/shared'), [ann.id], 'and back again');
+      await t.query('DELETE FROM public.push_subscriptions');
+    });
+
     it('queues replaced profile pictures, and old resumes', async () => {
       const avatar = `avatars/${cat.auth_user_id}/avatar_1.webp`;
       const cv = `${cat.id}/resume/old.pdf`;

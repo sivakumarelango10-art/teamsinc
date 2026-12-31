@@ -2,6 +2,7 @@ import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTestDatabase } from './helpers/testDatabase.js';
 import { startTestApi } from './helpers/testApi.js';
+import { addDays, todayIn } from '../server/utils/workdays.js';
 
 const API = '/api/v1/requests';
 
@@ -197,6 +198,21 @@ describe('Approval Centre', () => {
     await create(member);
     assert.equal((await notices(lead)).length, before);
     await api.request(lead, 'PUT', '/api/v1/workspace/notification-preferences', {});
+  });
+
+  it('measures "in the past" by the day of the workspace, not the day in Greenwich', async () => {
+    // One of the two is always on another day than Greenwich: Kiritimati is 14 hours ahead, Pago Pago 11 behind.
+    const greenwich = todayIn('UTC');
+    const timeZone = ['Pacific/Kiritimati', 'Pacific/Pago_Pago'].find((zone) => todayIn(zone) !== greenwich);
+    const { rows: [before] } = await t.query('SELECT timezone FROM public.workspace_settings');
+    await t.query('UPDATE public.workspace_settings SET timezone = $1', [timeZone]);
+    try {
+      const status = async (dueOn) => (await send(member, 'POST', '/', { title: 'New laptop', categoryId: categories.equipment, dueOn })).status;
+      const today = todayIn(timeZone);
+      assert.deepEqual([await status(addDays(today, -1)), await status(today)], [400, 201]);
+    } finally {
+      await t.query('UPDATE public.workspace_settings SET timezone = $1', [before.timezone]);
+    }
   });
 
   it('refuses wrong input with a message', async () => {

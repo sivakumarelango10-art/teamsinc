@@ -24,7 +24,7 @@ Set `VITE_MAINTENANCE=1` in Vercel and deploy again. People see a notice and the
 
 ## Background work
 
-The database wakes the server every five minutes and right after an event that an automation waits for: `pg_cron` runs `private.wake_background_runner()`, which calls `POST /api/v1/jobs/run` with a secret that only the database holds (`private.background_runner`). `server/services/jobService.js` does the work: automations, reminders of approvals, goals, articles, timers and incidents, and new incidents from repeated problems. Several calls at once do nothing twice.
+The database wakes the server every five minutes and right after an event that an automation waits for: `pg_cron` runs `private.wake_background_runner()`, which calls `POST /api/v1/jobs/run` with a secret that only the database holds (`private.background_runner`). `server/services/jobService.js` does the work: automations, reminders of approvals, goals, articles, timers and incidents, new incidents from repeated problems, and messages about tickets that another system could not take (up to five tries). Several calls at once do nothing twice.
 
 - `SELECT last_run_at, last_result FROM private.background_runner` shows the last run. If `last_run_at` is old, look at `cron.job_run_details` and `net._http_response`.
 - A job that is listed in `cron.job` but has no run was planned inside a very large transaction, and pg_cron missed it. Planning it once more in a transaction of its own (056) is enough. Therefore apply migrations one by one, or run 056 again at the end.
@@ -40,6 +40,18 @@ Notifications of the bell also arrive as push messages. The trigger `notificatio
 The workflow **Smoke** runs after each production deployment, and by hand: `npm run smoke`. It opens every page, checks the health of API and database, that private data is refused without a session, and the security headers. It changes nothing.
 
 `npm run check:migrations` (also in CI) refuses a changed or renamed migration that is already on `main`, and a gap in the numbers.
+
+## Supabase and GitHub
+
+The Supabase project is connected with the repository. After each push to `main`, the check **Supabase Preview** compares `supabase/migrations/` with the list of the database (`supabase_migrations.schema_migrations`), by the number at the start of the file name. **It applies every file that is missing in the list to the live database, without asking.** Therefore, for each new migration:
+
+1. Try it on the live database in a transaction that is rolled back, and get the approval of the owner.
+2. Apply it and record it in the same transaction: `INSERT INTO supabase_migrations.schema_migrations (version, name) VALUES ('060', '060_private_uploads')`. The version is the number of the file, not a date.
+3. Push.
+
+- "Remote migration versions not found in local migrations directory" means that the list has a version without a file. Until 31 December 2026 versions were recorded as dates, and the check failed after every push.
+- "Found local migration files to be inserted before the last migration" means that an older file is missing in the list. 008 is listed although it was never applied: it is invalid, and 016 replaces it. Never remove it from the list, or Supabase tries to apply it.
+- To stop the automatic part, switch off "Deploy to production" in the GitHub integration of the project.
 
 ## Addresses
 

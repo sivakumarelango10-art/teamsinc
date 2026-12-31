@@ -1,7 +1,7 @@
 import { describe, it, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { useTestDatabase } from './helpers/testDatabase.js';
-import { startTestApi } from './helpers/testApi.js';
+import { authHeaders, startTestApi } from './helpers/testApi.js';
 import { checkBriefing } from '../server/utils/briefing.js';
 
 describe('What a briefing may say', () => {
@@ -87,6 +87,11 @@ describe('The leadership page', () => {
     await t.query('INSERT INTO public.person_skills (skill_id, profile_id, self_level) VALUES ($1, $2, 3), ($1, $3, 4)', [skill, member.id, other.id]);
     const { people } = await load(founder);
     assert.deepEqual(people.skillGaps.map(({ team, skill: name, have, missing }) => [team, name, have, missing]), [['Meetup', 'Sound', 1, 1]], 'somebody outside of the project does not count');
+  });
+
+  it('counts briefings towards the limit of AI requests', async () => {
+    const response = await fetch(`${api.baseUrl}/api/v1/insights/briefing`, { method: 'POST', headers: authHeaders(member) });
+    assert.deepEqual([response.status, response.headers.get('x-ratelimit-limit')], [403, '20']);
   });
 
   it('writes a briefing from the records only', async () => {

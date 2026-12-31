@@ -68,14 +68,11 @@ Numbers that are missing were checked and are no defects.
 
 ### Open
 
+F4, O1, O2, O3, O4 and O6 were closed by 31 December 2026 ([CHANGELOG.md](../CHANGELOG.md)).
+
 | No. | Severity | What | Why it stays |
 | --- | --- | --- | --- |
-| F4, O1 | Low | A webhook of the ticket API that could not be delivered is marked for another try, but nothing tries again | No webhook is configured in production |
-| O2 | Low | A voice message that cannot be played has no "Try again" | Closing and opening the chat helps |
-| O3 | Low | `logo.png` is 192 kB | Slower first view of the public pages only |
-| O4 | **Needs the owner** | Four legal values are placeholders | They cannot be invented |
 | O5 | Low | The Copilot prepares outside services while a database transaction is open | No effect measured at the present size |
-| O6 | Low | Creating a ticket and its history are two steps. When the second fails, the caller gets an error although the ticket exists | Rare, and nothing is lost |
 | – | Low | Two storage buckets are created by hand in a new project | Written down in the README |
 | – | Low | Chat files may have any type | The bucket is private and links expire |
 | – | Low | 70 foreign keys have no index of their own | Tables are small; add them when a measurement shows a need |

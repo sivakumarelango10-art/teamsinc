@@ -139,6 +139,7 @@ const VoiceRecorderBar = ({ onSend, onCancel }) => {
 
       } catch (err) {
         console.error('Microphone access denied or error:', err);
+        stopStream();
         if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
           setPermissionError('Microphone permission was denied. Please allow microphone access in your browser settings.');
         } else if (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError') {

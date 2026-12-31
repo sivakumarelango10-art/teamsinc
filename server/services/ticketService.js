@@ -101,9 +101,9 @@ export async function createTicket(data, idempotencyKey = null) {
   if (priority === 'URGENT') priority = 'CRITICAL';
   if (priority === 'NORMAL') priority = 'MEDIUM';
 
-  // 3. Insert New Ticket
+  // 3. Insert the ticket together with the first entry of its history
   const insertTicketSql = `
-    INSERT INTO public.tickets (
+    WITH ticket AS (INSERT INTO public.tickets (
       source,
       external_reference_id,
       type,
@@ -128,7 +128,12 @@ export async function createTicket(data, idempotencyKey = null) {
     ) VALUES (
       $1, $2, $3, $4, $5, 'OPEN', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20
     )
-    RETURNING *;
+    RETURNING *),
+    activity AS (
+      INSERT INTO public.ticket_activities (ticket_id, action, from_value, to_value, performed_by_name)
+      SELECT id, 'TICKET_CREATED', NULL, 'OPEN', 'System' FROM ticket
+    )
+    SELECT * FROM ticket;
   `;
 
   const reporterObj = data.reporter || data.user || {};
@@ -180,14 +185,7 @@ export async function createTicket(data, idempotencyKey = null) {
     throw err;
   }
 
-  // 4. Record Initial Activity in Audit History
-  await query(`
-    INSERT INTO public.ticket_activities (
-      ticket_id, action, from_value, to_value, performed_by_name
-    ) VALUES ($1, 'TICKET_CREATED', NULL, 'OPEN', 'System')
-  `, [newRow.id]);
-
-  // 5. Insert Attachments if provided (supports array, single object, or metadata URL)
+  // 4. Insert Attachments if provided (supports array, single object, or metadata URL)
   try {
     const rawAttachments = [];
     if (Array.isArray(data.attachments) && data.attachments.length > 0) {

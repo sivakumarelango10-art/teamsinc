@@ -117,11 +117,12 @@ export const CallNotificationProvider = ({ children }) => {
   }, [stopRinging]);
 
   const refresh = useCallback(async () => {
+    const callBefore = activeCallRef.current; // one that starts while the list is loading is not in it yet
     try {
       const calls = await callApi.getOngoingCalls();
       setOngoingCalls(calls);
       const isOver = (call) => call && !calls.some(({ id }) => id === call.id);
-      if (isOver(activeCallRef.current)) closeEndedCall(activeCallRef.current.id);
+      if (isOver(callBefore)) closeEndedCall(callBefore.id);
       // Opened from the notification's Join button
       const url = new URL(window.location.href);
       const requested = calls.find(({ id }) => id === url.searchParams.get('call'));

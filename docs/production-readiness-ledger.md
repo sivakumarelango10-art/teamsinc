@@ -231,9 +231,9 @@ Not in Git and not inspected: `node_modules`, `.git`, build output, caches. Igno
 | server/services/serviceJobs.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
 | server/services/skillService.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
 | server/services/surveyService.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
-| server/services/ticketService.js | Backend, services | Complete | F2, O6 | Changed | Lint, full suite | Needs attention |
+| server/services/ticketService.js | Backend, services | Complete | F2, O6 | Changed | Lint, full suite | Pass (corrected 31 December) |
 | server/services/timeService.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
-| server/services/webhookService.js | Backend, services | Complete | F4, O1 | None | Lint, full suite | Needs attention |
+| server/services/webhookService.js | Backend, services | Complete | F4, O1 | None | Lint, full suite | Pass (corrected 31 December) |
 | server/services/workflowActions.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
 | server/services/workflowEngine.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
 | server/services/workflowFacts.js | Backend, services | Complete | – | None | Lint, full suite | Pass |
@@ -332,7 +332,7 @@ Not in Git and not inspected: `node_modules`, `.git`, build output, caches. Igno
 | src/components/chat/MemberPicker.jsx | Frontend, components | Complete | – | None | Lint, full suite, build | Pass |
 | src/components/chat/MentionSuggestions.jsx | Frontend, components | Complete | – | None | Lint, full suite, build | Pass |
 | src/components/chat/NewChatModal.jsx | Frontend, components | Complete | F21 | Changed | Lint, full suite, build | Pass |
-| src/components/chat/VoiceNotePlayer.jsx | Frontend, components | Complete | O2 | None | Lint, full suite, build | Needs attention |
+| src/components/chat/VoiceNotePlayer.jsx | Frontend, components | Complete | O2 | None | Lint, full suite, build | Pass (corrected 31 December) |
 | src/components/chat/VoiceRecorderBar.jsx | Frontend, components | Complete | – | Changed | Lint, full suite, build | Pass |
 | src/components/chat/WhatsAppCheck.jsx | Frontend, components | Complete | – | None | Lint, full suite, build | Pass |
 | src/components/clients/ClientForms.jsx | Frontend, components | Complete | – | None | Lint, full suite, build | Pass |

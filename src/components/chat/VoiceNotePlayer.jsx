@@ -66,6 +66,7 @@ const VoiceNotePlayerComponent = ({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    setHasError(false); // a new address may work
 
     // Browser recordings carry no length: it is Infinity until the whole file is loaded.
     const onDurationChange = () => {
@@ -111,10 +112,17 @@ const VoiceNotePlayerComponent = ({
         new CustomEvent('teamsync:audio:play', { detail: { id: playerIdRef.current } })
       );
       audio.play().then(() => setIsPlaying(true)).catch((err) => {
+        // Paused again before it could start, for example because another message was played.
+        if (err.name === 'AbortError') return;
         console.warn('Audio play prevented:', err);
         setHasError(true);
       });
     }
+  };
+
+  const tryAgain = () => {
+    setHasError(false);
+    audioRef.current?.load();
   };
 
   const handleWaveformClick = (e) => {
@@ -175,6 +183,9 @@ const VoiceNotePlayerComponent = ({
         <div className="flex items-center gap-1.5 text-xs text-red-400 py-1">
           <AlertCircle className="w-3.5 h-3.5 shrink-0" />
           <span className="text-[11px]">Audio unavailable</span>
+          <button type="button" onClick={tryAgain} className="min-h-6 px-1.5 rounded text-[11px] font-semibold underline hover:text-red-300 cursor-pointer">
+            Try again
+          </button>
         </div>
       ) : (
         <div className="flex-1 flex flex-col justify-center min-w-0">

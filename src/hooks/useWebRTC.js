@@ -206,13 +206,20 @@ const useWebRTC = ({ callId, roomId, currentUser, isVoiceCall, onEnded }) => {
         met,
         announce: () => isJoined && presence.track({ user: meRef.current, media: mediaRef.current })
       };
+      // Microphone or camera may have been switched off while the call was connecting: they stay off.
+      const { isAudioMuted, isVideoOff } = mediaRef.current;
       for (const track of tracks) {
+        if (track.kind === 'video' && isVideoOff) {
+          track.stop();
+          continue;
+        }
+        if (track.kind === 'audio') track.enabled = !isAudioMuted;
         localStream.addTrack(track);
         mesh.setTrack(track.kind, track);
       }
       detector.watch(ME, localStream);
       const has = (kind) => tracks.some((track) => track.kind === kind);
-      updateMedia({ isAudioMuted: !has('audio'), isVideoOff: !has('video') });
+      updateMedia({ isAudioMuted: isAudioMuted || !has('audio'), isVideoOff: isVideoOff || !has('video') });
       connection = openPrivateChannel(`call:${roomId}`, { config: { presence: { key: myId } }, listen, onStatus });
     };
 

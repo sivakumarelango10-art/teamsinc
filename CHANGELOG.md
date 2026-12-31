@@ -1,5 +1,19 @@
 # Changes
 
+## 31 December 2026: corrections after a review
+
+- The check "Supabase Preview" failed after every push, because the database listed its migrations under other numbers than the files. How it works and what to do for a new migration: [docs/operations.md](docs/operations.md#supabase-and-github).
+- The screenshot of a bug report can be opened only by people who may read the report (060). Before, everybody in the workspace could.
+- A request can be due "today" in the time zone of the workspace, also between midnight and morning.
+- A ticket from another system is saved together with its history or not at all, and a message that the other system could not take is sent again.
+- A voice message that cannot be played offers "Try again", and one that was only interrupted is no longer called unavailable.
+- The leadership briefing counts towards the limit of AI requests.
+- Microphone and camera stay off when somebody switches them off while a call is still connecting. Before, both came on again once the call had started.
+- A call that starts while the list of calls is loading is no longer closed by mistake, and a voice recording that cannot start releases the microphone.
+- A direct message that arrives while the page is in the background is announced, and counts as read only when the page is shown again.
+- On a shared computer, push messages go only to the person who used it last (061), also when the person before did not sign out.
+- The text before an attendance photo names the real time it is kept: a month.
+
 ## 25 December 2026: loading, failures and the chat
 
 - One start screen from the first moment, shapes of the content instead of spinners, and a thin line while a page refreshes. What is already there stays readable ([docs/architecture.md](docs/architecture.md)).

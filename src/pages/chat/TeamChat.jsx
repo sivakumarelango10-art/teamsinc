@@ -471,6 +471,16 @@ const TeamChat = ({ groupId = null }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams, profile?.id, usersList, canAccessLeadership, canAccessGeneral]);
 
+  /** Nobody reads a chat in a hidden page: it is marked as read when the page is shown again. */
+  const markOpenChatRead = useCallback(() => {
+    if (document.hidden) return;
+    if (chatMode === 'direct' && activeDirectConvId) {
+      directChatApi.markAsRead(activeDirectConvId, profile.id);
+      setDirectConversations(prev => prev.map(c => (c.id === activeDirectConvId ? { ...c, unreadCount: 0 } : c)));
+    }
+    if (chatMode === 'group' && activeGroupId) markGroupRead(activeGroupId);
+  }, [chatMode, activeDirectConvId, activeGroupId, profile?.id, markGroupRead]);
+
   // Load Messages for Active Channel or Active Direct Conversation
   const loadMessages = useCallback(async ({ isCatchUp = false } = {}) => {
     const requestId = ++loadMessagesRequestRef.current;
@@ -503,11 +513,7 @@ const TeamChat = ({ groupId = null }) => {
       setMessages((shown) => mergeLatest(shown, list, { limit: PAGE_SIZE, known }));
       setHasMoreOlder(list.length >= PAGE_SIZE);
 
-      if (chatMode === 'direct' && activeDirectConvId) {
-        directChatApi.markAsRead(activeDirectConvId, profile.id);
-        setDirectConversations(prev => prev.map(c => (c.id === activeDirectConvId ? { ...c, unreadCount: 0 } : c)));
-      }
-      if (chatMode === 'group' && activeGroupId) markGroupRead(activeGroupId);
+      markOpenChatRead();
     } catch (err) {
       console.error('Failed to load chat messages:', err);
       if (requestId === loadMessagesRequestRef.current) {
@@ -516,7 +522,7 @@ const TeamChat = ({ groupId = null }) => {
     } finally {
       if (requestId === loadMessagesRequestRef.current) setLoading(false);
     }
-  }, [chatMode, activeChannel, activeDirectConvId, activeGroupId, profile?.id, markGroupRead]);
+  }, [chatMode, activeChannel, activeDirectConvId, activeGroupId, markOpenChatRead]);
 
   const loadOlderMessages = async () => {
     if (loadingOlder || messages.length === 0) return;
@@ -694,7 +700,7 @@ const TeamChat = ({ groupId = null }) => {
 
     const handleVisibilityChange = () => {
       notificationService.setForegroundState(!document.hidden);
-      if (!document.hidden && isGroupMode) markGroupRead(activeGroupId);
+      markOpenChatRead();
     };
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
@@ -718,14 +724,12 @@ const TeamChat = ({ groupId = null }) => {
 
         if (isDirect) showInConversationList(newMsg);
         if (newMsg.sender_id === profile?.id) return;
-        if (isDirect) {
-          directChatApi.markAsRead(activeDirectConv.id, profile.id);
-          return;
-        }
-        if (isGroupMode && !document.hidden) markGroupRead(activeGroupId);
+        markOpenChatRead();
         notificationService.notifyChatMessage({
-          senderName: newMsg.mentions?.includes(profile?.id) ? `${newMsg.sender_name} mentioned you` : newMsg.sender_name,
-          content: newMsg.content,
+          senderName: isDirect
+            ? usersMapRef.current[newMsg.sender_id]?.full_name
+            : newMsg.mentions?.includes(profile?.id) ? `${newMsg.sender_name} mentioned you` : newMsg.sender_name,
+          content: newMsg.content || newMsg.file_name,
           currentPath: window.location.pathname,
           messageId: newMsg.id
         });
@@ -755,7 +759,7 @@ const TeamChat = ({ groupId = null }) => {
     };
     // roomId stands for the chat mode and the open channel, group or conversation.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roomId, profile?.id, loadMessages, scrollToBottom, markGroupRead]);
+  }, [roomId, profile?.id, loadMessages, scrollToBottom, markOpenChatRead]);
 
   // Direct messages for conversations that are not open. Kept apart from the open chat's
   // subscription so that switching chats never re-subscribes it; handlers read current state

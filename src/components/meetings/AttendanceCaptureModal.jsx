@@ -133,7 +133,7 @@ export const AttendanceCaptureModal = ({ session, isRecorded, isStopped, onClose
             <>
               <p className="text-sm leading-relaxed text-neutral-300">
                 Your camera opens and you take one photo of your face. Only the Founder can see it, next to your name and the time.
-                After you mark your attendance you cannot open it again yourself. It is stored privately and deleted together with the meeting. No video or sound is recorded.
+                After you mark your attendance you cannot open it again yourself. It is stored privately and removed after a month, or earlier together with the meeting. Only your attendance stays. No video or sound is recorded.
               </p>
               <button type="button" data-autofocus onClick={openCamera} className={`w-full ${PRIMARY}`}><Camera className="h-4 w-4" /> Agree and open camera</button>
               <p className="text-xs text-neutral-500">Prefer no photo? Ask an Admin to mark you present.</p>

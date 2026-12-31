@@ -1,14 +1,45 @@
 // TeamSync — Production Service Worker
-// Handles: Web Push events, notification clicks, call cancellation cleanup, foreground coordination
+// Handles: Web Push events, notification clicks, call cancellation cleanup, foreground coordination, offline page
 
 // ─── Install & Activate ────────────────────────────────────────────────────────
-self.addEventListener('install', () => {
+// The only files that are stored. Raise the number when one of them changes. Nothing that needs a sign-in may be
+// added, and no answer of the API: everybody who uses this browser could read it. The program itself is not needed
+// here, because the browser keeps its files anyway.
+const OFFLINE_CACHE = 'teamsinc-offline-v1';
+const OFFLINE_FILES = ['/offline.html', '/favicon.png'];
+
+self.addEventListener('install', (event) => {
   self.skipWaiting();
+  event.waitUntil(caches.open(OFFLINE_CACHE).then((cache) => cache.addAll(OFFLINE_FILES)));
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter((name) => name.startsWith('teamsinc-offline-') && name !== OFFLINE_CACHE);
+    await Promise.all(old.map((name) => caches.delete(name)));
+    // Pages are requested while this program is still starting, so that it slows nothing down.
+    await self.registration.navigationPreload?.enable();
+    await self.clients.claim();
+  })());
 });
+
+// ─── Offline page ──────────────────────────────────────────────────────────────
+// Only for opening a page, and for the picture of the offline page. Data, sign-in and all other files go to the
+// network as if this program did not exist.
+self.addEventListener('fetch', (event) => {
+  if (event.request.mode === 'navigate') event.respondWith(loadOr('/offline.html', event));
+  else if (event.request.url === `${self.location.origin}/favicon.png`) event.respondWith(loadOr('/favicon.png', event));
+});
+
+async function loadOr(offlineFile, event) {
+  try {
+    return (await event.preloadResponse) || (await fetch(event.request));
+  } catch (error) {
+    const stored = await caches.match(offlineFile);
+    if (!stored) throw error;
+    return stored;
+  }
+}
 
 // ─── Foreground page coordination ─────────────────────────────────────────────
 // The open page posts messages to the SW to let it know what's visible.
@@ -25,7 +56,7 @@ self.addEventListener('push', (event) => {
   try {
     data = event.data ? event.data.json() : {};
   } catch {
-    data = { type: 'chat_message', title: 'TeamSync', body: event.data?.text() || 'New update' };
+    data = { type: 'chat_message', title: 'TeamSinc', body: event.data?.text() || 'New update' };
   }
 
   const notifType = data.type || 'chat_message';
@@ -109,7 +140,7 @@ async function showChatNotification(data) {
     ]
   };
 
-  return self.registration.showNotification(`${senderName} · TeamSync`, options);
+  return self.registration.showNotification(`${senderName} · TeamSinc`, options);
 }
 
 async function showCallNotification(data) {
@@ -168,7 +199,7 @@ async function showMissedCallNotification(data) {
 }
 
 async function showGenericNotification(data) {
-  return self.registration.showNotification(data.title || 'TeamSync', {
+  return self.registration.showNotification(data.title || 'TeamSinc', {
     body: data.body || 'You have a new update',
     icon: '/logo.png',
     badge: '/logo.png',

@@ -116,7 +116,8 @@ const STORED = [
   ['Closed notification question', 'Local storage, “teamsync_push_prompt_dismissed”', 'Does not ask you again.', 'Until you clear it'],
   ['Cookie choice', 'Local storage, “teamsync_cookie_choice”', 'Remembers what you chose here, and when.', 'Until you clear it, or this page changes'],
   ['Page you wanted', 'Session storage, “teamsync_wanted_path”', 'Opens the page you wanted once you have signed in.', 'Until you are signed in, or close the tab'],
-  ['Reload marker', 'Session storage, “teamsync_reload_…” and “teamsync_preload_reload”', 'Stops the page from reloading again and again after an update.', 'Up to 30 seconds']
+  ['Reload marker', 'Session storage, “teamsync_reload_…” and “teamsync_preload_reload”', 'Stops the page from reloading again and again after an update.', 'Up to 30 seconds'],
+  ['Offline page', 'Cache storage, “teamsinc-offline-…”', 'Shows a page of TeamSinc when there is no internet. It holds no data of yours.', 'Until you clear it']
 ];
 
 const Cookies = () => (

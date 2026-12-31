@@ -26,6 +26,8 @@ export function showTheme(theme) {
   root.dataset.theme = known(theme);
   void getComputedStyle(root).color; // applies the colours while the fades are off
   root.classList.remove('theme-switching');
+  // The title bar of the installed app
+  document.querySelector('meta[name="theme-color"]').content = getComputedStyle(document.body).backgroundColor;
   try {
     localStorage.setItem(STORAGE_KEY, known(theme));
   } catch {

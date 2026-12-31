@@ -31,7 +31,6 @@ describe('Target of the demo setup', () => {
 
 /** What the setup needs from a Supabase project beyond the parts the tests of the app use. */
 const HOSTED_PARTS = `
-  ALTER TABLE auth.users ADD COLUMN encrypted_password TEXT;
   CREATE TABLE auth.mfa_factors (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE);
   CREATE SCHEMA cron;
   CREATE TABLE cron.job (jobname TEXT PRIMARY KEY, schedule TEXT, command TEXT);
@@ -64,7 +63,11 @@ describe('Demo workspace', () => {
     const saveAccount = async ({ id, email, password }) => {
       calls.push(email);
       if (id) await t.query('UPDATE auth.users SET encrypted_password = $2 WHERE id = $1', [id, `hash of ${password}`]);
-      else await t.query('INSERT INTO auth.users (id, email, encrypted_password) VALUES (gen_random_uuid(), $1, $2)', [email, `hash of ${password}`]);
+      else {
+        // Like the admin tools of Supabase, which confirm the address only after the account was saved.
+        await t.query('INSERT INTO auth.users (id, email, encrypted_password, email_confirmed_at) VALUES (gen_random_uuid(), $1, $2, NULL)', [email, `hash of ${password}`]);
+        await t.query('UPDATE auth.users SET email_confirmed_at = now() WHERE email = $1', [email]);
+      }
     };
     await setUpDemo({ client, saveAccount, target: checkTarget(SETTINGS) });
     t.client = client;

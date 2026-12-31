@@ -20,7 +20,7 @@ const SUPABASE_STUB = `
   CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;
   CREATE SCHEMA auth; GRANT USAGE ON SCHEMA auth TO anon, authenticated;
   CREATE TABLE auth.users (id UUID PRIMARY KEY, email TEXT, email_confirmed_at TIMESTAMPTZ DEFAULT now(),
-    raw_user_meta_data JSONB DEFAULT '{}');
+    encrypted_password TEXT, raw_user_meta_data JSONB DEFAULT '{}');
   CREATE TABLE auth.sessions (id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE);
   CREATE FUNCTION auth.jwt() RETURNS JSONB LANGUAGE sql STABLE AS
     $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), ''), '{}')::jsonb $$;

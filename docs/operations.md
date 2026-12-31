@@ -51,7 +51,7 @@ The start page, `/features`, `/help`, `/about` and the legal pages can be read w
 
 - The start page has none of the code of the app. `public/start.js` sends people who are signed in, or return from the Google sign-in, on to `/login`.
 - The start page looks like `/login`: both use `SignInScreen.jsx`. Its button opens `/login#google`, which starts the Google sign-in at once. `/login#password` opens the form for accounts with a password.
-- Nobody can request an account with a password (059). A test account is created in the SQL editor, with a confirmed address from the start; "Add user" in the Supabase dashboard is refused as well.
+- Nobody can request an account with a password (059). "Add user" in the Supabase dashboard is refused as well.
 - The pictures on `/about` are in `public/screens/`: the real app with invented people and content, never a picture of the live workspace. Each has a `-phone` version for small screens.
 - Every other address answers with `X-Robots-Tag: noindex`, and their data needs a sign-in anyway.
 - The pages say that TeamSinc is a product of SINC and who founded and developed it. Name, address, profiles and founder of SINC are in `SINC` in `pageList.js`; the search data uses the same ids for SINC and its founder as the website of SINC. A link from that website to `https://team.sincommunity.in/` helps the most.

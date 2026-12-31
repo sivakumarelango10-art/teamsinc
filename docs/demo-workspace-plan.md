@@ -1,6 +1,6 @@
 # Plan: demo workspace for Microsoft's testers
 
-Written on 31 December 2026. **Step 1 is built, on this computer only: nothing is published, and no demo project exists yet.** How to set it up: [demo-workspace.md](demo-workspace.md). The plan belongs to step 5 of [microsoft-store-readiness.md](microsoft-store-readiness.md).
+Written on 31 December 2026. **Step 1 is built, on this computer only: nothing is published, and no demo project exists yet.** How to set it up: [demo-workspace.md](demo-workspace.md). The installed app: [windows-app.md](windows-app.md).
 
 ## Why it is needed
 
@@ -14,7 +14,6 @@ A second, complete copy of TeamSinc at `demo.team.sincommunity.in` with its own 
 | --- | --- | --- |
 | **Own address and own database (recommended)** | The demo holds no key and no data of the live workspace. A mistake in the demo cannot reach it | The installed app shows a bar with the address while the demo is open, because it is another site |
 | Switch inside the live app between two databases | No such bar | The live app would have to know two databases and two sign-ins. One mistake there mixes real and invented data |
-| Test account in the real workspace | Least work | Testers read real chats and names. Google may refuse the sign-in |
 
 ## What the tester does
 
@@ -30,7 +29,7 @@ Three accounts: a Founder, who sees every feature, and two Members, so that chat
 
 | Part | Change |
 | --- | --- |
-| Sign-in | A form for e-mail and password, first choice when `VITE_DEMO=1`. The live site shows Google first and the form at `/login#password`. Whether its Supabase project really refuses passwords gets checked |
+| Sign-in | A form for e-mail and password, first choice when `VITE_DEMO=1`. The live site shows Google first |
 | Link | "Try the demo workspace" on the live sign-in page, only when `VITE_DEMO_URL` is set. Without the setting it disappears |
 | Line on top | Shown on every page of the demo |
 | Fixed addresses | `calendarSync.js` and `workflowFacts.js` contain the live address, so links made in the demo would lead to the live site. Both will use `APP_URL`, as `oauth.js` does |
@@ -87,7 +86,7 @@ Each step marked **asks first** waits for your yes.
 
 | Item | Situation | Estimate |
 | --- | --- | --- |
-| Supabase | The free plan allows two active projects, and two are active: the live database and `sincapp`. Free projects are also paused when they are hardly used, which could happen during a test | Organisation already on Pro: from about 10 USD a month. Otherwise a new Pro organisation only for the demo: from 25 USD a month |
+| Supabase | The free plan allows two active projects, and both are in use. Free projects are also paused when they are hardly used, which could happen during a test | Organisation already on Pro: from about 10 USD a month. Otherwise a new Pro organisation only for the demo: from 25 USD a month |
 | Vercel | One repository may have several projects (25 on the Hobby plan) | No extra fee known. The Hobby plan is for personal, non-commercial use only; please check your plan, also for the live site |
 | AI | Own key with a limit | Depends on the limit you set |
 

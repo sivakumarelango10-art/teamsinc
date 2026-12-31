@@ -4,6 +4,7 @@ import { FolderKanban, Inbox, LogOut, Plus } from 'lucide-react';
 import { portalApi } from '../../api/portalApi';
 import { Conversation, RequestCard, SharedItem, SharedProjects } from '../../components/clients/PortalParts';
 import BrandLogo from '../../components/common/BrandLogo';
+import { DemoBar } from '../../components/common/DemoBar';
 import { FIELD, Field, FormDialog } from '../../components/common/FormDialog';
 import { LegalLinks } from '../../components/common/LegalLinks';
 import { ActionButton, Loaded, Nothing, Page, PANEL, Panel, PRIMARY, QUIET, Tabs } from '../../components/workspace/ui';
@@ -66,6 +67,7 @@ const Portal = () => {
 
   return (
     <div className="min-h-screen bg-black text-neutral-100">
+      <DemoBar />
       <header className="border-b border-neutral-800">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <BrandLogo size="small" />

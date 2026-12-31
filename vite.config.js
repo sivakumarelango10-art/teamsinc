@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { publicPagesPlugin } from './build/publicPages.js';
+import { supabaseHintsPlugin } from './build/supabaseHints.js';
 
 function apiMiddlewarePlugin() {
   return {
@@ -18,7 +19,7 @@ function apiMiddlewarePlugin() {
 }
 
 export default defineConfig({
-  plugins: [react(), apiMiddlewarePlugin(), publicPagesPlugin()],
+  plugins: [react(), apiMiddlewarePlugin(), supabaseHintsPlugin(), publicPagesPlugin()],
   server: {
     port: 5173,
     host: true

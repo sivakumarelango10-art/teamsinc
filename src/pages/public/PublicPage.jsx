@@ -1,9 +1,11 @@
 import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from '../../components/common/BrandLogo';
+import { DemoBar } from '../../components/common/DemoBar';
 import { LegalLinks } from '../../components/common/LegalLinks';
 import { GoogleMark, SIGN_IN_BUTTON, SignInScreen } from '../../components/common/SignInScreen';
 import { SincCredit } from '../../components/common/SincCredit';
+import { IS_DEMO } from '../../utils/demo';
 import About from './AboutPage';
 import { PUBLIC_PAGES } from './pageList';
 import { FOCUS, Heading, Lead } from './parts';
@@ -14,7 +16,9 @@ const MENU = [['/features', 'Features'], ['/help', 'Help'], ['/about', 'About']]
 
 const Start = () => (
   <SignInScreen>
-    <Link to="/login#google" reloadDocument className={`${SIGN_IN_BUTTON} ${FOCUS}`}><GoogleMark /> Continue with Google</Link>
+    {IS_DEMO
+      ? <Link to="/login" reloadDocument className={`${SIGN_IN_BUTTON} ${FOCUS}`}>Sign in to the demo</Link>
+      : <Link to="/login#google" reloadDocument className={`${SIGN_IN_BUTTON} ${FOCUS}`}><GoogleMark /> Continue with Google</Link>}
   </SignInScreen>
 );
 
@@ -172,6 +176,7 @@ const PublicPage = ({ path }) => {
   return (
     <div className="min-h-screen bg-black text-neutral-300">
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-10 focus:rounded-lg focus:bg-white focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-black">Skip to the content</a>
+      <DemoBar />
       <header className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-5 py-5 sm:px-8">
         <Link to="/" aria-label="TeamSinc start page" className={FOCUS}><BrandLogo /></Link>
         <nav aria-label="Main" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">

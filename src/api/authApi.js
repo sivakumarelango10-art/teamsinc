@@ -10,6 +10,14 @@ export const authApi = {
     if (error) throw error;
   },
 
+  /** Only the demo workspace accepts passwords. */
+  async signInWithPassword(email, password) {
+    if (!supabase) throw new Error('Sign-in is not configured for this deployment.');
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error?.code === 'invalid_credentials') throw new Error('This e-mail address and password do not belong together.');
+    if (error) throw error;
+  },
+
   async signOut() {
     const { error } = await supabase.auth.signOut();
     if (error) throw error;

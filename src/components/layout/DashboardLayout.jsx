@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { RefreshLine } from '../common/loading';
+import { DemoBar } from '../common/DemoBar';
 import { OfflineBar } from '../common/OfflineBar';
 import { ActiveAttendanceBanner } from '../meetings/ActiveAttendanceBanner';
 
@@ -68,6 +69,7 @@ const DashboardLayout = ({ title, children }) => {
           title={title}
         />
 
+        <DemoBar />
         <OfflineBar />
         <div className={isChatPage ? 'px-3 pt-3 empty:hidden' : 'px-3 pt-3 empty:hidden md:px-6 md:pt-6'}><ActiveAttendanceBanner /></div>
 

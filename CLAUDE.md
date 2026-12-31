@@ -14,6 +14,7 @@ Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` 
 - `src/pages/`, `src/components/<area>/`, `src/hooks/`, `src/context/`, `src/utils/` (pure functions, unit-tested)
 - `server/routes/` check who may call; `server/services/` hold the rules and SQL. The server's database pool bypasses row level security, so each route must check permissions itself.
 - `supabase/migrations/`: forward-only. `supabase/functions/send-push`: push notifications.
+- `supabase/demo/`, `scripts/demo/`: content, nightly reset and setup of the demo workspace. Never migrations, never for the live database (`docs/demo-workspace.md`).
 
 ## Rules
 

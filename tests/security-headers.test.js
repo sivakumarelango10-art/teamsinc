@@ -2,6 +2,7 @@ import { it } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { LIVE_REF } from '../scripts/demo/workspace.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
 const headers = Object.fromEntries(JSON.parse(read('vercel.json')).headers.find(({ source }) => source === '/(.*)').headers.map(({ key, value }) => [key, value]));
@@ -13,7 +14,7 @@ it('allows exactly the inline script of index.html, and no other', () => {
 });
 
 it('allows the fonts and the database of the app, and forbids embedding it', () => {
-  const [database] = read('index.html').match(/https:\/\/[a-z]+\.supabase\.co/);
+  const database = `https://${LIVE_REF}.supabase.co`;
   assert.ok(policy['connect-src'].includes(database) && policy['connect-src'].includes(database.replace('https', 'wss')));
   assert.ok(policy['style-src'].includes('https://fonts.googleapis.com') && policy['font-src'].includes('https://fonts.gstatic.com'));
   assert.deepEqual([policy['frame-ancestors'], policy['object-src'], policy['base-uri']], [["'none'"], ["'none'"], ["'self'"]]);

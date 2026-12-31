@@ -4,6 +4,7 @@
  */
 import crypto from 'node:crypto';
 import { getServerEnv } from '../../env.js';
+import { appUrl } from '../../utils/appUrl.js';
 import { httpError } from '../../utils/httpError.js';
 import { safeFetch } from '../../utils/safeFetch.js';
 
@@ -36,7 +37,7 @@ const clientOf = ({ idName, secretName }) => ({ id: getServerEnv(idName), secret
 export const isSetUp = (provider) => { const { id, secret } = clientOf(PROVIDERS[provider].family); return Boolean(id && secret); };
 export const settingsOf = (provider) => { const { idName, secretName } = PROVIDERS[provider].family; return [idName, secretName]; };
 /** The same address has to be entered at Google and GitHub. */
-export const returnAddress = () => `${(getServerEnv('APP_URL') || 'https://team.sincommunity.in').replace(/\/$/, '')}/integrations/callback`;
+export const returnAddress = () => `${appUrl()}/integrations/callback`;
 
 export const hashOf = (value) => crypto.createHash('sha256').update(value).digest('base64url');
 export const randomText = () => crypto.randomBytes(32).toString('base64url');

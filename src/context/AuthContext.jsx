@@ -117,6 +117,11 @@ export const AuthProvider = ({ children }) => {
     await authApi.signInWithGoogle();
   }, []);
 
+  const signInWithPassword = useCallback(async (email, password) => {
+    setError('');
+    await authApi.signInWithPassword(email, password);
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       // Before signing out: only the owner may remove this device's push address.
@@ -147,9 +152,10 @@ export const AuthProvider = ({ children }) => {
     isUnreachable,
     retry,
     signInWithGoogle,
+    signInWithPassword,
     logout,
     updateProfile
-  }), [user, profile, role, isClient, error, isUnreachable, retry, signInWithGoogle, logout, updateProfile]);
+  }), [user, profile, role, isClient, error, isUnreachable, retry, signInWithGoogle, signInWithPassword, logout, updateProfile]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

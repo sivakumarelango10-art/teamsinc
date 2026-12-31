@@ -41,8 +41,11 @@ function headOf(page) {
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${description}" />
     <meta name="twitter:image" content="${SITE}/og-image.png" />
-    <script type="application/ld+json">${structuredData(page)}</script>`;
+    <script type="application/ld+json">${structuredData(page)}</script>${isDemo() ? '\n    <meta name="robots" content="noindex" />' : ''}`;
 }
+
+/** Search engines should only find the live site. */
+const isDemo = () => process.env.VITE_DEMO === '1';
 
 const replaceOnce = (html, pattern, text) => {
   if (!pattern.test(html)) throw new Error(`index.html has no ${pattern}`);

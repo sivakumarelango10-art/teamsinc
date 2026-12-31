@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from '../../components/common/BrandLogo';
 import { CookieSettingsButton } from '../../components/common/CookieChoice';
+import { DemoBar } from '../../components/common/DemoBar';
 import { LegalLinks } from '../../components/common/LegalLinks';
 import { SincCredit } from '../../components/common/SincCredit';
 import { CONTACT, IS_DRAFT, JURISDICTION, LAST_UPDATED, ORGANISATION, PHOTO_RETENTION } from './legalDetails';
@@ -165,6 +166,7 @@ const LegalPages = ({ page }) => {
 
   return (
     <div className="min-h-screen bg-black text-neutral-300">
+      <DemoBar />
       <header className="border-b border-neutral-800">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4">
           <Link to="/" aria-label="TeamSinc start page"><BrandLogo size="default" /></Link>

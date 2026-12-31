@@ -4,20 +4,20 @@
  */
 import crypto from 'node:crypto';
 import { query, transaction } from '../db.js';
+import { appUrl } from '../utils/appUrl.js';
 import { httpError } from '../utils/httpError.js';
 import { readText } from '../utils/fields.js';
 import { findConnection, operate } from './connectorService.js';
 import { formatTime, getMeetingById, listMeetings, saveMeetingChanges, saveNewMeeting } from './meetingService.js';
 import { isManager, record } from './workspaceService.js';
 
-const APP = 'https://team.sincommunity.in';
 const MAX_CHANGES = 30;
 const AHEAD_MS = 90 * 86_400_000;
 /** The same meeting always gets the same id in a calendar, so a second try finds the first event. Google allows 0-9 and a-v. */
 const eventIdOf = (integrationId, meetingId) => `teamsinc${crypto.createHash('sha256').update(`${integrationId}:${meetingId}`).digest('hex').slice(0, 40)}`;
 const contentOf = ({ title, description, startTime, endTime, timezone, meetingLink }) => ({
   title, start: new Date(startTime).toISOString(), end: new Date(endTime).toISOString(), timeZone: timezone,
-  description: [description, meetingLink && `Join: ${meetingLink}`, `From TeamSinc: ${APP}/meetings`].filter(Boolean).join('\n\n').slice(0, 8000)
+  description: [description, meetingLink && `Join: ${meetingLink}`, `From TeamSinc: ${appUrl()}/meetings`].filter(Boolean).join('\n\n').slice(0, 8000)
 });
 const versionOf = (meeting) => crypto.createHash('sha256').update(JSON.stringify(contentOf(meeting))).digest('hex').slice(0, 32);
 const isGone = (err) => err.statusCode === 404;

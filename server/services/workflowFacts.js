@@ -10,10 +10,10 @@ import { readAs } from '../db.js';
 import { goalLink, getGoal } from './goalService.js';
 import { incidentLink } from './incidentService.js';
 import { requestLink } from './requestService.js';
+import { appUrl } from '../utils/appUrl.js';
 import { httpError } from '../utils/httpError.js';
 import { dayInWords, weekdayOf } from '../utils/workdays.js';
 
-const APP = 'https://team.sincommunity.in';
 const say = (value) => (value ? value.charAt(0) + value.slice(1).toLowerCase().replaceAll('_', ' ') : '');
 const DAYS_LEFT = (column, today) => `(${column}::date - ${today}::date)`;
 const DEPARTMENTS_OF = (person) => `COALESCE((SELECT array_agg(m.department_id) FROM public.department_members m WHERE m.user_id = ${person}), '{}')`;
@@ -152,7 +152,7 @@ async function loadGoal(user, id) {
 export async function loadFacts(user, entity, id, data, { today, hour }) {
   const loaded = entity === 'GOAL' ? await loadGoal(user, id) : await readAs(user, (run) => LOADERS[entity](run, id, data, today));
   if (!loaded) return null;
-  if (loaded.path) loaded.words.link = `${APP}${loaded.path}`;
+  if (loaded.path) loaded.words.link = `${appUrl()}${loaded.path}`;
   Object.assign(loaded.facts, { weekday: String(weekdayOf(today)), hour });
   loaded.people.me = [user.id];
   return loaded;

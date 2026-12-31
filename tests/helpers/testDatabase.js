@@ -71,13 +71,14 @@ const listMigrations = () => fs.readdirSync(path.join(SUPABASE_DIR, 'migrations'
 /**
  * @param {object} [options]
  * @param {boolean} [options.liveLike] Reproduce the live project (no 007, older open policies, push webhook).
+ * @param {boolean} [options.empty] Only what a new Supabase project has, for the setup of the demo.
  */
-export async function createTestDatabase({ liveLike = false } = {}) {
+export async function createTestDatabase({ liveLike = false, empty = false } = {}) {
   const db = await PGlite.create({ extensions: { pgcrypto, uuid_ossp } });
   await db.exec(SUPABASE_STUB);
-  await db.exec(readSql('schema.sql'));
+  if (!empty) await db.exec(readSql('schema.sql'));
 
-  for (const file of listMigrations()) {
+  for (const file of empty ? [] : listMigrations()) {
     if (file.startsWith('008_')) continue; // Invalid SQL; superseded by 016.
     if (liveLike && file.startsWith('007_')) continue;
     if (liveLike && file.startsWith('014_')) await db.exec(LIVE_DIFFERENCES);

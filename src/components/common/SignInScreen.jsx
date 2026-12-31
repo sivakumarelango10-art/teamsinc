@@ -1,8 +1,10 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import BrandLogo from './BrandLogo';
+import { DemoBar } from './DemoBar';
 import { LegalLinks } from './LegalLinks';
 import { SincCredit } from './SincCredit';
+import { IS_DEMO } from '../../utils/demo';
 
 export const SIGN_IN_BUTTON = 'w-full py-3.5 px-4 rounded-xl text-sm font-bold text-black bg-white hover:bg-neutral-200 btn-shimmer btn-primary-smooth flex items-center justify-center gap-3 shadow-lg cursor-pointer disabled:opacity-50 group';
 
@@ -29,10 +31,11 @@ export const GoogleMark = () => (
 
 /** The look of the start page and of /login. `children` are the message and the button. */
 export const SignInScreen = ({ children }) => (
-  <div className="min-h-screen bg-black flex flex-col justify-center py-12 px-4 sm:px-6 lg:px-8 relative overflow-hidden text-neutral-100 selection:bg-white selection:text-black">
+  <div className={`min-h-screen bg-black flex flex-col justify-center ${IS_DEMO ? 'pb-12 pt-20' : 'py-12'} px-4 sm:px-6 lg:px-8 relative overflow-hidden text-neutral-100 selection:bg-white selection:text-black`}>
     {/* Background subtle radial gradient */}
     <div className="absolute top-1/3 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[550px] h-[550px] bg-neutral-900/40 rounded-full blur-3xl pointer-events-none" />
 
+    <div className="absolute inset-x-0 top-0"><DemoBar /></div>
     <main className="relative z-10 sm:mx-auto sm:w-full sm:max-w-md">
       <div className="mb-4 flex justify-center"><BrandLogo size="large" /></div>
       <h1 className="text-center text-xs font-normal text-neutral-400"><span className="sr-only">TeamSinc: </span>The team workspace of SINC</h1>
@@ -40,7 +43,7 @@ export const SignInScreen = ({ children }) => (
       <div className="mt-8 bg-neutral-950 p-8 rounded-2xl border border-neutral-800 shadow-2xl">
         <h2 className="text-xl font-bold text-white mb-1.5">Sign in to TeamSinc</h2>
         <p className="text-xs text-neutral-400 mb-6">
-          For registered members and invited clients. Use the Google account you were registered with.
+          {IS_DEMO ? 'Use the e-mail address and password you were given for the demo.' : 'For registered members and invited clients. Use the Google account you were registered with.'}
         </p>
         {children}
       </div>

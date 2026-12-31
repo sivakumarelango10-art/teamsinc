@@ -43,7 +43,7 @@ export const SignInScreen = ({ children }) => (
       <div className="mt-8 bg-neutral-950 p-8 rounded-2xl border border-neutral-800 shadow-2xl">
         <h2 className="text-xl font-bold text-white mb-1.5">Sign in to TeamSinc</h2>
         <p className="text-xs text-neutral-400 mb-6">
-          {IS_DEMO ? 'Use the e-mail address and password you were given for the demo.' : 'For registered members and invited clients. Use the Google account you were registered with.'}
+          {IS_DEMO ? 'Use the e-mail address and password you were given for the demo.' : 'For registered members and invited clients. Use the account you were registered with.'}
         </p>
         {children}
       </div>

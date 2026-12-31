@@ -30,7 +30,7 @@ Three accounts: a Founder, who sees every feature, and two Members, so that chat
 
 | Part | Change |
 | --- | --- |
-| Sign-in | A form for e-mail and password, only when `VITE_DEMO=1`. The live site keeps Google only. Whether its Supabase project really refuses passwords gets checked |
+| Sign-in | A form for e-mail and password, first choice when `VITE_DEMO=1`. The live site shows Google first and the form at `/login#password`. Whether its Supabase project really refuses passwords gets checked |
 | Link | "Try the demo workspace" on the live sign-in page, only when `VITE_DEMO_URL` is set. Without the setting it disappears |
 | Line on top | Shown on every page of the demo |
 | Fixed addresses | `calendarSync.js` and `workflowFacts.js` contain the live address, so links made in the demo would lead to the live site. Both will use `APP_URL`, as `oauth.js` does |

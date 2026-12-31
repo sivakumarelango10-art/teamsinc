@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
 import { AlertCircle } from 'lucide-react';
 import { describeError } from '../../utils/notices';
@@ -7,6 +7,9 @@ import { rememberWantedPath } from '../../utils/wantedPath';
 import { Field, FIELD } from '../../components/common/FormDialog';
 import { GoogleMark, SIGN_IN_BUTTON, SignInScreen } from '../../components/common/SignInScreen';
 import { DEMO_ADDRESS, IS_DEMO } from '../../utils/demo';
+
+const WITH_PASSWORD = '#password';
+const OTHER_WAY = 'inline-block py-1 text-white underline underline-offset-4 transition hover:text-neutral-300';
 
 const PasswordForm = ({ loading, onSubmit }) => {
   const [email, setEmail] = useState('');
@@ -25,7 +28,8 @@ const Login = () => {
   const [localError, setLocalError] = useState('');
 
   const { signInWithGoogle, signInWithPassword, error: authError } = useAuth();
-  const { state } = useLocation();
+  const { state, hash } = useLocation();
+  const withPassword = IS_DEMO || hash === WITH_PASSWORD;
 
   const activeError = localError || authError;
 
@@ -69,7 +73,7 @@ const Login = () => {
           </div>
         </div>
       )}
-      {IS_DEMO
+      {withPassword
         ? <PasswordForm loading={loading} onSubmit={(email, password) => signIn(() => signInWithPassword(email, password), 'You could not be signed in. Please try again.')} />
         : (
           <button type="button" onClick={handleGoogleSignIn} disabled={loading} className={SIGN_IN_BUTTON}>
@@ -77,6 +81,11 @@ const Login = () => {
             <span>{loading ? 'Authenticating...' : 'Continue with Google'}</span>
           </button>
         )}
+      {!IS_DEMO && (
+        <p className="mt-5 text-center text-xs">
+          <Link to={withPassword ? '/login' : `/login${WITH_PASSWORD}`} state={state} onClick={() => setLocalError('')} className={OTHER_WAY}>{withPassword ? 'Use Google instead' : 'Sign in with a password'}</Link>
+        </p>
+      )}
       {DEMO_ADDRESS && <p className="mt-5 text-center text-xs text-neutral-400">No account? <a href={DEMO_ADDRESS} className="text-white underline underline-offset-4">Try the demo workspace</a></p>}
     </SignInScreen>
   );

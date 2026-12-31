@@ -1,6 +1,6 @@
 # TeamSync
 
-Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` (deployed through `api/index.js` on Vercel), Supabase for Postgres, Auth (Google only), Realtime and Storage. Plain JavaScript, ES modules.
+Workspace app: React 18 + Vite + Tailwind in `src/`, Express 5 API in `server/` (deployed through `api/index.js` on Vercel), Supabase for Postgres, Auth (Google; a password only for test accounts), Realtime and Storage. Plain JavaScript, ES modules.
 
 ## Commands
 

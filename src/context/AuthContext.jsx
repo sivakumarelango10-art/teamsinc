@@ -9,7 +9,7 @@ import { showError } from '../utils/notices';
 import notificationService from '../utils/notificationService';
 import { signInErrorOf } from '../utils/signInAddress';
 
-const NOT_REGISTERED = 'This Google account is not registered in TeamSinc. Ask the Founder to add it.';
+const NOT_REGISTERED = 'This account is not registered in TeamSinc. Ask the Founder to add it.';
 const NOT_LOADED = 'Your profile could not be loaded. Check your connection and try again.';
 const DEACTIVATED = 'Your account has been deactivated by the Founder.';
 

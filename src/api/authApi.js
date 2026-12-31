@@ -10,7 +10,7 @@ export const authApi = {
     if (error) throw error;
   },
 
-  /** Only the demo workspace accepts passwords. */
+  /** For the few accounts that were given a password, such as those of the demo and the testers of the Microsoft Store. */
   async signInWithPassword(email, password) {
     if (!supabase) throw new Error('Sign-in is not configured for this deployment.');
     const { error } = await supabase.auth.signInWithPassword({ email, password });

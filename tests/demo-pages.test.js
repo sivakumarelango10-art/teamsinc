@@ -11,7 +11,7 @@ const earlier = Object.fromEntries(NAMES.map((name) => [name, process.env[name]]
 afterEach(() => NAMES.forEach((name) => { if (earlier[name] === undefined) delete process.env[name]; else process.env[name] = earlier[name]; }));
 
 /** The sign-in page as the browser gets it, built with these settings. */
-async function signInPage(settings) {
+async function signInPage(settings, location = '/login') {
   Object.assign(process.env, { VITE_DEMO: '', VITE_DEMO_URL: '' }, settings);
   const server = await createServer({ configFile: false, plugins: [react()], logLevel: 'error', appType: 'custom', server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true, include: [] }, ssr: { resolve: { externalConditions: ['node', 'module-sync'] } } });
   try {
@@ -20,17 +20,26 @@ async function signInPage(settings) {
     const { createElement: h } = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { StaticRouter } = await import('react-router-dom');
-    return renderToStaticMarkup(h(StaticRouter, { location: '/login' }, h(AuthContext.Provider, { value: { error: '' } }, h(Login))));
+    return renderToStaticMarkup(h(StaticRouter, { location }, h(AuthContext.Provider, { value: { error: '' } }, h(Login))));
   } finally {
     await server.close();
   }
 }
 
 describe('Sign-in page', () => {
-  it('offers only Google in the live app, and nothing about a demo without the setting', async () => {
+  it('offers Google first in the live app, and nothing about a demo without the setting', async () => {
     const html = await signInPage({});
-    assert.match(html, /Continue with Google/);
+    assert.match(html, /<button[^>]*>[\s\S]*Continue with Google/);
+    assert.match(html, /<a [^>]*href="\/login#password"[^>]*>Sign in with a password<\/a>/);
     assert.doesNotMatch(html, /type="password"|demo/i);
+  });
+
+  it('asks for a password in the live app only when somebody chose that, with a way back to Google', async () => {
+    const html = await signInPage({}, '/login#password');
+    assert.match(html, /type="email"/);
+    assert.match(html, /type="password"[^>]*autoComplete="current-password"|autoComplete="current-password"[^>]*type="password"/i);
+    assert.match(html, /<a [^>]*href="\/login"[^>]*>Use Google instead<\/a>/);
+    assert.doesNotMatch(html, /Continue with Google|demo/i);
   });
 
   it('shows the way to the demo when its address is set, and only a safe address', async () => {
@@ -43,7 +52,7 @@ describe('Sign-in page', () => {
     assert.match(html, /type="email"[^>]*autoComplete="username"|autoComplete="username"[^>]*type="email"/i);
     assert.match(html, /type="password"/);
     assert.match(html, /The people are invented/);
-    assert.doesNotMatch(html, /Google|Try the demo/);
+    assert.doesNotMatch(html, /Google|Try the demo|Sign in with a password/);
   });
 });
 

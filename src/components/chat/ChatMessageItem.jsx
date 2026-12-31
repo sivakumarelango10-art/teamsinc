@@ -4,6 +4,7 @@ import {
   Trash2,
   Download,
   FileText,
+  Flag,
   Shield,
   Award
 } from 'lucide-react';
@@ -66,8 +67,11 @@ const getRoleBadge = (role) => {
   return null;
 };
 
-/** Sender name and delete button, shared by every kind of message. */
-const MessageHeader = ({ msg, isSelf, canDelete, onDelete }) => {
+// Always visible where there is no pointer to hover with.
+const HOVER_BUTTON = 'cursor-pointer rounded p-1 text-neutral-500 transition hover:text-red-400 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100';
+
+/** Sender name and the report and delete buttons, shared by every kind of message. */
+const MessageHeader = ({ msg, isSelf, canDelete, onDelete, onReport }) => {
   if (isSelf && !canDelete) return null;
   return (
     <div className={`flex items-center gap-2 px-1 ${isSelf ? 'justify-end' : 'mb-0.5 justify-between'}`}>
@@ -79,18 +83,18 @@ const MessageHeader = ({ msg, isSelf, canDelete, onDelete }) => {
           {getRoleBadge(msg.sender_role)}
         </div>
       )}
-      {canDelete && !msg.isOptimistic && (
-        // Always visible where there is no pointer to hover with.
-        <button
-          type="button"
-          onClick={() => onDelete(msg)}
-          className="cursor-pointer rounded p-1 text-neutral-500 transition hover:text-red-400 focus-visible:opacity-100 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
-          title="Delete message"
-          aria-label={`Delete message from ${isSelf ? 'you' : msg.sender_name}`}
-        >
-          <Trash2 className="h-3 w-3" />
-        </button>
-      )}
+      <div className="flex shrink-0 items-center">
+        {!isSelf && (
+          <button type="button" onClick={() => onReport(msg)} className={HOVER_BUTTON} title="Report message" aria-label={`Report message from ${msg.sender_name}`}>
+            <Flag className="h-3 w-3" />
+          </button>
+        )}
+        {canDelete && !msg.isOptimistic && (
+          <button type="button" onClick={() => onDelete(msg)} className={HOVER_BUTTON} title="Delete message" aria-label={`Delete message from ${isSelf ? 'you' : msg.sender_name}`}>
+            <Trash2 className="h-3 w-3" />
+          </button>
+        )}
+      </div>
     </div>
   );
 };
@@ -103,6 +107,7 @@ const ChatMessageItemComponent = ({
   isOnline,
   canDelete,
   onDelete,
+  onReport,
   isNew = false,
   currentUserId,
   mentionedPeople = NO_PEOPLE,
@@ -145,7 +150,7 @@ const ChatMessageItemComponent = ({
           ───────────────────────────────────────────────────────────────────────── */}
       {isCollabCard ? (
         <div className={`max-w-[95%] sm:max-w-[420px] ${isSelf ? 'ml-auto' : 'mr-auto'}`}>
-          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} onReport={onReport} />
 
           <div className="my-2">
             {poll && <PollCard poll={poll} />}
@@ -172,7 +177,7 @@ const ChatMessageItemComponent = ({
               : 'bg-neutral-950 border border-neutral-800 text-neutral-100 rounded-bl-sm mr-auto'
           }`}
         >
-          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} onReport={onReport} />
 
           {/* Compact WhatsApp Voice Note Bar */}
           <VoiceNotePlayer
@@ -197,7 +202,7 @@ const ChatMessageItemComponent = ({
               : `bg-neutral-950 border text-neutral-100 rounded-bl-sm ${msg.mentions?.includes(currentUserId) ? 'border-violet-500/70' : 'border-neutral-800'}`
           }`}
         >
-          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} />
+          <MessageHeader msg={msg} isSelf={isSelf} canDelete={canDelete} onDelete={onDelete} onReport={onReport} />
 
           {/* Attachment Preview (Image, Video, or Document) */}
           {fileUrl && (

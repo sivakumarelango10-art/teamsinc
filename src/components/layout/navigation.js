@@ -1,5 +1,5 @@
 import {
-  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, FolderKanban, Gauge, GraduationCap, Handshake, LayoutDashboard, MessageSquare, Plug,
+  Activity, Award, BarChart3, BookOpen, Bug, Building2, Calendar, CalendarOff, CheckSquare, ClipboardCheck, Flag, FolderKanban, Gauge, GraduationCap, Handshake, LayoutDashboard, MessageSquare, Plug,
   PlusCircle, Receipt, Telescope, Settings, Target, Timer, User, UserPlus, Users, Video, Workflow
 } from 'lucide-react';
 
@@ -17,6 +17,7 @@ const skills = { to: '/skills', label: 'Skills and learning', icon: GraduationCa
 const recognition = { to: '/recognition', label: 'Recognition and surveys', icon: Award };
 const knowledge = { to: '/knowledge', label: 'Knowledge base', icon: BookOpen };
 const expenses = { to: '/expenses', label: 'Expenses', icon: Receipt };
+const contentReports = { to: '/content-reports', label: 'Reported content', icon: Flag };
 const requests = { to: '/requests', label: 'Requests', icon: ClipboardCheck };
 const automation = { to: '/automation', label: 'Automations', icon: Workflow };
 const integrations = { to: '/integrations', label: 'Integrations & MCP', icon: Plug };
@@ -29,13 +30,13 @@ const PARTS = {
     home: { to: '/founder/dashboard', label: 'Founder dashboard', icon: LayoutDashboard },
     work: [{ to: '/admin/tasks', label: 'All tasks', icon: CheckSquare, end: true }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
     people: [{ to: '/founder/users', label: 'User management', icon: Users }, { to: '/founder/departments', label: 'Departments', icon: Building2 }],
-    operations: [{ to: '/founder/bugs', label: 'Bug reports', icon: Bug }, { to: '/founder/reports', label: 'Reports', icon: BarChart3 }]
+    operations: [{ to: '/founder/bugs', label: 'Bug reports', icon: Bug }, { to: '/founder/reports', label: 'Reports', icon: BarChart3 }, contentReports]
   },
   ADMIN: {
     home: { to: '/admin/dashboard', label: 'Admin dashboard', icon: LayoutDashboard },
     work: [{ to: '/admin/tasks', label: 'Task management', icon: CheckSquare, end: true }, { to: '/admin/tasks/new', label: 'Assign new task', icon: PlusCircle }, { to: '/admin/daily-planning', label: 'Daily task allocation', icon: Calendar }],
     people: [{ to: '/admin/users', label: 'User management', icon: Users }],
-    operations: [{ to: '/admin/bugs', label: 'Bug reports', icon: Bug }]
+    operations: [{ to: '/admin/bugs', label: 'Bug reports', icon: Bug }, contentReports]
   },
   FOUNDING_ADVISOR: {
     home: { to: '/founding-advisor/dashboard', label: 'Overview', icon: LayoutDashboard },

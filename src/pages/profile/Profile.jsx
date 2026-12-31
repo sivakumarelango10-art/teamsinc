@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { format, formatDistanceToNow, parseISO } from 'date-fns';
-import { Building2, Camera, ExternalLink, FileText, Loader2, Mail, MessageSquare, Pencil, Phone, Trash2 } from 'lucide-react';
+import { Building2, Camera, ExternalLink, FileText, Flag, Loader2, Mail, MessageSquare, Pencil, Phone, Trash2 } from 'lucide-react';
 import { departmentsApi } from '../../api/departmentsApi';
 import { validatePicture } from '../../api/pictureApi';
 import { profileApi, RESUME_ACCEPT } from '../../api/profileApi';
@@ -9,6 +9,7 @@ import { AiChoice } from '../../components/ai/AiPicker';
 import Avatar from '../../components/common/Avatar';
 import ConfirmModal from '../../components/common/ConfirmModal';
 import { ErrorState } from '../../components/common/ErrorState';
+import ReportDialog from '../../components/common/ReportDialog';
 import { SectionSkeleton } from '../../components/common/loading';
 import { EditProfileModal } from '../../components/profile/EditProfileModal';
 import ImageCropperModal from '../../components/profile/ImageCropperModal';
@@ -62,6 +63,7 @@ const Profile = () => {
   const [failure, setFailure] = useState(null); // { text, kind }
   const [busy, setBusy] = useState(''); // what is being saved
   const [isEditing, setIsEditing] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
   const [cropSource, setCropSource] = useState(null);
   const [isPictureOpen, setIsPictureOpen] = useState(false);
   const [found, setFound] = useState(null); // what was read in the resume, to be reviewed
@@ -197,6 +199,7 @@ const Profile = () => {
               })}>Remove picture</button>
             )}
             {!isOwn && person.is_active && <Link to={`/chat?dm=${person.id}`} className={PRIMARY}><MessageSquare className="h-3.5 w-3.5" /> Message</Link>}
+            {!isOwn && <button type="button" onClick={() => setIsReporting(true)} className={BUTTON}><Flag className="h-3.5 w-3.5" /> Report</button>}
           </div>
         </div>
       </header>
@@ -250,6 +253,7 @@ const Profile = () => {
 
       <p className="mt-8 text-xs text-neutral-500">In the team since {format(parseISO(person.created_at), 'MMMM yyyy')}</p>
 
+      {isReporting && <ReportDialog subject={{ kind: 'PROFILE', subjectId: person.id }} onClose={() => setIsReporting(false)} />}
       {isEditing && <EditProfileModal person={person} onClose={() => setIsEditing(false)} onSaved={load} />}
       <ImageCropperModal isOpen={Boolean(cropSource)} imageSrc={cropSource} onCancel={() => setCropSource(null)} onSave={savePicture} saving={busy === 'picture'} />
       {isPictureOpen && <MediaViewer items={[{ id: 'avatar', url: person.avatar_url }]} index={0} label={`Picture of ${person.full_name}`} onClose={() => setIsPictureOpen(false)} />}

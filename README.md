@@ -171,6 +171,7 @@ Skip `008_harden_meetings_and_tickets_rls.sql`: it contains invalid SQL and `016
 | 055 | Faster rule for clients | [docs/architecture.md](docs/architecture.md) |
 | 056 | Plans the background job again; run it in a transaction of its own | [docs/operations.md](docs/operations.md) |
 | 057 | Faster rules for reading group chats | [docs/operations.md](docs/operations.md#load) |
+| 058 | Reports of messages, profiles and Copilot answers | [docs/workspace-modules.md](docs/workspace-modules.md#reported-content-058) |
 
 The app expects every migration except 008. Apply new ones before deploying the code that uses them. A project set up from scratch also needs two storage buckets that no migration creates: `avatars` (public, 5 MB, JPEG, PNG, WebP and GIF) and `chat-attachments` (private, 50 MB).
 

@@ -21,6 +21,7 @@ import GroupInfoPanel from '../../components/chat/GroupInfoPanel';
 import GroupAvatar from '../../components/chat/GroupAvatar';
 import MentionSuggestions from '../../components/chat/MentionSuggestions';
 import ConfirmModal from '../../components/common/ConfirmModal';
+import ReportDialog from '../../components/common/ReportDialog';
 import useChatGroups from '../../hooks/useChatGroups';
 import { useLoaded } from '../../hooks/useLoaded';
 import { watchGaps } from '../../hooks/useRealtime';
@@ -62,7 +63,7 @@ import {
   ArrowRightLeft
 } from 'lucide-react';
 import { format, parseISO, isToday, isYesterday, isThisYear, isSameDay } from 'date-fns';
-import { mergeLatest } from '../../utils/chatMessages';
+import { mergeLatest, withSender } from '../../utils/chatMessages';
 import { failureKind } from '../../utils/failures';
 import { describeError } from '../../utils/notices';
 import { formatFileSize } from '../../utils/fileSize';
@@ -278,8 +279,9 @@ const TeamChat = ({ groupId = null }) => {
 
   const shownMessages = useMemo(() => {
     const stored = new Set(messages.map(({ id }) => id));
-    return [...messages, ...outbox.filter((m) => m.roomId === roomId && m.sender_id === profile?.id && !stored.has(m.id))];
-  }, [messages, outbox, roomId, profile?.id]);
+    const waiting = outbox.filter((m) => m.roomId === roomId && m.sender_id === profile?.id && !stored.has(m.id));
+    return [...messages, ...waiting].map((m) => withSender(m, usersMap));
+  }, [messages, outbox, roomId, profile?.id, usersMap]);
 
   const showInConversationList = (msg) => setDirectConversations(prev => prev.map(c => (
     c.id === msg.conversation_id ? { ...c, lastMessageAt: msg.created_at, lastMessagePreview: msg.content } : c
@@ -952,6 +954,7 @@ const TeamChat = ({ groupId = null }) => {
   };
 
   const [messageToDelete, setMessageToDelete] = useState(null);
+  const [messageToReport, setMessageToReport] = useState(null);
   const [isDeletingMessage, setIsDeletingMessage] = useState(false);
   const handleDeleteMessage = async () => {
     setIsDeletingMessage(true);
@@ -1624,21 +1627,13 @@ const TeamChat = ({ groupId = null }) => {
                     </div>
                   )}
                   <ChatMessageItem
-                    msg={(() => {
-                      const senderAvatar =
-                        msg.sender_avatar_url ||
-                        msg.sender?.avatar_url ||
-                        usersMap[msg.sender_id]?.avatar_url ||
-                        usersMap[msg.sender_email?.toLowerCase()]?.avatar_url;
-                      return senderAvatar && !msg.sender_avatar_url
-                        ? { ...msg, sender_avatar_url: senderAvatar }
-                        : msg;
-                    })()}
+                    msg={msg}
                     isSelf={isSelf}
                     currentUserId={profile?.id}
                     isOnline={senderOnline}
                     canDelete={canDelete}
                     onDelete={setMessageToDelete}
+                    onReport={setMessageToReport}
                     mentionedPeople={getMentionedPeople(msg)}
                     isNew={isNew}
                     onOpenTask={handleOpenTaskDetails}
@@ -1950,6 +1945,7 @@ const TeamChat = ({ groupId = null }) => {
         }}
       />
 
+      {messageToReport && <ReportDialog subject={{ kind: chatMode === 'direct' ? 'DIRECT_MESSAGE' : 'MESSAGE', subjectId: messageToReport.id }} onClose={() => setMessageToReport(null)} />}
       <ConfirmModal
         isOpen={Boolean(messageToDelete)}
         title="Delete this message?"

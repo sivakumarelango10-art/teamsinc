@@ -1,6 +1,6 @@
 # TeamSinc in the Microsoft Store: readiness audit
 
-Written on 31 December 2026 for commit `116f9dc`, before any change to the code. Steps 1 and 2 of the plan are done since then on the computer of the owner, but **not published**; section 2 shows the state before them. Status words: **READY**, **NEEDS IMPROVEMENT**, **MISSING**, **BLOCKER**.
+Written on 31 December 2026 for commit `116f9dc`, before any change to the code. Steps 1 and 2 of the plan are live since 31 December 2026 (commit `f821069`). Step 3 was released the same day with migration 058. Section 2 shows the state before them. Status words: **READY**, **NEEDS IMPROVEMENT**, **MISSING**, **BLOCKER**.
 
 ## Result
 
@@ -102,9 +102,9 @@ Never send passwords, codes, keys or identity documents.
 
 Nothing is pushed or deployed without approval.
 
-1. **Installable app (done, not published).** Manifest, title bar colour, icons from the existing logo, "TeamSinc" in notifications, a lighter logo.
-2. **Offline page (done, not published).** The service worker stores one offline page and its icon under a version number and removes older ones. It never stores `/api`, Supabase or any page with data. Push stays as it is.
-3. **Reporting.** "Report" on messages, profiles and Copilot answers, which reaches the Founder and Admins. This needs one new table with row level security (migration 058) and separate approval for production.
+1. **Installable app (live).** Manifest, title bar colour, icons from the existing logo, "TeamSinc" in notifications, a lighter logo.
+2. **Offline page (live).** The service worker stores one offline page and its icon under a version number and removes older ones. It never stores `/api`, Supabase or any page with data. Push stays as it is.
+3. **Reporting (released).** "Report" on messages, profiles and Copilot answers, which reaches the Founder and Admins ([how it works](workspace-modules.md#reported-content-058)). Migration 058 was applied before the code.
 4. **Legal values**, as soon as they are known.
 5. **Demo workspace**, if chosen.
 6. **Tests.** The whole suite, the four Windows sizes with every role, the installed app in Edge: sign-in, back, files, links, calls, notifications, offline.
@@ -114,6 +114,12 @@ Nothing is pushed or deployed without approval.
 10. **Submission** by the owner. Microsoft names 24 to 48 hours as typical for the review.
 
 After publication, normal releases of the site reach the installed app at once. A new package is needed only when the manifest changes.
+
+### PWABuilder report for the live site (31 December 2026)
+
+Result: 0 errors, 1 warning, "Your PWA is store ready". The other hints (5 optional, 9 about extra abilities) are not needed for a package.
+
+The warning says that no service worker was found. For the start page this is true and intended: public pages load nothing of the app. For `/login`, where the installed app starts, the log of PWABuilder shows that its own test browser crashed (`TargetClosedException`). In Edge, `/login` registers the service worker. No package was generated, because it needs the three identity values.
 
 ### What steps 1 and 2 changed
 

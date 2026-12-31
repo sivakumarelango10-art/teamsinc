@@ -1,6 +1,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { findMentionQuery, getMentionedIds, linkMentions, matchPeople } from '../src/utils/mentions.js';
+import { withSender } from '../src/utils/chatMessages.js';
 import { getRecorderOptions, toRecordingFile } from '../src/utils/mediaRecording.js';
 import { tokenizeInline } from '../src/utils/markdownParser.js';
 
@@ -36,6 +37,20 @@ describe('Links in messages', () => {
       assert.ok(tokenizeInline(`[x](${href})`).every((t) => t.type !== 'link'), href);
     }
     assert.equal(tokenizeInline('[x](https://a.test)')[0].type, 'link');
+  });
+});
+
+describe('Sender of a message', () => {
+  const ben = { id: 'b', full_name: 'Ben Long', role: 'ADMIN', avatar_url: 'https://x.test/b.png' };
+  it('is named in direct messages too, which are stored without the name', () => {
+    const { sender_name: name, sender_role: role, sender_avatar_url: picture } = withSender({ id: 1, sender_id: 'b', sender: ben }, {});
+    assert.deepEqual([name, role, picture], ['Ben Long', 'ADMIN', 'https://x.test/b.png']);
+    assert.equal(withSender({ id: 1, sender_id: 'b' }, { b: ben }).sender_name, 'Ben Long', 'a message that has just arrived');
+    assert.equal(withSender({ id: 1, sender_id: 'gone' }, {}).sender_name, 'Team Member');
+  });
+  it('keeps the name a chat message was sent with, and the same message when nothing is missing', () => {
+    const message = { id: 1, sender_id: 'b', sender_name: 'Ben', sender_role: 'MEMBER', sender_avatar_url: 'https://x.test/old.png' };
+    assert.equal(withSender(message, { b: ben }), message);
   });
 });
 

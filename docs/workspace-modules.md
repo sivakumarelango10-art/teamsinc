@@ -20,6 +20,7 @@ These modules share one base. The database decides who may read (row level secur
 | Portal for clients | `/portal` | `/portal` | `portalService.js`, see [clients.md](clients.md) | 051 |
 | Skills and learning | `/skills` | `/skills` | `skillService.js`, `learningService.js` | 053 |
 | Expenses | `/expenses` | `/expenses` | `expenseService.js` | 054 |
+| Reported content | `/content-reports` | `/content-reports` | `contentReportService.js` | 058 |
 | Leadership overview | `/insights` | `/insights` | `insightService.js` | none, it stores nothing |
 
 Also shared: `/search` (`searchService.js`), workspace settings, notification choices (`workspaceService.js`) and files in private storage (`workspace_files`).
@@ -97,6 +98,17 @@ Each module has a file in `tests/` that runs the real services on an in-memory P
 - An expense that was sent is not changed any more. When somebody asks for changes, the person corrects it and sends it again. Only a draft can be deleted.
 - Approval is an ordinary request of the kind `EXPENSE` (`onDecision('EXPENSE', …)`). Automations hear `EXPENSE_SUBMITTED`, `EXPENSE_APPROVED`, `EXPENSE_REJECTED` and `EXPENSE_REIMBURSED`.
 - Sums are always per currency. Budgets warn and stop nobody. The same amount on the same day is shown as a possible double receipt.
+
+## Reported content (058)
+
+Everybody can report a chat message, a direct message, a profile or a Copilot answer they can see. The Founder and Admins decide on `/content-reports`; everybody else sees their own reports there.
+
+- The report holds a copy of the one thing it is about. Deciding gives nobody access to the chat, and no right to delete the message: the rules of the chat stay as they are.
+- The person it is about is not told and cannot read or decide the report, whatever their role is. If nobody else could decide, the server refuses the report and says so.
+- Copilot answers are not stored, so their text comes from the browser of the person who reports them.
+- One open report for each person and thing, at most 30 reports a day for each person. Notifications name the kind and the reason, never people or words.
+- The background job deletes a report 90 days after the decision.
+- Messages of the client portal are not covered.
 
 ## Leadership overview
 

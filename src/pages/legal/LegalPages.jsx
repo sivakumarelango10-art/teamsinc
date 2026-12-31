@@ -34,6 +34,7 @@ const Terms = () => (
     </Part>
     <Part title="What is not allowed">
       <p>Do not look for ways around access rules, use data for anything but your work, upload harmful or unlawful files, harass others, mark attendance for another person, or record a call without telling everybody in it.</p>
+      <p>You can report a message, a profile or a Copilot answer that breaks these rules. The Founder and Admins decide about it.</p>
     </Part>
     <Part title="AI features">
       <p>The Copilot and the resume reader use outside AI services. Their answers can be wrong or incomplete. Check them before you rely on them, above all for decisions about people. The Copilot sends messages and creates or changes tasks, projects, meetings and bug reports in your name when you ask it to. It asks first when several people are affected or something is unclear. You are responsible for what you ask it to do.</p>
@@ -74,6 +75,7 @@ const Privacy = () => (
         ['Automations', 'rules, what started them and what they did.'],
         ['Connected services', 'when you connect Gmail, Google Calendar, Google Drive or GitHub: the account, the rights you gave, the encrypted access, and when it was used for what. The content of emails, events and files is shown to you and not stored, unless you import or save it yourself. Your personal connection is never open to anybody else.'],
         ['Messages', 'chats, voice messages and files, which the members of that chat can open.'],
+        ['Reports of content', 'who reported what and why, with a copy of the message or Copilot answer, and the decision. The Founder and Admins can read it, except the person it is about. You can read the reports you sent.'],
         ['Attendance', 'when you were asked and answered, your photo, and the decision of the Founder. Only the Founder can open the photo after you have marked your attendance. No software compares faces.'],
         ['Notifications', 'the address your browser gives us for push messages, with the name of the browser, if you turn them on.'],
         ['AI use', 'which model answered, when, and how much was used. Copilot chats are not saved. What the Copilot did for you is recorded: the kind of action, its target, the result and the time, but not the text of messages. Your own AI keys are stored encrypted and never shown again.'],
@@ -98,7 +100,7 @@ const Privacy = () => (
       <p>Some of these companies work outside your country.</p>
     </Part>
     <Part title="How long we keep it">
-      <p>Work, messages and attendance stay until somebody deletes them or the organisation closes the workspace. Deleting a message, a meeting or a picture also deletes its files. Attendance photos: <Value>{PHOTO_RETENTION}</Value>. Deactivating an account does not delete what the person contributed.</p>
+      <p>Work, messages and attendance stay until somebody deletes them or the organisation closes the workspace. Deleting a message, a meeting or a picture also deletes its files. If a message was reported, the copy in the report stays until 90 days after the decision. Attendance photos: <Value>{PHOTO_RETENTION}</Value>. Deactivating an account does not delete what the person contributed.</p>
     </Part>
     <Part title="Your choices and rights">
       <p>You can change or delete your profile, decide who sees it, turn off notifications, remove your AI keys and change your <Link to="/cookies" className="text-white underline underline-offset-4">cookie settings</Link> yourself. To get a copy of your data, or to have it corrected or deleted, write to the contact above. Depending on where you live you may have further rights, including a complaint to a data protection authority.</p>

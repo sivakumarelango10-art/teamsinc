@@ -56,6 +56,7 @@ const Capacity = lazyPage(() => import('../pages/capacity/Capacity'), 'Capacity'
 const Knowledge = lazyPage(() => import('../pages/knowledge/Knowledge'), 'Knowledge');
 const Goals = lazyPage(() => import('../pages/goals/Goals'), 'Goals');
 const MeetingRoom = lazyPage(() => import('../pages/meetings/MeetingRoom'), 'MeetingRoom');
+const ContentReports = lazyPage(() => import('../pages/reports/ContentReports'), 'ContentReports');
 const Incidents = lazyPage(() => import('../pages/incidents/Incidents'), 'Incidents');
 const Recognition = lazyPage(() => import('../pages/recognition/Recognition'), 'Recognition');
 const ProjectHub = lazyPage(() => import('../pages/projects/ProjectHub'), 'ProjectHub');
@@ -74,6 +75,7 @@ const SHARED_PAGES = [
   ['/knowledge', 'Knowledge base', Knowledge],
   ['/goals', 'Goals', Goals],
   ['/meetings/:id', 'Meeting', MeetingRoom],
+  ['/content-reports', 'Reported content', ContentReports],
   ['/incidents', 'Incidents', Incidents],
   ['/recognition', 'Recognition and surveys', Recognition],
   ['/automation', 'Automations', Automation],

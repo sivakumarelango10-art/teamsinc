@@ -47,7 +47,7 @@ Every answer is JSON. A success has the named result, a failure has `error` with
 
 | Address under `/api/v1` | Who |
 | --- | --- |
-| `requests`, `leave`, `time`, `capacity`, `knowledge`, `goals`, `meetings`, `meeting-rooms`, `incidents`, `recognition`, `automations`, `integrations`, `lifecycle`, `clients`, `skills`, `expenses`, `search`, `workspace`, `collaboration`, `attendance`, `ai`, `calls` | Signed-in members; each route limits it further |
+| `requests`, `leave`, `time`, `capacity`, `knowledge`, `goals`, `meetings`, `meeting-rooms`, `incidents`, `recognition`, `automations`, `integrations`, `lifecycle`, `clients`, `skills`, `expenses`, `content-reports`, `search`, `workspace`, `collaboration`, `attendance`, `ai`, `calls` | Signed-in members; each route limits it further |
 | `insights` | Founder, Admins, Founding Advisors |
 | `system` | Reports of errors from the page |
 | `portal` | Clients with an open portal |

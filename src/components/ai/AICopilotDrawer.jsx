@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Check, CircleAlert, Copy, Loader2, RotateCcw, Send, Square, X } from 'lucide-react';
+import { Check, CircleAlert, Copy, Flag, Loader2, RotateCcw, Send, Square, X } from 'lucide-react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { aiKeysApi } from '../../api/aiKeysApi';
 import { useAuth } from '../../hooks/useAuth';
@@ -8,6 +8,7 @@ import { useDialog } from '../../hooks/useDialog';
 import { canUseCopilot } from '../../utils/aiKeys';
 import { describeError, showError } from '../../utils/notices';
 import MarkdownRenderer from '../common/MarkdownRenderer';
+import ReportDialog from '../common/ReportDialog';
 import ActionCard from './ActionCard';
 import { AiPicker } from './AiPicker';
 
@@ -43,7 +44,9 @@ const Steps = ({ running: { kind, steps } }) => {
 
 const Answer = ({ message, isLast, isBusy, onDecide, onPick }) => {
   const [isCopied, setIsCopied] = useState(false);
+  const [isReporting, setIsReporting] = useState(false);
   const { text, steps = [], sources = [], searches = [], actions = [], choices, changedNothing, notice, provider, model, isResearch } = message;
+  const source = model && `${provider === 'workspace' ? 'Workspace AI' : 'Your key'}, ${model}`;
   const failed = choices ? [] : steps.filter(({ isOk }) => !isOk);
   // What was done or prepared is on its card.
   const done = [...new Set(steps.filter(({ isOk, isAction }) => isOk && !isAction).map(({ label }) => label))];
@@ -89,12 +92,16 @@ const Answer = ({ message, isLast, isBusy, onDecide, onPick }) => {
         <div className="min-w-0 space-y-0.5">
           {done.length > 0 && <p>Looked up: {done.join(', ')}</p>}
           {failed.length > 0 && <p className="text-amber-300">Did not work: {[...new Set(failed.map(({ label }) => label))].join(', ')}</p>}
-          {model && <p className="break-words">{provider === 'workspace' ? 'Workspace AI' : 'Your key'}, {model}</p>}
+          {source && <p className="break-words">{source}</p>}
         </div>
-        <button type="button" onClick={copy} aria-label="Copy answer" title="Copy answer" className="shrink-0 rounded p-1 transition hover:text-white">
-          {isCopied ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
-        </button>
+        <div className="flex shrink-0">
+          <button type="button" onClick={() => setIsReporting(true)} aria-label="Report answer" title="Report answer" className="rounded p-1 transition hover:text-white"><Flag className="h-3.5 w-3.5" aria-hidden="true" /></button>
+          <button type="button" onClick={copy} aria-label="Copy answer" title="Copy answer" className="rounded p-1 transition hover:text-white">
+            {isCopied ? <Check className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" /> : <Copy className="h-3.5 w-3.5" aria-hidden="true" />}
+          </button>
+        </div>
       </div>
+      {isReporting && <ReportDialog subject={{ kind: 'AI_ANSWER', content: text, model: source }} onClose={() => setIsReporting(false)} />}
     </div>
   );
 };
